@@ -1807,7 +1807,7 @@ class Save:
         dates are returned. Ended contracts with reversed dates are also returned when their
         dates match the financial term after reordering. Those rows set `dates_reordered`
         to True. Other failures skip the whole list. Strict mode raises `ReaderCheckError`
-        for invalid lists.
+        if any row in an identified FM27 list cannot be read.
 
         `kind` carries a label for codes confirmed on the sponsorship screen for the save's
         edition. Other codes read UNKNOWN and retain their raw number. Take a contract's length

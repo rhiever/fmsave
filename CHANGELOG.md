@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.14.9] - 2026-11-28
+
 ### Added
 
 - Add `fmsave validate --staff-candidates` and `validate_save(..., include_staff_candidates=True)`
@@ -20,6 +22,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Export integer columns with missing values to pandas even when values exceed the signed
   64-bit range.
+- FM27 sponsorship validation passes when every row in a list is read, including historical
+  contracts whose dates were reordered. Strict mode still raises when a list loses rows.
+
+Thanks to @rdutra7 for the report. Refs #133.
 
 ## [0.14.8] - 2026-11-28
 
