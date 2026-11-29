@@ -56,6 +56,10 @@ else:
 
 Closing or commenting on someone's pull request is outward-facing: ask the maintainer first.
 
+## Release notes
+
+Keep each `CHANGELOG.md` bullet on one Markdown line. Preview the GitHub release notes before publishing.
+
 <!-- shared-dev-standards:start -->
 ## Shared development rules (v1)
 

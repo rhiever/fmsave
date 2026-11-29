@@ -8,22 +8,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
-- Add `fmsave validate --staff-candidates` and `validate_save(..., include_staff_candidates=True)`
-  to diagnose the web app's Staff tab.
+- Add `fmsave validate --staff-candidates` and `validate_save(..., include_staff_candidates=True)` to diagnose the web app's Staff tab.
 
 ### Changed
 
 - Use less memory when calculating field coverage during validation.
 - Reduce the web app's peak memory use when loading players.
-- Skip a game database decompression when reading current or historical player season stats
-  after the player data is cached.
+- Skip a game database decompression when reading current or historical player season stats after the player data is cached.
 
 ### Fixed
 
-- Export integer columns with missing values to pandas even when values exceed the signed
-  64-bit range.
-- FM27 sponsorship validation passes when every row in a list is read, including historical
-  contracts whose dates were reordered. Strict mode still raises when a list loses rows.
+- Export integer columns with missing values to pandas even when values exceed the signed 64-bit range.
+- FM27 sponsorship validation passes when every row in a list is read, including historical contracts whose dates were reordered. Strict mode still raises when a list loses rows.
 
 Thanks to @rdutra7 for the report. Refs #133.
 
@@ -54,8 +50,7 @@ Thanks to @Marsinator for the report and @spencergilbert for researching tactic 
 
 ### Fixed
 
-- Fill blank tactic role labels for Advanced Playmaker and Channel Forward in possession and for
-  Central Midfielder, Pressing Central Midfielder, and Winger out of possession.
+- Fill blank tactic role labels for Advanced Playmaker and Channel Forward in possession and for Central Midfielder, Pressing Central Midfielder, and Winger out of possession.
 
 ## [0.14.5] - 2026-11-25
 
@@ -75,8 +70,7 @@ Thanks to @ibaivalencia for the report. Refs #124.
 ### Fixed
 
 - Keep readable FM27 sponsorships when other rows in the list have reversed dates.
-- Recover ended FM27 sponsorships when the reordered dates match the financial term. The export flags
-  reordered dates. Strict mode still rejects lists that require recovery.
+- Recover ended FM27 sponsorships when the reordered dates match the financial term. The export flags reordered dates. Strict mode still rejects lists that require recovery.
 
 Thanks to @jeohist for help testing. Refs #118, #120, and #122.
 
@@ -90,8 +84,7 @@ Thanks to @jeohist for help testing. Refs #118, #120, and #122.
 ### Fixed
 
 - Read team match reports written by FM27 27.1, including saves with reports from earlier builds.
-- Return detailed match stats with a warning when short runs of squad-like data follow both
-  teams. Strict mode skips those reports.
+- Return detailed match stats with a warning when short runs of squad-like data follow both teams. Strict mode skips those reports.
 - Label 9 FM27 staff job codes and the centre midfielder position in tactics.
 
 Thanks to @onehoka for the report, @jeohist for researching staff jobs, and @menidi for researching staff ratings. Refs #44, #68, #114, #117, #118, and #119.
@@ -116,23 +109,18 @@ Thanks to @SabrinaDoesStuff for the report. Refs #112.
 
 ### Added
 
-- Scouting scores for 8 positions in the web app, Python player tables, and CLI exports.
-  Choose the full or visible-only model to rank players by expected future league match rating.
+- Scouting scores for 8 positions in the web app, Python player tables, and CLI exports. Choose the full or visible-only model to rank players by expected future league match rating.
 ## [0.13.0] - 2026-11-18
 
 ### Added
 
 - Staff candidates and additional FM26 staff ratings, with employment uncertainty kept explicit.
-- The web app has a Staff tab with weighted hiring scores, job and age filters, attribute
-  ranges, staff profiles, and CSV downloads with displayed and stored ratings. Use More staff
-  roles for searches such as Recruitment Analyst, Loan Manager, and Head Physio.
-- Player column filters use the same editable Min and Max controls as Staff. Ranked
-  player columns also offer Top %.
+- The web app has a Staff tab with weighted hiring scores, job and age filters, attribute ranges, staff profiles, and CSV downloads with displayed and stored ratings. Use More staff roles for searches such as Recruitment Analyst, Loan Manager, and Head Physio.
+- Player column filters use the same editable Min and Max controls as Staff. Ranked player columns also offer Top %.
 
 ### Fixed
 
-- Failed replacement saves preserve the previous data, and optional staff and statistics
-  failures no longer close the reader before other data can load.
+- Failed replacement saves preserve the previous data, and optional staff and statistics failures no longer close the reader before other data can load.
 
 ### Documentation
 
@@ -145,8 +133,7 @@ Thanks to @rdutra7 for help testing and @menidi for researching staff ratings. R
 ### Fixed
 
 - Read clubs and club finances from FM27 build `27.1.0+2505117`. FM27 coverage warnings still apply.
-- Try the 27.1 club and finance layout on unverified FM27 builds when the usual layout cannot
-  walk the club table. Use it only when the full table passes structural checks.
+- Try the 27.1 club and finance layout on unverified FM27 builds when the usual layout cannot walk the club table. Use it only when the full table passes structural checks.
 
 Thanks to @rdutra7 and @javiercostoya for the reports. Refs #106 and #107.
 
@@ -154,8 +141,7 @@ Thanks to @rdutra7 and @javiercostoya for the reports. Refs #106 and #107.
 
 ### Fixed
 
-- Warn and keep reading players with unique UIDs when other player records share a UID.
-  References to those records stay unresolved. Strict mode still raises. (#102)
+- Warn and keep reading players with unique UIDs when other player records share a UID. References to those records stay unresolved. Strict mode still raises. (#102)
 
 Thanks to @absalom12 for the report. Refs #102.
 
@@ -163,17 +149,14 @@ Thanks to @absalom12 for the report. Refs #102.
 
 ### Added
 
-- Label 10 training session codes and 6 sponsorship types in FM26. Both exports keep the
-  original codes. (#11, #46)
+- Label 10 training session codes and 6 sponsorship types in FM26. Both exports keep the original codes. (#11, #46)
 - Add `PlayerSeasonStats.minutes_since_last_goal` for overall club statistics in FM26 and FM27.
 - Add `PlayerMatchStats.entered_at_minute` for substitute appearances in FM26 and FM27.
 
 ### Changed
 
-- Mark `Stadium.seated_capacity` and `Stadium.capacity` as verified after checking their figures
-  on the Facilities screen in FM26 and FM27. (#38)
-- Mark season penalties, red cards, mistakes leading to goals, clean sheets, goals allowed, and
-  save percentage as verified.
+- Mark `Stadium.seated_capacity` and `Stadium.capacity` as verified after checking their figures on the Facilities screen in FM26 and FM27. (#38)
+- Mark season penalties, red cards, mistakes leading to goals, clean sheets, goals allowed, and save percentage as verified.
 - Mark player match assists, minutes played, and departure minute as verified.
 
 ### Fixed
@@ -187,11 +170,8 @@ Thanks to @jeohist for the reports, @thetowny for the report, and @hostlund for 
 
 ### Fixed
 
-- Try an available FM27 layout when a section schema is unfamiliar. Warn when borrowing a
-  different schema, and report decode failures when the data does not fit.
-- Read team match reports, officials, and squad planners on unverified builds when their data
-  fits an existing layout. Validation identifies borrowed match report layouts and explains
-  structural failures the reader can report without save data.
+- Try an available FM27 layout when a section schema is unfamiliar. Warn when borrowing a different schema, and report decode failures when the data does not fit.
+- Read team match reports, officials, and squad planners on unverified builds when their data fits an existing layout. Validation identifies borrowed match report layouts and explains structural failures the reader can report without save data.
 
 Thanks to @GiorgioGandolfi88 for the report. Refs #86.
 
@@ -200,8 +180,7 @@ Thanks to @GiorgioGandolfi88 for the report. Refs #86.
 ### Fixed
 
 - `team_match_stats()` uses the spacing between team entries to identify the home and away teams. (#85)
-- `team_match_stats()` keeps reports that were dropped when the header was mistaken for the start
-  of a squad. (#86)
+- `team_match_stats()` keeps reports that were dropped when the header was mistaken for the start of a squad. (#86)
 
 Thanks to @GiorgioGandolfi88 for the reports. Refs #85 and #86.
 
@@ -209,9 +188,7 @@ Thanks to @GiorgioGandolfi88 for the reports. Refs #85 and #86.
 
 ### Fixed
 
-- `training()` and `mentoring()` read FM27 `27.0.1+2494687` saves whose training blocks carry
-  a value after their mentoring groups, where `27.0.0` leaves zero. The value is not decoded;
-  the validation report counts the blocks that carry one as `nonzero_block_trailers`. (#82)
+- `training()` and `mentoring()` read FM27 `27.0.1+2494687` saves whose training blocks carry a value after their mentoring groups, where `27.0.0` leaves zero. The value is not decoded; the validation report counts the blocks that carry one as `nonzero_block_trailers`. (#82)
 
 Thanks to @javiercostoya for the report. Refs #82.
 
@@ -219,11 +196,7 @@ Thanks to @javiercostoya for the report. Refs #82.
 
 ### Added
 
-- Read each team's match stats screen figures, 2 rows per match, for every match whose report
-  the save keeps, on FM26 26.3.1 and 26.3.2 and FM27 `27.0.0+2486695`. Use `team_match_stats()`
-  in Python or the `team-match-stats` export, and join rows to `fixtures()` on
-  `competition_id`, `home_team_id`, `away_team_id`, and `date`. FM27 fields stay unconfirmed in
-  the validation report until they are checked against the game. (#80)
+- Read each team's match stats screen figures, 2 rows per match, for every match whose report the save keeps, on FM26 26.3.1 and 26.3.2 and FM27 `27.0.0+2486695`. Use `team_match_stats()` in Python or the `team-match-stats` export, and join rows to `fixtures()` on `competition_id`, `home_team_id`, `away_team_id`, and `date`. FM27 fields stay unconfirmed in the validation report until they are checked against the game. (#80)
 
 Thanks to @GiorgioGandolfi88 for researching per-match team statistics. Refs #80.
 
@@ -231,15 +204,11 @@ Thanks to @GiorgioGandolfi88 for researching per-match team statistics. Refs #80
 
 ### Added
 
-- Read numbered squad planner slots for the current season and the next 2 seasons in
-  single-manager saves on FM27 build `27.0.0+2486695`. Use `squad_planner()` in Python
-  or the `squad-planner` export. (#77)
+- Read numbered squad planner slots for the current season and the next 2 seasons in single-manager saves on FM27 build `27.0.0+2486695`. Use `squad_planner()` in Python or the `squad-planner` export. (#77)
 
 ### Changed
 
-- Renamed `Fixture.match_record_id` and its export column to `referee_id`. On registered FM26
-  and FM27 builds, the ID can repeat across fixtures and joins to the new
-  `Save.officials()` table. The output schema version is now 4. (#76)
+- Renamed `Fixture.match_record_id` and its export column to `referee_id`. On registered FM26 and FM27 builds, the ID can repeat across fixtures and joins to the new `Save.officials()` table. The output schema version is now 4. (#76)
 
 Thanks to @GiorgioGandolfi88 for the report and @javiercostoya for researching the squad planner. Refs #76 and #77.
 
