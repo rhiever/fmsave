@@ -102,6 +102,8 @@
         'unknown_e37',
         'unknown_e38',
         'unknown_e39',
+        'competition_bonuses',
+        'award_bonuses',
       ]),
       'FinanceMonth': list([
         'club_uid',
@@ -449,6 +451,8 @@
         'contract_unknown_e37',
         'contract_unknown_e38',
         'contract_unknown_e39',
+        'contract_competition_bonuses',
+        'contract_award_bonuses',
         'suspensions',
       ]),
       'PlayerMatchStats': list([

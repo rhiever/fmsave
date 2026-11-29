@@ -82,35 +82,45 @@ class ClauseKind(IntEnum):
     release clause and a non promotion release clause, and each one's value is a release fee
     like the other release kinds. Neither ever carries a parameter.
 
-    A clause's value is the release fee for MINIMUM_FEE_RELEASE, RELEGATION_RELEASE,
-    NON_PROMOTION_RELEASE, MINIMUM_FEE_RELEASE_FOREIGN, MINIMUM_FEE_RELEASE_DOMESTIC and
-    MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION, and the amount paid for APPEARANCE_FEE,
-    SHUTOUT_BONUS, INTERNATIONAL_CAP_BONUS, UNUSED_SUBSTITUTE_FEE and
-    SEASONAL_LANDMARK_COMBINED_GOALS_AND_ASSISTS. Every clause of those kinds carries one.
-    TOP_DIVISION_RELEGATION_SALARY_DROP and OPTIONAL_EXTENSION_BY_CLUB carry a parameter
-    instead and no value.
+    A clause's value is the fee for a release clause, the amount paid for a bonus, or the
+    new weekly wage for SALARY_AFTER_LEAGUE_APPEARANCES and SALARY_AFTER_INTERNATIONAL_CAPS.
 
-    A clause's parameter is a percentage for TOP_DIVISION_RELEGATION_SALARY_DROP, years for
-    OPTIONAL_EXTENSION_BY_CLUB, the number of goals plus assists that earns the bonus for
-    SEASONAL_LANDMARK_COMBINED_GOALS_AND_ASSISTS, and days to expiry from the contract start
-    for MINIMUM_FEE_RELEASE_DOMESTIC and MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION (None
-    means no expiry). A minority of MINIMUM_FEE_RELEASE clauses carry a parameter too, and
-    what it holds there is not confirmed.
+    YEARLY_SALARY_RISE, SELL_ON_FEE_PERCENTAGE and TOP_DIVISION_RELEGATION_SALARY_DROP
+    store a percentage in parameter. OPTIONAL_EXTENSION_BY_CLUB stores the number of years.
+    The appearance, cap and seasonal landmark clauses store the count that triggers the
+    wage rise, extension or bonus. GOAL_BONUS and ASSIST_BONUS pay per goal or assist.
+    Both LEAGUE_APPEARANCE_EXTENSION kinds extend the contract by one year. Code 0x1A
+    requires the club to avoid relegation in the final season. The final-season promotion
+    condition reported for code 0x19 in FM27 is unconfirmed in FM26.
+
+    MINIMUM_FEE_RELEASE_DOMESTIC and MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION store days
+    to expiry from the contract start (None means no expiry). The meaning of the parameter
+    on some MINIMUM_FEE_RELEASE clauses is unconfirmed.
     """
 
     UNKNOWN = -1
     MINIMUM_FEE_RELEASE = 0x00
     RELEGATION_RELEASE = 0x01
     NON_PROMOTION_RELEASE = 0x02
+    YEARLY_SALARY_RISE = 0x03
+    SELL_ON_FEE_PERCENTAGE = 0x08
+    SEASONAL_LANDMARK_GOAL_BONUS = 0x0A
+    SALARY_AFTER_LEAGUE_APPEARANCES = 0x0D
     TOP_DIVISION_RELEGATION_SALARY_DROP = 0x0F
     MINIMUM_FEE_RELEASE_FOREIGN = 0x10
     MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION = 0x11
     MINIMUM_FEE_RELEASE_DOMESTIC = 0x12
+    SALARY_AFTER_INTERNATIONAL_CAPS = 0x13
     OPTIONAL_EXTENSION_BY_CLUB = 0x16
+    LEAGUE_APPEARANCE_EXTENSION = 0x19
+    LEAGUE_APPEARANCE_EXTENSION_AVOID_RELEGATION = 0x1A
     APPEARANCE_FEE = 0x20
+    GOAL_BONUS = 0x21
     SHUTOUT_BONUS = 0x22
     INTERNATIONAL_CAP_BONUS = 0x25
     UNUSED_SUBSTITUTE_FEE = 0x26
+    ASSIST_BONUS = 0x27
+    SEASONAL_LANDMARK_ASSIST_BONUS = 0x28
     SEASONAL_LANDMARK_COMBINED_GOALS_AND_ASSISTS = 0x29
 
 
@@ -134,6 +144,19 @@ class Clause:
     kind: CodedValue[ClauseKind]
     parameter: int | None
     value: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ContractBonus:
+    """A competition or award bonus from a player's contract.
+
+    Attributes:
+        target_code: Raw target code from the corresponding bonus list (unconfirmed).
+        value: Raw amount in the save's money unit (unconfirmed).
+    """
+
+    target_code: int
+    value: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +248,9 @@ class Contract:
             the same order (unconfirmed).
         unknown: Numeric fields with no known meaning, from the terms of the record in
             effect; a key is present only when its value was read (unconfirmed).
+        competition_bonuses: Competition bonus records from the contract in effect
+            (unconfirmed).
+        award_bonuses: Award bonus records from the contract in effect (unconfirmed).
     """
 
     player_uid: int
@@ -251,6 +277,8 @@ class Contract:
     chain_club_uids_with_terms: tuple[int, ...]
     chain_club_names_with_terms: tuple[str | None, ...]
     unknown: Mapping[str, int]
+    competition_bonuses: tuple[ContractBonus, ...] = ()
+    award_bonuses: tuple[ContractBonus, ...] = ()
 
     UNKNOWN_KEYS: ClassVar[tuple[str, ...]] = (
         "money_a",
@@ -273,6 +301,7 @@ register_field_statuses(
     verified=("kind", "value"),
     unconfirmed=("parameter",),
 )
+register_field_statuses(ContractBonus, unconfirmed=("target_code", "value"))
 # `end` is the same agreed-terms field Contract.end is taken from, and the contract end the
 # game displays confirmed it; `start` has no displayed label behind it on either class.
 register_field_statuses(
@@ -309,5 +338,7 @@ register_field_statuses(
         "chain_club_uids_with_terms",
         "chain_club_names_with_terms",
         "unknown",
+        "competition_bonuses",
+        "award_bonuses",
     ),
 )

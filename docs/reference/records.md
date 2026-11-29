@@ -24,6 +24,7 @@ their own pages: see {doc}`table` and {doc}`enums`.
 .. autoclass:: fmsave.Personality
 .. autoclass:: fmsave.Contract
 .. autoclass:: fmsave.Clause
+.. autoclass:: fmsave.ContractBonus
 .. autoclass:: fmsave.ContractChainEntry
 .. autoclass:: fmsave.PlayerSuspension
 .. autoclass:: fmsave.Suspension

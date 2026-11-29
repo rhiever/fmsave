@@ -23,6 +23,7 @@ from fmsave._layouts import (
 from fmsave._reader_stats import ClubStats
 from fmsave._save import CONTRACTS_TABLE_CACHE_KEY, PLAYERS_TABLE_CACHE_KEY
 from fmsave._status import field_status
+from fmsave.export import record_to_dict
 from fmsave.models.common import CodedValue, ContractEndSource
 from fmsave.models.contracts import (
     Clause,
@@ -1858,8 +1859,10 @@ def _bonus_record(
     )
 
 
-def _decode_bonus_record(record: bytes) -> tuple[Contract, ContractDecoder]:
-    decoder = _test_contract_decoder(registered_contract_layout())
+def _decode_bonus_record(
+    record: bytes, layout: ContractLayout | None = None
+) -> tuple[Contract, ContractDecoder]:
+    decoder = _test_contract_decoder(layout or registered_contract_layout())
     game_db = record + bytes(64)
     contract, _on_loan, _loan_uid, _loan_name, _loan_start, _loan_end = decoder.decode(
         game_db, 0, len(game_db), True, BONUS_RECORD_PINDEX, BONUS_RECORD_PLAYER_UID, None, None
@@ -1913,10 +1916,65 @@ def test_a_clause_table_followed_by_bonus_lists_decodes_its_clauses_type_and_hea
     assert stats.head_ok == 1
 
 
+@pytest.mark.parametrize("build", ["26.3.2+2329565", "27.0.0+2486695"])
+@pytest.mark.parametrize("marker", [CONTRACT_CLAUSE_MARKER, TEAM_ID_CLAUSE_MARKER])
+def test_bonus_lists_export_raw_codes_and_amounts_as_unconfirmed(build: str, marker: bytes) -> None:
+    layout = find_layout(ContractLayout, "game_db", GAME_DB_SCHEMA, build).layout
+    record, _tag_offset = _bonus_record(
+        clause_marker=marker,
+        clause_suffix=clause_bonus_lists_bytes(
+            competition_bonuses=((9003, 45000), (9001, 150000)),
+            award_bonuses=((0, 52000), (59, 0)),
+        ),
+    )
+    contract, _decoder = _decode_bonus_record(record, layout)
+    assert _clause_rows(contract) == EXPECTED_FICTIONAL_CLAUSES
+    exported = record_to_dict(contract, json_ready=True)
+    assert exported["competition_bonuses"] == [
+        {"target_code": 9003, "value": 45000},
+        {"target_code": 9001, "value": 150000},
+    ]
+    assert exported["award_bonuses"] == [
+        {"target_code": 0, "value": 52000},
+        {"target_code": 59, "value": 0},
+    ]
+    for field_name in ("competition_bonuses", "award_bonuses"):
+        assert field_status(Contract, field_name) == "unconfirmed"
+    assert field_status(fmsave.ContractBonus, "target_code") == "unconfirmed"
+    assert field_status(fmsave.ContractBonus, "value") == "unconfirmed"
+
+
+@pytest.mark.parametrize(
+    ("marker", "team_id", "has_head"),
+    [
+        pytest.param(TEAM_ID_CLAUSE_MARKER, SOUTHPORT_TEAM_ID, True, id="other-team-marker"),
+        pytest.param(TEAM_ID_CLAUSE_MARKER, SOUTHPORT_TEAM_ID, False, id="headless-other-team"),
+        pytest.param(CONTRACT_CLAUSE_MARKER, 59 << 8, True, id="award-code-mimics-team"),
+    ],
+)
+def test_zero_amount_award_does_not_mask_the_clause_table(
+    marker: bytes, team_id: int, has_head: bool
+) -> None:
+    record, tag_offset = _bonus_record(
+        clause_marker=marker, clause_suffix=clause_bonus_lists_bytes(award_bonuses=((59, 0),))
+    )
+    data = bytearray(record)
+    layout = registered_contract_layout()
+    struct.pack_into("<I", data, tag_offset + layout.team_id_offset, team_id)
+    if not has_head:
+        base = data.index(marker) - layout.clause_ff_offset
+        struct.pack_into("<H", data, base + layout.head_gate_offset, 0)
+    contract, _decoder = _decode_bonus_record(bytes(data))
+    assert _clause_rows(contract) == EXPECTED_FICTIONAL_CLAUSES
+    assert contract.award_bonuses == (fmsave.ContractBonus(target_code=59, value=0),)
+
+
 def test_an_empty_clause_table_followed_by_bonus_lists_is_found() -> None:
     record, _tag_offset = _bonus_record(clause_suffix=ONE_AWARD_BONUS, clauses=())
     contract, decoder = _decode_bonus_record(record)
     assert contract.clauses == ()
+    assert contract.competition_bonuses == ()
+    assert contract.award_bonuses == (fmsave.ContractBonus(target_code=4, value=64000),)
     assert contract.kind is not None
     assert contract.unknown["money_a"] == 81000
     assert decoder.stats(player_count=1, contract_count=1).clause_tables == 1
@@ -1998,6 +2056,8 @@ def test_near_miss_clause_tables_are_rejected(clause_marker: bytes, clause_suffi
     contract, decoder = _decode_bonus_record(record)
     assert contract.squad_status is not None  # the tail itself still parses
     assert contract.clauses == ()
+    assert contract.competition_bonuses == ()
+    assert contract.award_bonuses == ()
     assert contract.kind is None
     assert "money_a" not in contract.unknown
     stats = decoder.stats(player_count=1, contract_count=1)
@@ -2142,19 +2202,29 @@ def test_the_fallback_agrees_with_the_fast_path_on_seeded_tables() -> None:
     ("raw_kind", "expected_name"),
     [
         (0x00, "MINIMUM_FEE_RELEASE"),
+        (0x01, "RELEGATION_RELEASE"),
+        (0x02, "NON_PROMOTION_RELEASE"),
+        (0x03, "YEARLY_SALARY_RISE"),
+        (0x08, "SELL_ON_FEE_PERCENTAGE"),
+        (0x0A, "SEASONAL_LANDMARK_GOAL_BONUS"),
+        (0x0D, "SALARY_AFTER_LEAGUE_APPEARANCES"),
         (0x0F, "TOP_DIVISION_RELEGATION_SALARY_DROP"),
         (0x10, "MINIMUM_FEE_RELEASE_FOREIGN"),
+        (0x11, "MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION"),
         (0x12, "MINIMUM_FEE_RELEASE_DOMESTIC"),
+        (0x13, "SALARY_AFTER_INTERNATIONAL_CAPS"),
         (0x16, "OPTIONAL_EXTENSION_BY_CLUB"),
+        (0x19, "LEAGUE_APPEARANCE_EXTENSION"),
+        (0x1A, "LEAGUE_APPEARANCE_EXTENSION_AVOID_RELEGATION"),
         (0x20, "APPEARANCE_FEE"),
+        (0x21, "GOAL_BONUS"),
         (0x22, "SHUTOUT_BONUS"),
         (0x25, "INTERNATIONAL_CAP_BONUS"),
         (0x26, "UNUSED_SUBSTITUTE_FEE"),
+        (0x27, "ASSIST_BONUS"),
+        (0x28, "SEASONAL_LANDMARK_ASSIST_BONUS"),
         (0x29, "SEASONAL_LANDMARK_COMBINED_GOALS_AND_ASSISTS"),
-        (0x01, "RELEGATION_RELEASE"),
-        (0x02, "NON_PROMOTION_RELEASE"),
-        (0x11, "MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION"),
-        (0x27, "UNKNOWN"),
+        (0x7F, "UNKNOWN"),
     ],
 )
 def test_clause_kinds_confirmed_in_game_are_named(raw_kind: int, expected_name: str) -> None:

@@ -579,13 +579,13 @@ class ContractLayout:
     `base = E - clause_step_bytes * count` for `count` from 0 to `clause_max_count`, accepted
     when the marker is `FF` x `clause_ff_count` and the zero run and the count byte equal to
     `count` follow it: the position of a table whose bonus lists are empty. When that finds
-    nothing, the table is taken to be the one nearest `E` whose entries, bonus lists (up to
+    nothing, the fallback matches a table whose entries, bonus lists (up to
     `clause_competition_max_count` competition items and `clause_award_max_count` award items)
     and trailer end exactly at `E`, whose zero run and count byte check, and whose marker is
     either `FF` x `clause_ff_count` or a `clause_team_marker_id_bytes`-byte team id that is
-    neither all `FF` nor all zero, followed by zero bytes. The head fields are read only when
-    the `u16` at
-    `base + head_gate_offset` equals `head_gate_value`.
+    neither all `FF` nor all zero, followed by zero bytes. The nearest candidate wins unless
+    its empty-table marker falls inside another candidate's validated bonus items.
+    The head fields are read when the `u16` at `base + head_gate_offset` equals `head_gate_value`.
 
     The fallback reader walks `FF FF FF FF` hits in `[record_offset +
     fallback_start_from_record, limit)`, where `limit` is `max(record_offset +
@@ -666,6 +666,10 @@ class ContractLayout:
     fallback_end_date_offset: int
     fallback_start_date_offset: int
     fallback_gate_length: int
+    clause_competition_code_offset: int = 6
+    clause_competition_value_offset: int = 10
+    clause_award_code_offset: int = 2
+    clause_award_value_offset: int = 10
 
 
 @dataclass(frozen=True, slots=True)
