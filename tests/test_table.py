@@ -495,6 +495,39 @@ def test_coverage_counts_empty_tuples_as_present_and_missing_groups_as_missing()
     assert list(Table([], ExampleDetailedClub).coverage.values()) == [0.0] * 5
 
 
+def test_coverage_counts_flat_values_in_bounded_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    @dataclass(frozen=True, slots=True)
+    class ExampleRecord:
+        founding: ExampleFounding | None
+        role: CodedValue[ExampleRole] | None
+        roles: tuple[CodedValue[ExampleRole], ...] | None
+
+    batch_size = 4096
+    present = ExampleRecord(ExampleFounding(None, "Northbridge"), ROLE_HOLDERS[0].role, ())
+    absent = ExampleRecord(None, None, None)
+    final = ExampleRecord(ExampleFounding(date(1901, 5, 4), None), ROLE_HOLDERS[1].role, None)
+    table = Table([present] * batch_size + [absent] * batch_size + [final], ExampleRecord)
+    expected = [
+        (name, (len(table) - values.count(None)) / len(table))
+        for name, values in table.to_columns().items()
+    ]
+
+    missing_counts = export._missing_counts  # pyright: ignore[reportPrivateUsage]
+    batch_sizes: list[int] = []
+
+    def count_missing(
+        records: Sequence[object],
+        plan: export._ClassPlan,  # pyright: ignore[reportPrivateUsage]
+    ) -> list[int]:
+        if plan.record_type is ExampleRecord:
+            batch_sizes.append(len(records))
+        return missing_counts(records, plan)
+
+    monkeypatch.setattr(export, "_missing_counts", count_missing)
+    assert list(table.coverage.items()) == expected
+    assert batch_sizes == [batch_size, batch_size, 1]
+
+
 def test_coverage_is_read_only() -> None:
     coverage = example_table().coverage
     with pytest.raises(TypeError):

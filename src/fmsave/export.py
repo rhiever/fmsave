@@ -69,6 +69,7 @@ type _Step = _FieldRun | _FieldPlan
 _UNKNOWN_FIELD_NAME = "unknown"
 _CODE_SUFFIX = "_code"
 _CSV_ITEM_SEPARATOR = ";"
+_COVERAGE_BATCH_SIZE = 4096
 _MISSING_PAIR: tuple[None, None] = (None, None)
 _NONE_TYPE = type(None)
 # The csv module writes cells of exactly these types the way _csv_cell would.
@@ -880,18 +881,19 @@ def _missing_counts(records: Sequence[object], class_plan: _ClassPlan) -> list[i
 
 
 def _present_counts(  # pyright: ignore[reportUnusedFunction]
-    records: Iterable[object], record_type: type, *, operation_name: str
+    records: Sequence[object], record_type: type, *, operation_name: str
 ) -> dict[str, int]:
     """Count the records whose flat value is not None, for each column of record_type.
 
     Keys are column_names(record_type). Each count equals len(values) - values.count(None) for
-    that column of to_columns(records, record_type), but no column is built. A present tuple
-    counts as present even when it is empty, and every column of a missing group counts as
-    missing.
+    that column of to_columns(records, record_type). Fields are read in batches to bound the
+    temporary storage for field values. A present tuple counts as present even when it is
+    empty, and every column of a missing group counts as missing.
 
     Raises the errors to_columns raises, except that the error for a record of another type
     names operation_name instead. Every record's type is checked before any value, and values
-    one field at a time, so when several things are wrong the first error raised may differ.
+    are checked one field at a time within each batch. When several things are wrong the first
+    error raised may differ.
 
     Args:
         records: Records that are all exactly of record_type.
@@ -906,12 +908,16 @@ def _present_counts(  # pyright: ignore[reportUnusedFunction]
             an undeclared key.
     """
     class_plan = _class_plan(record_type)
-    record_list = list(records)
-    if set(map(type, record_list)) - {record_type}:
-        stray_record = next(record for record in record_list if type(record) is not record_type)
+    if set(map(type, records)) - {record_type}:
+        stray_record = next(record for record in records if type(record) is not record_type)
         raise _record_type_error(operation_name, record_type, stray_record)
-    record_count = len(record_list)
-    missing_counts = _missing_counts(record_list, class_plan)
+    record_count = len(records)
+    missing_counts = [0] * len(class_plan.columns)
+    for batch in itertools.batched(records, _COVERAGE_BATCH_SIZE):
+        batch_counts = _missing_counts(batch, class_plan)
+        missing_counts = [
+            total + count for total, count in zip(missing_counts, batch_counts, strict=True)
+        ]
     return {
         column_name: record_count - missing_count
         for column_name, missing_count in zip(class_plan.columns, missing_counts, strict=True)
