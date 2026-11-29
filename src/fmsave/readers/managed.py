@@ -1,7 +1,7 @@
 """Reading the clubs run by the save's human managers.
 
 The `humans` section names the first human manager by a selector: the manager's person id
-plus 1. Two independent routes link that manager to a club:
+plus 1. Two routes link that manager to a club:
 
 - Route 1 finds the contract chain records in `game_db` that carry the selector, decodes each
   with `ContractDecoder.decode_chain_record`, and takes the club of the best record whose team
@@ -11,7 +11,9 @@ plus 1. Two independent routes link that manager to a club:
   followed by that club's uid. The string that ends exactly where it starts is the manager
   name.
 
-Route 1 is the primary answer and route 2 checks it. When neither route finds a club, for
+Route 1 is the primary answer and route 2 checks it. With one human manager and one distinct
+summary club, a dated contract with parsed terms for that club takes precedence over other
+eligible contracts. When neither route finds a club, for
 example while the manager is between jobs, no managed club is listed. The manager's person uid
 comes from the single person header in `game_db` that stores the person id followed by a
 doubled uid, or, when several do, from the only one of them that carries the human manager's
@@ -177,14 +179,17 @@ def _chain_record_club(
     clock: date,
     layout: ContractLayout,
     file_name: str,
+    *,
+    summary_club_uid: int | None,
 ) -> Club | None:
     """Route 1: the club of the best chain record carrying `selector`, or None.
 
     A hit of the selector counts only when the contract tag sits `selector_offset` bytes before
     it. Records whose team resolves to no club, and records whose end date is before `clock`,
     are skipped; a record without a parsed tail or with no end date is kept. Of the rest, a
-    record with a parsed tail beats one without, then a later end beats an earlier or missing
-    one, and the first in file order wins a tie.
+    record with a parsed tail beats one without. Among records with a parsed tail, a dated
+    record for the summary club ranks first. The later end wins otherwise, and the first in
+    file order wins a tie.
 
     Raises:
         CorruptSaveError: A matching chain record runs past the end of game_db.
@@ -198,7 +203,7 @@ def _chain_record_club(
     find = game_db.find
     startswith = game_db.startswith
     best_club: Club | None = None
-    best_rank: tuple[bool, date] | None = None
+    best_rank: tuple[bool, bool, date] | None = None
     hit = find(selector_bytes, tag_distance)
     while hit >= 0:
         chain_tag_offset = hit - tag_distance
@@ -208,7 +213,11 @@ def _chain_record_club(
             club = club_by_uid.get(club_uid) if club_uid is not None else None
             record_end = chain_record[CHAIN_RECORD_END]
             if club is not None and (record_end is None or record_end >= clock):
-                rank = (chain_record[CHAIN_RECORD_HAS_TERMS], record_end or date.min)
+                has_terms = chain_record[CHAIN_RECORD_HAS_TERMS]
+                matches_summary = (
+                    has_terms and record_end is not None and club_uid == summary_club_uid
+                )
+                rank = (has_terms, matches_summary, record_end or date.min)
                 if best_rank is None or rank > best_rank:
                     best_club = club
                     best_rank = rank
@@ -356,13 +365,24 @@ def resolve_managed_clubs(
     if human is None:
         return ManagedClubsResult((), ManagedStats(0, 0, 0, 0))
     human_count, selector = human
+    links = _summary_links(summary, layouts.summary_strings, club_index)
+    linked_club_uids = sorted({link.club.uid for link in links})
+    summary_club_uid = (
+        linked_club_uids[0] if human_count == 1 and len(linked_club_uids) == 1 else None
+    )
     chain_club = (
-        _chain_record_club(game_db, selector, club_index, clock, layouts.contracts, file_name)
+        _chain_record_club(
+            game_db,
+            selector,
+            club_index,
+            clock,
+            layouts.contracts,
+            file_name,
+            summary_club_uid=summary_club_uid,
+        )
         if selector is not None
         else None
     )
-    links = _summary_links(summary, layouts.summary_strings, club_index)
-    linked_club_uids = sorted({link.club.uid for link in links})
     route_one_resolved = 0 if chain_club is None else 1
     route_two_resolved = 1 if linked_club_uids else 0
 

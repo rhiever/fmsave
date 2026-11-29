@@ -289,6 +289,48 @@ def test_a_summary_link_to_a_different_club_raises_reader_check_error(tmp_path: 
         assert name_text not in message
 
 
+def test_single_human_summary_resolves_competing_unexpired_contracts(tmp_path: Path) -> None:
+    game_db = example_game_db(
+        chain_records=(
+            chain_record(
+                selector=MANAGER_SELECTOR, team_id=NORTHBRIDGE_TEAM_A, end=packed_date(182, 2032)
+            ),
+            chain_record(
+                selector=MANAGER_SELECTOR, team_id=ATHLETIC_TEAM, end=packed_date(365, 2032)
+            ),
+        )
+    )
+    assert list(read_managed_clubs(write_fragment(tmp_path, game_db=game_db))) == [EXPECTED_ROW]
+
+
+@pytest.mark.parametrize(
+    ("human_count", "linked_contract_end"),
+    [
+        pytest.param(1, ENDED_BEFORE_CLOCK, id="expired"),
+        pytest.param(1, None, id="no-terms"),
+        pytest.param(2, ENDS_ON_CLOCK, id="multiple-humans"),
+    ],
+)
+def test_conflicting_summary_without_an_unexpired_single_human_contract_raises(
+    tmp_path: Path, human_count: int, linked_contract_end: bytes | None
+) -> None:
+    game_db = example_game_db(
+        chain_records=(
+            chain_record(
+                selector=MANAGER_SELECTOR, team_id=NORTHBRIDGE_TEAM_A, end=linked_contract_end
+            ),
+            chain_record(
+                selector=MANAGER_SELECTOR, team_id=ATHLETIC_TEAM, end=packed_date(365, 2032)
+            ),
+        )
+    )
+    fragment_path = write_fragment(
+        tmp_path, game_db=game_db, humans=humans_body(count=human_count, selector=MANAGER_SELECTOR)
+    )
+    with pytest.raises(fmsave.ReaderCheckError, match="save summary links"):
+        read_managed_clubs(fragment_path)
+
+
 def test_route_one_alone_gives_a_row_without_a_manager_name(tmp_path: Path) -> None:
     managed_clubs = read_managed_clubs(write_fragment(tmp_path, summary=UNLINKED_SUMMARY))
     assert list(managed_clubs) == [

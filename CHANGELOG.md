@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- Resolve the managed club after a job change when a former club's contract still shows a later end date.
+
+Thanks to @rdutra7 for the report. Refs #131.
+
 ## [0.14.7] - 2026-11-28
 
 ### Added
