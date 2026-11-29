@@ -32,6 +32,7 @@ from fmsave.models.contracts import (
     Clause,
     ClauseKind,
     Contract,
+    ContractBonus,
     ContractChainEntry,
     ContractType,
     SquadStatus,
@@ -69,6 +70,8 @@ type _ChainRecordTuple = tuple[
     "tuple[Clause, ...]",
     "int | None",
     "dict[str, int] | None",
+    "tuple[ContractBonus, ...]",
+    "tuple[ContractBonus, ...]",
 ]
 
 # The same tuple under a name readers outside this module can spell, since the staff reader
@@ -445,11 +448,15 @@ class ContractDecoder:
     clause_team_marker_zero_run: bytes
     clause_competition_count_struct: struct.Struct
     clause_competition_item_bytes: int
+    clause_competition_code_offset: int
+    clause_competition_value_offset: int
     clause_competition_item_prefix: bytes
     clause_competition_max_count: int
     clause_award_flag_struct: struct.Struct
     clause_award_count_struct: struct.Struct
     clause_award_item_bytes: int
+    clause_award_code_offset: int
+    clause_award_value_offset: int
     clause_award_item_prefix: bytes
     clause_award_max_count: int
     clause_trailer: bytes
@@ -642,8 +649,7 @@ class ContractDecoder:
         staff_marker: bytes | None = None,
         first_marker_at: int = 0,
     ) -> tuple[int, int] | None:
-        """(base, count) of the clause table nearest the tail start that ends exactly there, or
-        None.
+        """(base, count) of the best clause table ending at the tail, or None.
 
         Used when `_locate_clause_base` finds nothing, which happens when bonus lists sit
         between the entries and the tail, or when the marker holds a team id. Read forward from
@@ -653,8 +659,10 @@ class ContractDecoder:
         where the competition list ends, each competition count then fixes where the entries
         end, and each clause count then fixes one base. A base is accepted when its zero run
         and count byte check and its marker is all `FF`, or a team id that is neither all `FF`
-        nor all zero, followed by zero bytes. Of the accepted bases, the nearest to the tail is
-        returned. With `staff_marker`, the header must belong to the staff member's
+        nor all zero, followed by zero bytes. Choose the nearest base. A candidate for a
+        completely empty table is discarded if its marker lies inside another candidate's
+        validated bonus items.
+        With `staff_marker`, the header must belong to the staff member's
         team and can carry a secondary job in the first byte of the otherwise zero run.
         A staff result requires a single matching header.
         """
@@ -667,9 +675,9 @@ class ContractDecoder:
             return None
 
         # Where the award list (its flag first) starts, for each way it can end at the trailer.
-        award_list_starts: list[int] = []
+        award_list_starts: list[tuple[int, int]] = []
         if flag_struct.unpack_from(game_db, absent_flag_offset)[0] == _AWARD_LIST_ABSENT:
-            award_list_starts.append(absent_flag_offset)
+            award_list_starts.append((absent_flag_offset, trailer_start))
         award_count_struct = self.clause_award_count_struct
         award_count_bytes = award_count_struct.size
         award_item_bytes = self.clause_award_item_bytes
@@ -688,7 +696,7 @@ class ContractDecoder:
                     for index in range(award_count)
                 )
             ):
-                award_list_starts.append(flag_offset)
+                award_list_starts.append((flag_offset, award_items_start))
 
         competition_count_struct = self.clause_competition_count_struct
         competition_count_bytes = competition_count_struct.size
@@ -706,8 +714,11 @@ class ContractDecoder:
         team_zero_run = self.clause_team_marker_zero_run
         team_zero_offset = len(team_id_ff)
         clause_max_count = self.clause_max_count
-        nearest: tuple[int, int] | None = None
-        for award_list_start in award_list_starts:
+        empty_marker_at = tail_offset + ff_offset
+        empty_candidate: tuple[int, int] | None = None
+        empty_marker_in_bonus = False
+        best: tuple[int, int] | None = None
+        for award_list_start, award_items_start in award_list_starts:
             for competition_count in range(competition_max_count + 1):
                 competition_items_start = (
                     award_list_start - competition_item_bytes * competition_count
@@ -728,38 +739,42 @@ class ContractDecoder:
                 for clause_count in range(clause_max_count + 1):
                     base = entries_end - entries_offset - entry_bytes * clause_count
                     marker_offset = base + ff_offset
-                    if marker_offset < first_marker_at or (
-                        staff_marker is None and nearest is not None and base <= nearest[0]
-                    ):
+                    if marker_offset < first_marker_at:
                         break
-                    if staff_marker is None:
-                        matches = startswith(count_needles[clause_count], base + zero_offset) and (
-                            startswith(ff_run, marker_offset)
-                            or (
-                                not startswith(team_id_ff, marker_offset)
-                                and not startswith(team_id_zeros, marker_offset)
-                                and startswith(team_zero_run, marker_offset + team_zero_offset)
-                            )
-                        )
-                    else:
+                    candidate = (base, clause_count)
+                    if staff_marker is not None:
                         count_at = base + self.clause_count_offset
-                        matches = (
+                        if (
                             game_db[count_at] == clause_count
                             and game_db[count_at - 1] == 0
                             and startswith(staff_marker, marker_offset - len(self.tag))
-                        )
-                    if matches:
-                        candidate = (base, clause_count)
-                        if (
-                            nearest is not None
-                            and staff_marker is not None
-                            and nearest != candidate
                         ):
-                            return None
-                        nearest = candidate
-                        if staff_marker is None:
-                            break
-        return nearest
+                            if best is not None and best != candidate:
+                                return None
+                            best = candidate
+                        continue
+                    if not startswith(count_needles[clause_count], base + zero_offset):
+                        continue
+                    if not startswith(ff_run, marker_offset) and (
+                        startswith(team_id_ff, marker_offset)
+                        or startswith(team_id_zeros, marker_offset)
+                        or not startswith(team_zero_run, marker_offset + team_zero_offset)
+                    ):
+                        continue
+                    if marker_offset == empty_marker_at:
+                        empty_candidate = candidate
+                        continue
+                    if (
+                        competition_items_start <= empty_marker_at < award_list_start
+                        or award_items_start <= empty_marker_at < trailer_start
+                    ):
+                        empty_marker_in_bonus = True
+                    if best is None or base > best[0]:
+                        best = candidate
+                    break
+        if empty_candidate is not None and not empty_marker_in_bonus:
+            return empty_candidate
+        return best
 
     def staff_secondary_job_code(
         self, game_db: bytes, tag_offset: int, record: ChainRecordTuple, person_header: int
@@ -813,6 +828,40 @@ class ContractDecoder:
                 )
             )
         return tuple(clauses), bytes_after_entries
+
+    def _read_bonus_lists(
+        self, game_db: bytes, base: int, clause_count: int
+    ) -> tuple[tuple[ContractBonus, ...], tuple[ContractBonus, ...]]:
+        """Read the lists after the fallback locator has validated them through the tail."""
+        count_at = base + self.clause_entries_offset + self.clause_entry_bytes * clause_count
+        competition_count_struct = self.clause_competition_count_struct
+        (competition_count,) = competition_count_struct.unpack_from(game_db, count_at)
+        competition_start = count_at + competition_count_struct.size
+        flag_at = competition_start + competition_count * self.clause_competition_item_bytes
+        competition_bonuses = tuple(
+            ContractBonus(
+                _U32.unpack_from(game_db, at + self.clause_competition_code_offset)[0],
+                _U32.unpack_from(game_db, at + self.clause_competition_value_offset)[0],
+            )
+            for at in range(competition_start, flag_at, self.clause_competition_item_bytes)
+        )
+
+        award_flag_struct = self.clause_award_flag_struct
+        if award_flag_struct.unpack_from(game_db, flag_at)[0] == _AWARD_LIST_ABSENT:
+            return competition_bonuses, ()
+        award_count_at = flag_at + award_flag_struct.size
+        award_count_struct = self.clause_award_count_struct
+        (award_count,) = award_count_struct.unpack_from(game_db, award_count_at)
+        award_start = award_count_at + award_count_struct.size
+        award_end = award_start + award_count * self.clause_award_item_bytes
+        award_bonuses = tuple(
+            ContractBonus(
+                _U32.unpack_from(game_db, at + self.clause_award_code_offset)[0],
+                _U32.unpack_from(game_db, at + self.clause_award_value_offset)[0],
+            )
+            for at in range(award_start, award_end, self.clause_award_item_bytes)
+        )
+        return competition_bonuses, award_bonuses
 
     def _read_head(self, game_db: bytes, base: int) -> tuple[int, int, int, int] | None:
         head_offset = base + self.head_struct_offset
@@ -869,6 +918,8 @@ class ContractDecoder:
                 (),
                 None,
                 None,
+                (),
+                (),
             )
 
         (
@@ -903,6 +954,8 @@ class ContractDecoder:
             "e39": e39,
         }
 
+        competition_bonuses: tuple[ContractBonus, ...] = ()
+        award_bonuses: tuple[ContractBonus, ...] = ()
         clause_base = self._locate_clause_base(game_db, tail_offset)
         if clause_base is not None:
             base, count = clause_base
@@ -926,9 +979,12 @@ class ContractDecoder:
                     (),
                     None,
                     unknown,
+                    (),
+                    (),
                 )
             base, count = clause_base
             clauses, _bytes_after_entries = self._read_clauses(game_db, base, count)
+            competition_bonuses, award_bonuses = self._read_bonus_lists(game_db, base, count)
             # The fallback accepts only a table that ends exactly at the tail start.
             self.clause_tables_ending_at_tail_count += 1
         self.clause_table_count += 1
@@ -953,6 +1009,8 @@ class ContractDecoder:
             clauses,
             contract_type_raw,
             unknown,
+            competition_bonuses,
+            award_bonuses,
         )
 
     def _is_date_marked_record(self, game_db: bytes, chain_tag_offset: int) -> bool:
@@ -1364,6 +1422,8 @@ class ContractDecoder:
             return None, None, None, None, None, None
 
         clock = self.clock
+        competition_bonuses: tuple[ContractBonus, ...] = ()
+        award_bonuses: tuple[ContractBonus, ...] = ()
 
         if chain_records is None:
             wage: int | None = None
@@ -1435,6 +1495,8 @@ class ContractDecoder:
                     in_effect_clauses,
                     in_effect_contract_type_raw,
                     in_effect_unknown,
+                    competition_bonuses,
+                    award_bonuses,
                 ) = in_effect_record
                 if in_effect_has_terms:
                     # A record that carries its terms never leaves one of them None; see
@@ -1538,6 +1600,8 @@ class ContractDecoder:
             chain_club_uids_with_terms,
             chain_club_names_with_terms,
             unknown,
+            competition_bonuses=competition_bonuses,
+            award_bonuses=award_bonuses,
         )
         return (
             contract,
@@ -1624,6 +1688,8 @@ def build_contract_decoder(
             layout.clause_competition_count_bytes, "clause_competition_count_bytes"
         ),
         clause_competition_item_bytes=layout.clause_competition_item_bytes,
+        clause_competition_code_offset=layout.clause_competition_code_offset,
+        clause_competition_value_offset=layout.clause_competition_value_offset,
         clause_competition_item_prefix=_check_item_prefix(
             layout.clause_competition_item_prefix,
             layout.clause_competition_item_bytes,
@@ -1638,6 +1704,8 @@ def build_contract_decoder(
             layout.clause_award_count_bytes, "clause_award_count_bytes"
         ),
         clause_award_item_bytes=layout.clause_award_item_bytes,
+        clause_award_code_offset=layout.clause_award_code_offset,
+        clause_award_value_offset=layout.clause_award_value_offset,
         clause_award_item_prefix=_check_item_prefix(
             layout.clause_award_item_prefix,
             layout.clause_award_item_bytes,

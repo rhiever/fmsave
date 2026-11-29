@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.14.10] - 2026-11-29
+
+### Added
+
+- Export competition and award contract bonuses with raw target codes and amounts marked unconfirmed.
+
+### Fixed
+
+- Name 10 contract clause codes for wage rises, sell-on percentages, goal and assist bonuses, and appearance-based extensions. Exports keep the raw codes and values.
+- Preserve a contract's clauses when an award bonus with amount 0 resembles an empty clause table.
+
+Thanks to @JR-4B3 for the report. Refs #137.
+
 ## [0.14.9] - 2026-11-28
 
 ### Added
