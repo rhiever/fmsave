@@ -119,6 +119,48 @@ def test_clean_text_file_passes(repository: Path, capsys: pytest.CaptureFixture[
     assert "structural checks only" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("mode", ["--staged", "--tracked"])
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_changelog_rejects_wrapped_bullets(
+    repository: Path, capsys: pytest.CaptureFixture[str], mode: str, indent: str
+) -> None:
+    stage(repository, "CHANGELOG.md", f"# Changelog\n\n- Export player rows\n{indent}to CSV.\n")
+
+    assert run_guard(repository, mode) == 1
+    assert "guard: CHANGELOG.md:4: join this continuation onto the preceding changelog bullet" in (
+        capsys.readouterr().err
+    )
+
+
+def test_changelog_wrap_check_preserves_markdown_structure(repository: Path) -> None:
+    stage(
+        repository,
+        "CHANGELOG.md",
+        "- Entry with nested details.\n"
+        "  - Nested item.\n"
+        "    Its continuation.\n"
+        "  1. Numbered item.\n"
+        "- Entry with a separate paragraph.\n\n"
+        "  Separate paragraph.\n"
+        "- Entry with code.\n"
+        "  ```text\n"
+        "  - Example nested inside code\n"
+        "    its literal continuation\n"
+        "  ```\n\n"
+        "```text\n"
+        "- Example bullet in code\n"
+        "  its literal continuation\n"
+        "```\n\n"
+        "- An entry with an explicit break.  \n"
+        "  Its next line.\n"
+        "- Nested heading\n"
+        "  ===\n"
+        "- A single-line entry.\n",
+    )
+    stage(repository, "README.md", "- A wrapped bullet\n  can appear here.\n")
+    assert run_guard(repository, "--tracked") == 0
+
+
 def test_private_folder_path_is_blocked(repository: Path) -> None:
     stage(repository, ".local/example.md", "private\n")
     assert run_guard(repository, "--staged") == 1

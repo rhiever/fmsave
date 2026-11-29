@@ -56,6 +56,10 @@ else:
 
 Closing or commenting on someone's pull request is outward-facing: ask the maintainer first.
 
+## README
+
+Keep the README focused on what fmsave does, how to try it, and how to get help. Link only when it directly serves those goals.
+
 ## Release notes
 
 Keep each `CHANGELOG.md` bullet on one Markdown line. Preview the GitHub release notes before publishing.

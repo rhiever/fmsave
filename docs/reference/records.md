@@ -87,6 +87,8 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 
 `player_season_stats()`: each player's current season, one row per competition type and team.
 
+The FM27 reader leaves `goals_outside_box`, `pressures_attempted`, and `pressures_completed` empty.
+
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerSeasonStats
    :members:

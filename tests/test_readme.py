@@ -11,8 +11,9 @@ from pathlib import Path
 import fmsave
 from fmsave import cli
 
-README_PATH = Path(__file__).resolve().parent.parent / "README.md"
-README_TEXT = README_PATH.read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+README_TEXT = (ROOT / "README.md").read_text(encoding="utf-8")
+CONTRIBUTING_TEXT = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
 DISCLAIMER = (
     "fmsave is an unofficial fan project. It is not affiliated with, endorsed by, or sponsored "
     "by Sports Interactive or SEGA. Football Manager, Sports Interactive and SEGA are trademarks "
@@ -30,26 +31,20 @@ PITCH_CLAIMS = (
 )
 PYTHON_BLOCK_PATTERN = re.compile(r"^```python[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE)
 CONSOLE_BLOCK_PATTERN = re.compile(r"^```console[ \t]*\n(.*?)^```[ \t]*$", re.DOTALL | re.MULTILINE)
-SAVE_CALL_PATTERN = re.compile(r"\bcareer_save\.([A-Za-z_]\w*)\s*\(")
-READER_RESULT_CALL_PATTERN = re.compile(r"\bcareer_save\.[A-Za-z_]\w*\(\)\.([A-Za-z_]\w*)\s*\(")
+SAVE_CALL_PATTERN = re.compile(r"\b(?:save|career_save)\.([A-Za-z_]\w*)\s*\(")
+READER_RESULT_CALL_PATTERN = re.compile(
+    r"\b(?:save|career_save)\.[A-Za-z_]\w*\(\)\.([A-Za-z_]\w*)\s*\("
+)
 PACKAGE_REFERENCE_PATTERN = re.compile(r"(?<![\w.])fmsave\.([A-Za-z_]\w*)")
 LONG_OPTION_PATTERN = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 SHORT_OPTION_PATTERN = re.compile(r"(?<![\w-])-[A-Za-z](?![\w-])")
 CONSOLE_COMMAND_PATTERN = re.compile(r"(?<![\w-])fmsave[ \t]+([a-z][a-z-]*)")
-COMMAND_BULLET_PATTERN = re.compile(r"^- `([a-z][a-z-]*)`", re.MULTILINE)
-BACKTICK_SPAN_PATTERN = re.compile(r"`([^`]+)`")
-LEADING_NAME_PATTERN = re.compile(r"[A-Za-z_]\w*(?:/\w+)*")
-COMMAND_LINE_HEADING = "## Command line"
-EXPORT_TABLES_LINE_PREFIX = "- `export` writes one table"
-TABLE_METHODS_LINE_PREFIX = "Each reader returns a `Table`"
 TABLE_VARIABLE_NAMES = ("squad", "managed_clubs")
 RECORD_VARIABLE_TYPES: dict[str, type] = {
     "my_club": fmsave.ManagedClub,
     "player": fmsave.Player,
     "competition": fmsave.Competition,
 }
-READER_HEADING = "## What else it reads"
-READER_NAME_PATTERN = re.compile(r"`([a-z_]\w*)\(\)`")
 
 
 def python_blocks() -> list[str]:
@@ -95,13 +90,6 @@ def export_table_choices() -> set[str]:
     raise AssertionError("the export command has no table argument")
 
 
-def readme_line(line_prefix: str) -> str:
-    """The one README line that starts with the prefix."""
-    matching_lines = [line for line in README_TEXT.splitlines() if line.startswith(line_prefix)]
-    assert len(matching_lines) == 1, f"expected one README line starting {line_prefix!r}"
-    return matching_lines[0]
-
-
 def readme_section(heading: str) -> str:
     """The README text under a level-two heading, up to the next level-two heading."""
     heading_match = re.search(rf"^{re.escape(heading)}[ \t]*$", README_TEXT, re.MULTILINE)
@@ -111,18 +99,16 @@ def readme_section(heading: str) -> str:
     return section_text[: next_heading_match.start()] if next_heading_match else section_text
 
 
-def backticked_names(line: str) -> list[str]:
-    """The leading name of each backticked span; `write_csv/json` gives write_csv and write_json."""
-    names: list[str] = []
-    for span_text in BACKTICK_SPAN_PATTERN.findall(line):
-        name_match = LEADING_NAME_PATTERN.match(span_text)
-        if not name_match:
-            continue
-        first_name, *suffixes = name_match.group().split("/")
-        names.append(first_name)
-        shared_prefix = first_name[: first_name.rfind("_") + 1]
-        names.extend(shared_prefix + suffix for suffix in suffixes)
-    return names
+def reference_members(reference: str, class_name: str) -> set[str]:
+    """Names listed in the class's Sphinx members option."""
+    text = (ROOT / "docs" / "reference" / reference).read_text(encoding="utf-8")
+    match = re.search(
+        rf"^\.\. autoclass:: fmsave\.{class_name}\n +:members: ([^\n]+(?:\n +[\w, ]+)*)(?=\n)",
+        text,
+        re.MULTILINE,
+    )
+    assert match, f"no members option for fmsave.{class_name} in {reference}"
+    return {name.strip() for name in match[1].split(",")}
 
 
 def test_readme_has_python_blocks() -> None:
@@ -154,7 +140,6 @@ def test_table_calls_name_public_table_attributes() -> None:
     for variable_name in TABLE_VARIABLE_NAMES:
         call_pattern = re.compile(rf"(?<![\w.]){variable_name}\.([A-Za-z_]\w*)\s*\(")
         called_names.update(call_pattern.findall(python_source))
-    assert called_names
     assert called_names <= public_names, sorted(called_names - public_names)
 
 
@@ -174,12 +159,11 @@ def test_record_attributes_in_python_blocks_are_fields() -> None:
         assert used_names <= field_names, (variable_name, sorted(used_names - field_names))
 
 
-def test_table_methods_line_names_public_table_attributes() -> None:
+def test_table_reference_names_public_table_attributes() -> None:
     public_names = {
         member_name for member_name in dir(fmsave.Table) if not member_name.startswith("_")
     }
-    listed_names = set(backticked_names(readme_line(TABLE_METHODS_LINE_PREFIX))) - {"Table"}
-    assert listed_names, "the Table methods line names no methods"
+    listed_names = reference_members("table.md", "Table")
     assert listed_names <= public_names, sorted(listed_names - public_names)
 
 
@@ -199,19 +183,14 @@ def test_readme_short_options_exist() -> None:
 
 def test_readme_commands_exist() -> None:
     console_commands = set(CONSOLE_COMMAND_PATTERN.findall("\n".join(console_blocks())))
-    bullet_commands = set(COMMAND_BULLET_PATTERN.findall(readme_section(COMMAND_LINE_HEADING)))
     assert console_commands, "no fmsave commands in README console blocks"
-    unknown_commands = (console_commands | bullet_commands) - set(cli_command_parsers())
+    unknown_commands = console_commands - set(cli_command_parsers())
     assert not unknown_commands, sorted(unknown_commands)
 
 
-def test_readme_reader_list_names_every_reader() -> None:
-    """The reader list is the README's inventory, so it has to be the whole of one."""
-    listed_readers = set(READER_NAME_PATTERN.findall(readme_section(READER_HEADING)))
-    assert (
-        listed_readers | set(SAVE_CALL_PATTERN.findall(README_TEXT))
-        == export_table_choices_as_methods()
-    )
+def test_save_reference_names_every_export_reader() -> None:
+    missing_readers = export_table_choices_as_methods() - reference_members("save.md", "Save")
+    assert not missing_readers, sorted(missing_readers)
 
 
 def test_disclaimer_appears_verbatim() -> None:
@@ -235,16 +214,16 @@ def test_the_pitch_is_not_hidden_data_or_a_database_dump() -> None:
 
 
 def test_whole_save_analysis_keeps_the_explicit_gate_and_online_warning() -> None:
-    safety_text = readme_section("## Safety")
-    command_line_text = readme_section(COMMAND_LINE_HEADING)
-
-    assert "single-player" in safety_text
-    assert "shared online career" in safety_text
-    assert "--all" in command_line_text
-    assert "`--all` is explicit" in command_line_text
+    guidance = " ".join(CONTRIBUTING_TEXT.split())
+    assert "single-player" in guidance
+    assert "shared online career" in guidance
+    assert "explicit `--all` gate" in guidance
 
 
 def test_support_keeps_saves_out_of_issues_and_offers_email() -> None:
     support_text = " ".join(readme_section("## Support").split())
-    assert "Never post a save file or a link to one in an issue" in support_text
-    assert "email a link" in support_text
+    guidance = " ".join(CONTRIBUTING_TEXT.split())
+    assert "Keep save files and links to them private" in support_text
+    assert "CONTRIBUTING.md#reporting-a-wrong-value" in support_text
+    assert "Email a link to the address" in guidance
+    assert "Never post a save, or a link to one, publicly" in guidance
