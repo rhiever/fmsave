@@ -130,8 +130,9 @@ fmsave validate career.fm --json
 `--club`, `--managed-club`, `--competition`, `--nation` or `--all`. Nested groups flatten to
 `contract_wage`-style columns and a coded value gives a label column plus a `_code` column, so JSON
 is the lossless format. `--all` is explicit and is for local analysis of your own single-player
-save. `validate` runs every reader and reports its checks, counts and coverage, holding no names,
-uids or text from the save, so it is safe to paste into an issue.
+save. `validate` reports checks, counts, and coverage for the standard readers. Add
+`--staff-candidates` to diagnose the web app's Staff tab. The report is safe to paste into an
+issue and holds no names, uids, or text from the save.
 
 ## Where saves live
 

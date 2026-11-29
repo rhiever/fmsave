@@ -101,6 +101,22 @@ def test_independent_staff_profile_is_cached_and_stays_outside_legacy_tables(
         save.staff_candidates()
 
 
+def test_validation_reports_staff_candidates_and_their_coverage(tmp_path: Path) -> None:
+    path = career_fragment(extra_staff=_independent() + _close_independent()).write(
+        tmp_path / "career.bin"
+    )
+    with fmsave.open(path) as save:
+        report = fmsave.validate_save(save, include_staff_candidates=True)
+
+    readers = {reader.reader: reader for reader in report.readers}
+    assert readers["staff"].record_count == 4
+    candidates = readers["staff_candidates"]
+    assert candidates.status == "ok"
+    assert candidates.record_count == 5
+    assert candidates.coverage["name"] == pytest.approx(0.6)
+    assert candidates.gates == ()
+
+
 def test_each_current_club_appointment_is_retained_on_one_candidate(tmp_path: Path) -> None:
     person = _independent(contract=_contract(NORTHBRIDGE_TEAM_A) + _contract(SOUTHPORT_TEAM))
     path = career_fragment(extra_staff=person + _close_independent()).write(tmp_path / "career.bin")

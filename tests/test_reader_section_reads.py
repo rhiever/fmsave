@@ -8,13 +8,14 @@ the whole picture for every reader fmsave has, so the next one cannot pass unnot
 that opens a second borrow of a section it already holds, or reaches for a section it has no
 business in, changes a number here.
 
-The counts are per cold call: one freshly opened save, one reader, nothing cached. They are
+The pinned cold counts use one freshly opened save, one reader, and nothing cached. They are
 not performance targets; they are the shape of the call, and a change to one is a change that
 has to be made deliberately.
 """
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -42,6 +43,10 @@ JOB_CENTRE = "job_centre"
 INJURY_MANAGER = "injury_manager"
 TRAINING = "training_man"
 TACTICS = "tactics_man"
+SEASON_READERS = {
+    "player_season_stats": season_stats_module,
+    "player_season_history": season_history_module,
+}
 
 # Every public reader, with what one cold call decompresses and how many per-match entries it
 # reads. A reader absent from a section's entry never touches that section.
@@ -152,6 +157,74 @@ def test_a_cold_reader_call_decompresses_each_section_the_pinned_number_of_times
 
     assert counter.section_counts() == expected_sections
     assert len(counter.match_entries_read) == expected_match_entries
+
+
+@pytest.mark.parametrize("reader_name", SEASON_READERS)
+@pytest.mark.parametrize(
+    ("preload", "game_db_reads"),
+    [
+        pytest.param(("clubs",), 1, id="clubs-first"),
+        pytest.param(("players",), 0, id="players-first"),
+        pytest.param(("clubs", "players"), 0, id="clubs-then-players"),
+        pytest.param(("players", "clubs"), 0, id="players-then-clubs"),
+    ],
+)
+def test_a_first_season_read_reuses_cached_player_and_club_data(
+    career_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reader_name: str,
+    preload: tuple[str, ...],
+    game_db_reads: int,
+) -> None:
+    with fmsave.open(career_path, strict=True) as cold_save:
+        cold_rows = getattr(cold_save, reader_name)()
+        cold_check = cold_save._reader_check(reader_name)
+    assert len(cold_rows) > 0
+    assert cold_check is not None
+
+    with fmsave.open(career_path, strict=True) as warm_save:
+        for dependency in preload:
+            getattr(warm_save, dependency)()
+        counter = ReadCounter(monkeypatch)
+        assert getattr(warm_save, reader_name)() == cold_rows
+        assert warm_save._reader_check(reader_name) == cold_check
+
+    reads = counter.section_counts()
+    assert reads.pop(GAME_DB, 0) == game_db_reads
+    expected_sections, _ = READER_SECTION_READS[reader_name]
+    assert reads == {name: count for name, count in expected_sections.items() if name != GAME_DB}
+    assert counter.match_entries_read == []
+
+
+@pytest.mark.parametrize("reader_name", SEASON_READERS)
+def test_a_first_season_read_rechecks_the_save_after_reading_the_span(
+    career_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader_name: str
+) -> None:
+    save_path = tmp_path / "changing career.bin"
+    original_bytes = career_path.read_bytes()
+    save_path.write_bytes(original_bytes)
+    counter = ReadCounter(monkeypatch)
+    season_module = SEASON_READERS[reader_name]
+    read_frames = season_module.read_chosen_region_frames
+
+    def read_then_change_header(
+        container_index: ContainerIndex, region_name: str, spans: Iterable[FrameSpan]
+    ) -> Iterator[bytes]:
+        yield from read_frames(container_index, region_name, spans)
+        status = save_path.stat()
+        with save_path.open("r+b") as handle:
+            handle.write(bytes([original_bytes[0] ^ 0xFF]))
+        os.utime(save_path, ns=(status.st_atime_ns, status.st_mtime_ns))
+
+    monkeypatch.setattr(season_module, "read_chosen_region_frames", read_then_change_header)
+    with fmsave.open(save_path) as career_save:
+        career_save.players()
+        career_save.clubs()
+        counter.sections_read.clear()
+        with pytest.raises(fmsave.SaveChangedError):
+            getattr(career_save, reader_name)()
+
+    assert "player_stats_hist_dt" not in counter.sections_read
 
 
 def test_every_reader_validate_runs_has_a_pinned_read_count(career_path: Path) -> None:

@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Add `fmsave validate --staff-candidates` and `validate_save(..., include_staff_candidates=True)`
+  to diagnose the web app's Staff tab.
+
+### Changed
+
+- Use less memory when calculating field coverage during validation.
+- Reduce the web app's peak memory use when loading players.
+- Skip a game database decompression when reading current or historical player season stats
+  after the player data is cached.
+
+### Fixed
+
+- Export integer columns with missing values to pandas even when values exceed the signed
+  64-bit range.
+
 ## [0.14.8] - 2026-11-28
 
 ### Fixed

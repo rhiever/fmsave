@@ -6,8 +6,8 @@ raise `GateCheckError`. The error carries the reader checks so callers can
 inspect gate names, observed values, and bounds.
 
 
-`validate_save` runs every reader and returns a `ValidationReport`, which holds only structural
-facts, counts and rates: never names, uids or other values from the save.
+`validate_save` runs the standard readers and returns a `ValidationReport` with structural
+facts, counts, and rates. The report holds no names, uids, or other values from the save.
 
 This module is the public face of the checks. How they are evaluated, which readers share a
 decode and what each check measures are fmsave's to change, and live in `fmsave._checks`.

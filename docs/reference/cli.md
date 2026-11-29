@@ -115,17 +115,18 @@ options:
 
 ```console
 $ fmsave validate --help
-usage: fmsave validate [-h] [--json] SAVE
+usage: fmsave validate [-h] [--json] [--staff-candidates] SAVE
 
-Run every reader and report its checks, counts and coverage. The report holds
-no names, uids or text from the save.
+Run the standard readers and report their checks, counts, and coverage. The
+report holds no names, uids, or text from the save.
 
 positional arguments:
-  SAVE        path to a .fm save file
+  SAVE                path to a .fm save file
 
 options:
-  -h, --help  show this help message and exit
-  --json      print JSON instead of text
+  -h, --help          show this help message and exit
+  --json              print JSON instead of text
+  --staff-candidates  also check the web Staff tab's reader
 ```
 
 

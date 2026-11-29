@@ -495,6 +495,39 @@ def test_coverage_counts_empty_tuples_as_present_and_missing_groups_as_missing()
     assert list(Table([], ExampleDetailedClub).coverage.values()) == [0.0] * 5
 
 
+def test_coverage_counts_flat_values_in_bounded_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    @dataclass(frozen=True, slots=True)
+    class ExampleRecord:
+        founding: ExampleFounding | None
+        role: CodedValue[ExampleRole] | None
+        roles: tuple[CodedValue[ExampleRole], ...] | None
+
+    batch_size = 4096
+    present = ExampleRecord(ExampleFounding(None, "Northbridge"), ROLE_HOLDERS[0].role, ())
+    absent = ExampleRecord(None, None, None)
+    final = ExampleRecord(ExampleFounding(date(1901, 5, 4), None), ROLE_HOLDERS[1].role, None)
+    table = Table([present] * batch_size + [absent] * batch_size + [final], ExampleRecord)
+    expected = [
+        (name, (len(table) - values.count(None)) / len(table))
+        for name, values in table.to_columns().items()
+    ]
+
+    missing_counts = export._missing_counts  # pyright: ignore[reportPrivateUsage]
+    batch_sizes: list[int] = []
+
+    def count_missing(
+        records: Sequence[object],
+        plan: export._ClassPlan,  # pyright: ignore[reportPrivateUsage]
+    ) -> list[int]:
+        if plan.record_type is ExampleRecord:
+            batch_sizes.append(len(records))
+        return missing_counts(records, plan)
+
+    monkeypatch.setattr(export, "_missing_counts", count_missing)
+    assert list(table.coverage.items()) == expected
+    assert batch_sizes == [batch_size, batch_size, 1]
+
+
 def test_coverage_is_read_only() -> None:
     coverage = example_table().coverage
     with pytest.raises(TypeError):
@@ -610,3 +643,30 @@ def test_to_pandas_and_to_polars_build_frames_of_every_column() -> None:
     assert pandas_frame["reputation"].dtype == "Int64"
     polars_frame = table.to_polars()
     assert polars_frame.shape == (4, 4)
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "dtype"),
+    [
+        pytest.param(-(1 << 63), (1 << 63) - 1, "Int64", id="signed"),
+        pytest.param((1 << 63) + 1, (1 << 64) - 1, "UInt64", id="unsigned"),
+        pytest.param(-1, (1 << 63) + 1, "object", id="mixed-ranges"),
+        pytest.param(0, 1 << 64, "object", id="above-unsigned-range"),
+        pytest.param(-(1 << 63) - 1, 0, "object", id="below-signed-range"),
+    ],
+)
+def test_to_pandas_preserves_nullable_integer_values(first: int, last: int, dtype: str) -> None:
+    @dataclass(frozen=True, slots=True)
+    class ExamplePlayerTraits:
+        uid: int
+        trait_bits: int | None
+
+    table = Table(
+        [ExamplePlayerTraits(1, first), ExamplePlayerTraits(2, None), ExamplePlayerTraits(3, last)],
+        ExamplePlayerTraits,
+    )
+
+    column = table.to_pandas()["trait_bits"]
+    assert column.dtype == dtype
+    assert column.isna().tolist() == [False, True, False]
+    assert column.dropna().tolist() == [first, last]

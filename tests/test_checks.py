@@ -1887,6 +1887,17 @@ FAILED_CLUB_CHECK_MESSAGE = (
 )
 
 
+@pytest.mark.parametrize("reader_name", ("player_season_stats", "player_season_history"))
+def test_season_readers_enforce_club_checks_after_caching_players(
+    counted_fragment_path: Path, monkeypatch: pytest.MonkeyPatch, reader_name: str
+) -> None:
+    monkeypatch.setattr(_checks, "evaluate_clubs", failing_evaluate_clubs)
+    with fmsave.open(counted_fragment_path, strict=True) as career_save:
+        assert len(career_save.players()) > 0
+        with pytest.raises(fmsave.ReaderCheckError, match="^clubs failed checks: "):
+            getattr(career_save, reader_name)()
+
+
 def test_a_failed_check_warns_and_hands_the_table_back(
     counted_fragment_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

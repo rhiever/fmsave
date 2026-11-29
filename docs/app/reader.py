@@ -23,7 +23,7 @@ import warnings
 from array import array
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date
-from operator import attrgetter
+from operator import attrgetter, itemgetter
 from typing import Any
 
 import fmsave
@@ -124,23 +124,30 @@ def _getter(*paths: str) -> Callable[[object], tuple[object, ...]]:
     return get
 
 
-def _columns(records: Sequence[Any], names: Sequence[str], *paths: str) -> dict[str, list[object]]:
+def _pack_columns(rows: Sequence[tuple[object, ...]], names: Sequence[str]) -> dict[str, bytes]:
+    return {
+        name: _pack(map(itemgetter(index), rows), "d" if name in WIDE_COLUMNS else "f")
+        for index, name in enumerate(names)
+    }
+
+
+def _columns(records: Sequence[Any], names: Sequence[str], *paths: str) -> dict[str, bytes]:
     get = _getter(*paths)
     rows = [get(record) for record in records]
-    return {name: [row[index] for row in rows] if rows else [] for index, name in enumerate(names)}
+    return _pack_columns(rows, names)
 
 
 def _optional_columns(
     records: Sequence[Any], group: str, fields: Sequence[str], prefix: str
-) -> dict[str, list[object]]:
+) -> dict[str, bytes]:
     get = _getter(*fields)
     blank = (None,) * len(fields)
     rows = [blank if (part := getattr(record, group)) is None else get(part) for record in records]
-    return {f"{prefix}{field}": [row[index] for row in rows] for index, field in enumerate(fields)}
+    return _pack_columns(rows, [f"{prefix}{field}" for field in fields])
 
 
-def player_numbers(players: Sequence[Any]) -> dict[str, list[object]]:
-    """The numeric player columns the page shows, keyed by fmsave's export column names."""
+def player_numbers(players: Sequence[Any]) -> dict[str, bytes]:
+    """Pack player columns a group at a time, keyed by fmsave's export column names."""
     columns = _columns(
         players,
         (
@@ -341,10 +348,6 @@ def read_players() -> dict[str, object]:
     _state["players"] = players
     _state["order"] = {player.uid: index for index, player in enumerate(players)}
     numbers = player_numbers(players)
-    packed = {
-        name: _pack(values, "d" if name in WIDE_COLUMNS else "f")
-        for name, values in numbers.items()
-    }
     text = player_text(players)
     if _previous_state is not None:
         previous_save = _previous_state.pop("save", None)
@@ -354,7 +357,7 @@ def read_players() -> dict[str, object]:
     return {
         "count": len(players),
         "scouting": callable(getattr(fmsave, "scouting_score", None)),
-        "numbers": packed,
+        "numbers": numbers,
         "text": text,
         "warnings": check_warnings,
         "seconds": round(time.monotonic() - _state["started"], 1),
