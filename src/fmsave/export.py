@@ -1176,24 +1176,36 @@ def write_jsonl(
             stream.write(_compact_json(nested_row) + "\n")
 
 
-def _is_nullable_integer_column(values: list[object]) -> bool:
+def _nullable_integer_dtype(values: list[object]) -> str | None:
     has_integer = False
     has_none = False
+    lowest = highest = 0
     for value in values:
         if value is None:
             has_none = True
         elif isinstance(value, int) and not isinstance(value, bool):
             has_integer = True
+            if value < lowest:
+                lowest = value
+            elif value > highest:
+                highest = value
         else:
-            return False
-    return has_integer and has_none
+            return None
+    if not (has_integer and has_none):
+        return None
+    if lowest >= -(1 << 63) and highest < (1 << 63):
+        return "Int64"
+    if lowest >= 0 and highest < (1 << 64):
+        return "UInt64"
+    return "object"
 
 
 def to_pandas(columns: Mapping[str, list[object]]) -> Any:
     """Build a pandas.DataFrame from flat columns, such as those from to_columns.
 
-    Integer columns that also hold None use the nullable "Int64" dtype. Every other column
-    uses the pandas default.
+    Integer columns with missing values use nullable Int64 when their values fit the signed
+    64-bit range, UInt64 when they fit only the unsigned 64-bit range, and object otherwise.
+    All other columns use pandas' default inference.
 
     Returns:
         A pandas.DataFrame. The return type is Any because pandas is an optional dependency.
@@ -1205,12 +1217,10 @@ def to_pandas(columns: Mapping[str, list[object]]) -> Any:
         pandas_module = importlib.import_module("pandas")
     except ImportError as error:
         raise ImportError('to_pandas() needs pandas: pip install "fmsave[pandas]"') from error
-    frame_columns: dict[str, object] = {
-        name: pandas_module.array(values, dtype="Int64")
-        if _is_nullable_integer_column(values)
-        else values
-        for name, values in columns.items()
-    }
+    frame_columns: dict[str, object] = {}
+    for name, values in columns.items():
+        dtype = _nullable_integer_dtype(values)
+        frame_columns[name] = values if dtype is None else pandas_module.array(values, dtype=dtype)
     return pandas_module.DataFrame(frame_columns)
 
 

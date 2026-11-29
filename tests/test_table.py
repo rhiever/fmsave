@@ -643,3 +643,30 @@ def test_to_pandas_and_to_polars_build_frames_of_every_column() -> None:
     assert pandas_frame["reputation"].dtype == "Int64"
     polars_frame = table.to_polars()
     assert polars_frame.shape == (4, 4)
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "dtype"),
+    [
+        pytest.param(-(1 << 63), (1 << 63) - 1, "Int64", id="signed"),
+        pytest.param((1 << 63) + 1, (1 << 64) - 1, "UInt64", id="unsigned"),
+        pytest.param(-1, (1 << 63) + 1, "object", id="mixed-ranges"),
+        pytest.param(0, 1 << 64, "object", id="above-unsigned-range"),
+        pytest.param(-(1 << 63) - 1, 0, "object", id="below-signed-range"),
+    ],
+)
+def test_to_pandas_preserves_nullable_integer_values(first: int, last: int, dtype: str) -> None:
+    @dataclass(frozen=True, slots=True)
+    class ExamplePlayerTraits:
+        uid: int
+        trait_bits: int | None
+
+    table = Table(
+        [ExamplePlayerTraits(1, first), ExamplePlayerTraits(2, None), ExamplePlayerTraits(3, last)],
+        ExamplePlayerTraits,
+    )
+
+    column = table.to_pandas()["trait_bits"]
+    assert column.dtype == dtype
+    assert column.isna().tolist() == [False, True, False]
+    assert column.dropna().tolist() == [first, last]
