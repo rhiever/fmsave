@@ -563,16 +563,18 @@ def read_club_finances(
         )
         if sponsor_result is None:
             continue
-        if not sponsor_result.valid:
+        if not sponsor_result.valid and not sponsor_result.reversed_date_rows:
             sponsor_lists_rejected += 1
-            if not sponsor_result.reversed_date_rows:
-                continue
+            continue
         if sponsor_result.row_count == 0:
             clubs_with_empty_sponsor_lists += 1
             continue
         club_sponsors = _club_sponsorships(
             game_db, club.uid, club.name, sponsor_result, sponsor_layout, clock
         )
+        # A recovered list satisfies the integrity check if every declared row was read.
+        if len(club_sponsors) != sponsor_result.row_count:
+            sponsor_lists_rejected += 1
         if club_sponsors:
             clubs_with_sponsors += 1
             sponsorships.extend(club_sponsors)

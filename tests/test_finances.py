@@ -1046,7 +1046,7 @@ def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
         find_finance_layouts(4000, "27.1.0+2505117"),
         True,
     )
-    assert stats.sponsor_lists_rejected == 1
+    assert stats.sponsor_lists_rejected == int(not recovered)
     assert stats.clubs_with_sponsors == int(recovered)
     assert len(sponsors) == int(recovered)
     if recovered:
@@ -1080,6 +1080,40 @@ def test_one_rejected_owned_sponsor_list_fails_even_when_coverage_passes(
     )
     gates = evaluate_sponsorships(healthy, BOUNDS, game_db_bytes)
     assert [g.name for g in gates if g.applied and not g.passed] == ["sponsor_lists_rejected"]
+
+
+def test_fm27_complete_sponsor_recovery_passes_strict_validation(tmp_path: Path) -> None:
+    from tests.fixtures.container import SectionFrame, packed_date, section_body
+    from tests.test_fm27_experimental import fm27_fragment
+
+    good = sponsor_row_bytes(**SPONSOR_A)  # pyright: ignore[reportArgumentType]
+    recovered = sponsor_row_bytes(
+        **{**SPONSOR_A, "start": packed_date(2, 2024), "end": packed_date(1, 2021)}
+    )  # pyright: ignore[reportArgumentType]
+    data = one_club_game_db(
+        club_finance_bytes(
+            rows=career_finance_rows(),
+            sponsors=(good, recovered),
+            finance_extension=b"\x02" + packed_date(1, 1900),
+        )
+    )
+    path = fm27_fragment(
+        tmp_path,
+        build="27.1.0+2505117",
+        game_db=data,
+        extra_sections=(SectionFrame("humans", section_body(".dat", 24, bytes(40))),),
+    )
+
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        sponsors = save.sponsorships()
+        assert [sponsor.dates_reordered for sponsor in sponsors] == [False, True]
+        assert (sponsors[1].start, sponsors[1].end) == (date(2021, 1, 1), date(2024, 1, 2))
+        report = next(r for r in fmsave.validate_save(save).readers if r.reader == "sponsorships")
+        assert report.status == "ok"
+        assert report.record_count == 2
+        assert report.anomalies["sponsor_lists_rejected"] == 0
 
 
 @pytest.fixture(
