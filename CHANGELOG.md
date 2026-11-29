@@ -4,6 +4,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Add `fmsave validate --staff-candidates` and `validate_save(..., include_staff_candidates=True)`
+  to diagnose the web app's Staff tab.
+
 ## [0.14.8] - 2026-11-28
 
 ### Fixed

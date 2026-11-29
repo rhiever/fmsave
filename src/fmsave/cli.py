@@ -352,11 +352,14 @@ def _build_parser() -> _CommandLineParser:
     validate_parser = subcommands.add_parser(
         "validate",
         help="report how each reader fares on a save, without any names or uids",
-        description="Run every reader and report its checks, counts and coverage. The report "
-        "holds no names, uids or text from the save.",
+        description="Run the standard readers and report their checks, counts, and coverage. "
+        "The report holds no names, uids, or text from the save.",
     )
     _add_save_argument(validate_parser)
     validate_parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    validate_parser.add_argument(
+        "--staff-candidates", action="store_true", help="also check the web Staff tab's reader"
+    )
     return parser
 
 
@@ -1324,7 +1327,7 @@ def _validation_exit_code(report: ValidationReport) -> int:
 
 def _run_validate(arguments: argparse.Namespace) -> int:
     with fmsave.open(Path(arguments.save_path)) as career_save:
-        report = validate_save(career_save)
+        report = validate_save(career_save, include_staff_candidates=arguments.staff_candidates)
     if arguments.json:
         report_text = json.dumps(report.to_json_dict(), indent=2, ensure_ascii=True)
     else:

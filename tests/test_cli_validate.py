@@ -122,6 +122,58 @@ def test_validate_json_prints_only_the_report_allowlist(
         assert private_text not in output_text
 
 
+def test_validate_can_include_staff_candidates(
+    save_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["validate", str(save_path), "--json", "--staff-candidates"]) == cli.EXIT_OK
+    output_text = capsys.readouterr().out
+    readers = json.loads(output_text)["readers"]
+    assert tuple(reader["reader"] for reader in readers) == (*READER_ORDER, "staff_candidates")
+    assert readers[-1]["status"] == "ok"
+    assert readers[-1]["record_count"] == 4
+    assert readers[-1]["coverage"]["name"] == 0.5
+    for private_text in PRIVATE_TEXTS:
+        assert private_text not in output_text
+
+
+@pytest.mark.parametrize(
+    ("error_type", "status", "exit_code"),
+    [
+        (fmsave.ReaderCheckError, "failed", cli.EXIT_UNSUPPORTED),
+        (fmsave.CorruptSaveError, "error", cli.EXIT_UNEXPECTED),
+    ],
+)
+def test_validate_reports_staff_candidate_reader_errors_without_private_text(
+    save_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error_type: type[fmsave.FmsaveError],
+    status: str,
+    exit_code: int,
+) -> None:
+    def fail(*args: object) -> object:
+        raise error_type(f"{save_path}: Sam Sample could not be decoded")
+
+    monkeypatch.setattr("fmsave._save.read_staff_candidates", fail)
+    assert cli.main(["validate", str(save_path), "--json", "--staff-candidates"]) == exit_code
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    readers = {reader["reader"]: reader for reader in report["readers"]}
+    assert readers["staff"]["status"] == "ok"
+    assert readers["staff_lists"]["status"] == "ok"
+    assert readers["staff_candidates"] == {
+        "reader": "staff_candidates",
+        "status": status,
+        "record_count": None,
+        "gates": [],
+        "coverage": {},
+        "anomalies": {},
+    }
+    assert output.err == ""
+    for private_text in PRIVATE_TEXTS:
+        assert private_text not in output.out
+
+
 def test_validate_unregistered_older_metadata_emits_reader_results(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

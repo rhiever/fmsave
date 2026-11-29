@@ -70,8 +70,8 @@ They warn that clock validation is unavailable and still check the dates within 
 
 ## Validation reports
 
-`validate_save` runs every reader and collects its outcome without emitting reader warnings or
-raising reader errors.
+`validate_save` runs the standard readers and collects their outcomes without emitting reader
+warnings or raising reader errors.
 
 ```python
 with fmsave.open("career.fm") as career_save:
@@ -108,6 +108,10 @@ The report contains checks, counts and rates, without names, uids or text from y
 into a [GitHub issue](https://github.com/rhiever/fmsave/issues) when a reader misbehaves. Never
 post the save itself or a link to one. To share it privately, which is the fastest route to a fix,
 email a link to the address on [the maintainer's GitHub profile](https://github.com/rhiever).
+
+To diagnose the web app's Staff tab, run `fmsave validate career.fm --staff-candidates --json`,
+or pass `include_staff_candidates=True` to `validate_save` in Python. This adds a separate scan
+for `Save.staff_candidates()` and reports its status, record count, and column coverage.
 
 ## Money and game builds
 

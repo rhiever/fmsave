@@ -15,8 +15,8 @@ table. In strict mode, failed blocking checks raise `GateCheckError`. Structural
 raise when a reader cannot establish a table. Most checks only apply to full-size sections
 because synthetic fragments cannot meet full-save counts.
 
-`validate_save` runs every reader and returns a `ValidationReport`, which holds only structural
-facts, counts and rates: never names, uids or other values from the save.
+`validate_save` runs the standard readers and returns a `ValidationReport` with structural
+facts, counts, and rates. The report holds no names, uids, or other values from the save.
 """
 
 from __future__ import annotations
@@ -153,6 +153,7 @@ JOB_VACANCIES_READER = "job_vacancies"
 STADIUMS_READER = "stadiums"
 STAFF_READER = "staff"
 STAFF_LISTS_READER = "staff_lists"
+STAFF_CANDIDATES_READER = "staff_candidates"
 TACTICS_READER = "tactics"
 SET_PIECES_READER = "set_pieces"
 SELECTIONS_READER = "selections"
@@ -2921,6 +2922,7 @@ class ReaderValidation:
             "competition_rules", "player_match_stats", "player_season_stats",
             "player_season_history", "stadiums",
             "finances", "sponsorships", "affiliates", "job_vacancies", "staff", "staff_lists",
+            "staff_candidates",
             "injury_types", "injuries", "training", "mentoring", "tactics", "set_pieces",
             "selections" or "facilities".
         status: "ok" when the reader returned its table without failing a blocking check,
@@ -3049,8 +3051,8 @@ def _unsuccessful_validation(reader_name: str, error: FmsaveError) -> ReaderVali
     )
 
 
-def validate_save(career_save: Save) -> ValidationReport:
-    """Run every reader on a save and report how each fared.
+def validate_save(career_save: Save, *, include_staff_candidates: bool = False) -> ValidationReport:
+    """Run the standard readers on a save and report how each fared.
 
     Readers run in the order clubs, players, contracts, suspensions, managed clubs, stages,
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
@@ -3065,6 +3067,10 @@ def validate_save(career_save: Save) -> ValidationReport:
     When a structural check can share its reason safely, the report includes it. The remaining
     readers still run. The report holds only structural
     facts, counts and rates, never names, uids or other values from the save.
+
+    With `include_staff_candidates=True`, also run the web Staff tab's reader,
+    `Save.staff_candidates`, after the standard readers. This adds a separate scan and
+    reports its status, record count, and column coverage.
 
     Readers run here exactly as they would for any other caller, with their warnings suppressed
     for the length of the run: this report lists every check each reader ran, so a warning
@@ -3123,6 +3129,8 @@ def validate_save(career_save: Save) -> ValidationReport:
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
+    if include_staff_candidates:
+        reader_tables += ((STAFF_CANDIDATES_READER, career_save.staff_candidates),)
     validations: list[ReaderValidation] = []
     failed_passes: dict[str, FmsaveError] = {}
     # Validation already reports the checks, so suppress their warnings during the run.
