@@ -8,6 +8,8 @@ folder, banned internal-process wording, typographic punctuation, runs of per-sa
 in the published prose, and locally denylisted names, uids and terms in file contents, file
 paths and messages.
 
+Changelog bullets use one source line so GitHub release notes can wrap them to fit the screen.
+
 Banned internal-process wording is the house vocabulary of how the work was organised, which
 means nothing to a reader of a public repository: the words in `BANNED_WORDS` and plan numbers
 of the form M1, M2 or M3, in file contents, in file paths and in a commit message about to be
@@ -527,6 +529,27 @@ def smart_punctuation_findings(location: str, path: str, text: str) -> list[Find
     ]
 
 
+CHANGELOG_BULLET_PATTERN = re.compile(r"[-+*] \S")
+CHANGELOG_CONTINUATION_PATTERN = re.compile(r" {0,3}(\S.*)")
+CHANGELOG_BLOCK_PATTERN = re.compile(
+    r"(?:[-+*]|[0-9]{1,9}[.)]|#{1,6})(?:\s|$)|[><]|`{3,}|~{3,}|(?:[-*_]\s*){3,}$|=+\s*$"
+)
+
+
+def changelog_wrap_findings(location: str, text: str) -> Iterator[Finding]:
+    """Locate prose wraps after top-level, single-marker bullets."""
+    lines = blank_code_fences(text.splitlines())
+    for line_number, (bullet, next_line) in enumerate(itertools.pairwise(lines), start=2):
+        if not CHANGELOG_BULLET_PATTERN.match(bullet) or bullet.endswith(("  ", "\\")):
+            continue
+        continuation = CHANGELOG_CONTINUATION_PATTERN.fullmatch(next_line)
+        if continuation and not CHANGELOG_BLOCK_PATTERN.match(continuation[1]):
+            yield Finding(
+                f"{location}:{line_number}",
+                "join this continuation onto the preceding changelog bullet",
+            )
+
+
 def is_measurement_run(figures: Sequence[str]) -> bool:
     """Whether a run of figures reads as measurements rather than as a list of code values.
 
@@ -921,6 +944,8 @@ def check_blob(
             findings.extend(banned_wording_findings(location, blob.path, text))
             findings.extend(smart_punctuation_findings(location, blob.path, text))
             findings.extend(figure_run_findings(location, blob.path, text))
+            if blob.path == "CHANGELOG.md":
+                findings.extend(changelog_wrap_findings(location, text))
     if references is not None:
         findings.extend(overlap_findings(location, text, references))
         findings.extend(text_findings(location, text, references))
