@@ -12,6 +12,7 @@ from fmsave import _checks
 from fmsave._checks import GateResult, ReaderCheck
 from fmsave._container import (
     ContainerIndex,
+    open_verified,
     read_index,
     read_region_frames_bounded,
     read_section,
@@ -91,6 +92,7 @@ from fmsave.readers.affiliates import (
     find_affiliate_layout,
     walk_affiliate_groups,
 )
+from fmsave.readers.clubs import ClubIndex
 from fmsave.readers.facilities import find_facility_layout, read_club_facilities
 from fmsave.readers.finances import find_finance_layouts, read_club_finances
 from fmsave.readers.fixtures import build_fixtures_with_offsets
@@ -1652,15 +1654,8 @@ class Save:
         gate_bounds = self._gate_bounds()
         layout = find_season_stats_layout(context.info.build)
         body, walk = read_season_stats_section(self._container_index, layout)
-        # One game_db borrow covers the player and club readers, so a cold call decompresses
-        # that section once. Both are read through the readers that enforce their own checks,
-        # since their names and teams reach every row.
-        with context.section(GAME_DB_SECTION) as game_db:
-            players = self.players()
-            self.clubs()
-            club_index = context.club_index()
-            player_records = context.player_records()
-            game_db_length = len(game_db)
+        players, club_index = self._season_players_and_clubs()
+        player_records = context.player_records()
         pindexes = player_records.pindexes
         position_by_uid = player_records.position_by_uid
         players_by_pindex = {
@@ -1675,7 +1670,7 @@ class Save:
         rows, stats = build_season_stats(
             walk, body, players_by_pindex, club_index.team_to_club, club_index.club_by_uid, layout
         )
-        season_check = _checks.check_season_stats(stats, gate_bounds, game_db_length)
+        season_check = _checks.check_season_stats(stats, gate_bounds, club_index.game_db_bytes)
         self._enforce_checks((season_check,))
         self._store_reader_checks((season_check,))
         return Table(rows, PlayerSeasonStats)
@@ -1706,10 +1701,7 @@ class Save:
                 f"{context.info.file_name}: historical season statistics archive is missing"
             )
         index = read_history_index(self._container_index, layout)
-        with context.section(GAME_DB_SECTION):
-            players = self.players()
-            self.clubs()
-            club_index = context.club_index()
+        players, club_index = self._season_players_and_clubs()
         selectors = cast(Mapping[int, int], context.cached_value(HISTORY_SELECTORS_CACHE_KEY))
         omitted_selectors = cast(
             frozenset[int], context.cached_value(OMITTED_HISTORY_SELECTORS_CACHE_KEY)
@@ -1740,6 +1732,19 @@ class Save:
         self._enforce_checks((history_check,))
         self._store_reader_checks((history_check,))
         return Table(rows, PlayerSeasonHistory)
+
+    def _season_players_and_clubs(self) -> tuple[Table[Player], ClubIndex]:
+        context = self._context
+        if context.cached_value(PLAYERS_TABLE_CACHE_KEY) is None:
+            # A cold player pass shares one game_db borrow with its lookups.
+            source = context.section(GAME_DB_SECTION)
+        else:
+            # The player pass cached both indexes. Recheck the file after reading the span.
+            source = open_verified(self._container_index)
+        with source:
+            players = self.players()
+            self.clubs()
+            return players, context.club_index()
 
     def finances(self) -> Table[FinanceMonth]:
         """Every month of club money the save keeps, by club and then oldest month first.
