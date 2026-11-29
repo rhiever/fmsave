@@ -13,8 +13,10 @@ import re
 import sys
 from array import array
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
-from types import ModuleType
+from struct import pack
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -105,6 +107,59 @@ def test_players_cross_as_one_packed_column_per_field(opened: dict[str, Any]) ->
     uids = unpack(numbers["uid"], "d")
     assert PLAYER_A_UID in uids
     assert opened["meta"]["fmsave"] == fmsave.__version__
+
+
+def test_player_numbers_pack_ordered_columns_with_the_existing_encoding() -> None:
+    fields = {
+        "uid": 16_777_217,
+        "club_uid": 16_777_219,
+        "age": 25,
+        "birth_date": date(1970, 1, 2),
+        "height_cm": 182,
+        "nation_id": 3,
+        "left_foot": 15,
+        "right_foot": 10,
+        "transfer_value": 20_000_001,
+        "raw_condition": 9999,
+        "raw_match_sharpness": 9998,
+        "on_loan": True,
+        "loan_end": date(1970, 1, 3),
+        "club_join_date": date(1969, 12, 31),
+    }
+    player = SimpleNamespace(**fields)
+    expected: dict[str, int | float | date] = dict(
+        fields, birth_date=1, loan_end=2, club_join_date=-1
+    )
+    for group, names, first_value in (
+        ("ability", ("current", "potential"), 80),
+        ("reputation", ("current", "home", "world"), 2200),
+        ("attributes", tuple(field.name for field in dataclasses.fields(Attributes)), 1),
+        ("positions", tuple(field.name for field in dataclasses.fields(Positions)), 2),
+        ("personality", tuple(field.name for field in dataclasses.fields(Personality)), 3),
+    ):
+        values = dict(zip(names, range(first_value, first_value + len(names)), strict=True))
+        setattr(player, group, SimpleNamespace(**values))
+        expected.update({f"{group}_{name}": value for name, value in values.items()})
+    player.contract = SimpleNamespace(wage=24_000_001, start=date(1970, 1, 4), end=None)
+    expected.update(contract_wage=24_000_001, contract_start=3, contract_end=math.nan)
+    other = SimpleNamespace(**vars(player))
+    for name in ("club_uid", "birth_date", "loan_end", "club_join_date", "personality", "contract"):
+        setattr(other, name, None)
+    other.on_loan = False
+    missing = {"club_uid", "birth_date", "loan_end", "club_join_date"}
+    wide = {"uid", "club_uid", "transfer_value", "contract_wage"}
+
+    numbers = reader.player_numbers([player, other])
+
+    assert list(numbers) == list(expected)
+    for name, value in expected.items():
+        second = value
+        if name in missing or name.startswith(("personality_", "contract_")):
+            second = math.nan
+        elif name == "on_loan":
+            second = False
+        code = "d" if name in wide else "f"
+        assert numbers[name] == pack(f"=2{code}", value, second), name
 
 
 def test_the_packed_values_match_the_records(
@@ -409,9 +464,14 @@ def test_failed_players_restore_previous_details_and_exports(
     reader.read_stats()
     previous = reader._state["players"]
     reader.open_save(str(career_save_path))
-    monkeypatch.setattr(
-        reader, "player_numbers", lambda _: (_ for _ in ()).throw(ValueError("private"))
-    )
+    real_pack = reader._pack
+
+    def fail_on_narrow_column(values: Iterator[object], code: str) -> bytes:
+        if code == "f":
+            raise ValueError("private")
+        return real_pack(values, code)
+
+    monkeypatch.setattr(reader, "_pack", fail_on_narrow_column)
     result = reader.call("read_players")
     assert result["kind"] == "ValueError"
     assert reader._state["players"] is previous
@@ -452,8 +512,6 @@ def test_released_fallback_excludes_future_and_expired_terms(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del opened
-    from datetime import date
-
     original = next(
         row
         for row in reader._state["save"].staff()
@@ -471,8 +529,6 @@ def test_unknown_fm27_build_does_not_get_verified_rating_badges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del opened
-    from types import SimpleNamespace
-
     original = reader._state["save"]
     proxy = SimpleNamespace(
         info=dataclasses.replace(original.info, game="FM27", known_build=False),
