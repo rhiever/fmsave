@@ -798,7 +798,7 @@ def _nation_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
 
 
 def _transfer_offer_rows(career_save: fmsave.Save, _scope: _ExportScope) -> Iterable[object]:
-    """The submitted player bids involving the managed club."""
+    """The active player bids involving the managed club."""
     return career_save.transfer_offers()
 
 

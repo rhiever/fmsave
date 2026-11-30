@@ -68,7 +68,7 @@ def _section(
 
 
 def test_current_bid_is_scoped_to_primary_records() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     section = _section(
         _bid(0, status=3),
@@ -76,7 +76,7 @@ def test_current_bid_is_scoped_to_primary_records() -> None:
         linked=(b"\x00", _bid(0, fee=110_000), b"\x00"),
         scheduled=(pack("<BHHII", 1, 45, 2042, 1, 901),),
     )
-    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    (bid,) = read_active_transfer_bids(section, "fiction.fm")
     assert (bid.id, bid.person_selector, bid.buyer_team_id, bid.seller_team_id, bid.fee) == (
         1,
         901,
@@ -87,48 +87,87 @@ def test_current_bid_is_scoped_to_primary_records() -> None:
 
 
 def test_bad_primary_ordinal_cannot_be_replaced_by_linked_terms() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     section = _section(_bid(0, status=3), _bid(4), linked=(_bid(1),))
     with pytest.raises(ReaderCheckError, match="transfer"):
-        read_pending_transfer_bids(section, "fiction.fm")
+        read_active_transfer_bids(section, "fiction.fm")
 
 
 def test_truncated_primary_record_is_a_layout_failure() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     section = _section(_bid(0)[:126])
     with pytest.raises(ReaderCheckError, match="transfer"):
-        read_pending_transfer_bids(section, "fiction.fm")
+        read_active_transfer_bids(section, "fiction.fm")
 
 
 def test_empty_primary_list_is_valid() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
-    assert read_pending_transfer_bids(_section(), "fiction.fm") == ()
+    assert read_active_transfer_bids(_section(), "fiction.fm") == ()
 
 
 def test_sparse_primary_slots_preserve_offer_ids() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     section = _section(_bid(0, status=3), b"\x00", b"\x00", _bid(3, selector=452))
-    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    (bid,) = read_active_transfer_bids(section, "fiction.fm")
     assert (bid.id, bid.person_selector) == (3, 452)
 
 
 def test_terms_with_two_dates_do_not_swallow_the_next_offer() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     old = bytearray(_bid(0, status=3, plain_terms=True))
     old[133] = 1
     old[134:134] = pack("<BIBHHHH", 2, 125_000, 255, 200, 2042, 200, 2043)
     section = _section(bytes(old), _bid(1, selector=93))
-    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    (bid,) = read_active_transfer_bids(section, "fiction.fm")
     assert (bid.id, bid.person_selector) == (1, 93)
 
 
+def test_bid_reads_installments_and_both_appearance_fee_types() -> None:
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
+
+    row = bytearray(_bid(0, plain_terms=True))
+    row[128:131] = (
+        pack("<BBIBB", 1, 2, 170_350, 18, 6)
+        + pack("<BBIB", 1, 2, 210_000, 13)
+        + pack("<BBIB", 1, 2, 85_960, 17)
+    )
+    row[-22] = 25
+    bids = read_active_transfer_bids(_section(bytes(row), _bid(1)), "fiction.fm")
+    bid, plain = bids
+    assert [(fee.fee, fee.count, fee.interval_months) for fee in bid.installment_fees] == [
+        (170_350, 3, 6)
+    ]
+    assert [(fee.fee, fee.appearances) for fee in bid.appearance_fees] == [(210_000, 13)]
+    assert [(fee.fee, fee.appearances) for fee in bid.international_appearance_fees] == [
+        (85_960, 17)
+    ]
+    assert bid.next_sale_profit_percent == 25
+    assert (
+        plain.installment_fees == plain.appearance_fees == plain.international_appearance_fees == ()
+    )
+    assert plain.next_sale_profit_percent is None
+
+
+def test_active_offer_statuses_exclude_rejected_and_unknown_outcomes() -> None:
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
+
+    bids = read_active_transfer_bids(
+        _section(_bid(0), _bid(1, status=2), _bid(2, status=5), _bid(3, status=15)),
+        "fiction.fm",
+    )
+    assert [(bid.id, bid.status) for bid in bids] == [
+        (0, fmsave.TransferOfferStatus.SUBMITTED),
+        (2, fmsave.TransferOfferStatus.CONTRACT),
+    ]
+
+
 def test_counted_term_extensions_preserve_the_following_offer() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     term = pack("<BIHH", 1, 86_515, 190, 2042)
     old = bytearray(_bid(0, status=3, plain_terms=True))
@@ -141,16 +180,16 @@ def test_counted_term_extensions_preserve_the_following_offer() -> None:
     loan.extend(b"\x01\x02" + bytes(7))
     loan.extend(pack("<I", 1) + term + bytes(11))
 
-    (bid,) = read_pending_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+    (bid,) = read_active_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
     assert (bid.id, bid.fee) == (2, 172_350)
 
     pack_into("<I", old, 135, 1_000)
     with pytest.raises(ReaderCheckError, match="extended transfer terms list is truncated"):
-        read_pending_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+        read_active_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
 
 
 def test_additional_transfer_row_kinds_preserve_primary_and_linked_framing() -> None:
-    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     row7 = bytearray(118)
     row7[:3] = b"\x07\x14\x00"
@@ -169,12 +208,12 @@ def test_additional_transfer_row_kinds_preserve_primary_and_linked_framing() -> 
     row9.extend(bytes(12))
 
     section = _section(bytes(row7), bytes(row8), bytes(row9), _bid(3), linked=(bytes(row9),))
-    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    (bid,) = read_active_transfer_bids(section, "fiction.fm")
     assert (bid.id, bid.fee) == (3, 172_350)
 
     row9[marker_at] = 1
     with pytest.raises(ReaderCheckError, match="transfer row list marker is invalid"):
-        read_pending_transfer_bids(_section(bytes(row7), bytes(row8), bytes(row9)), "fiction.fm")
+        read_active_transfer_bids(_section(bytes(row7), bytes(row8), bytes(row9)), "fiction.fm")
 
 
 def _career(tmp_path: Path) -> Path:
@@ -199,6 +238,13 @@ def _career(tmp_path: Path) -> Path:
     payload = (
         name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256) + player + staff_header
     )
+    contract_bid = bytearray(
+        _bid(4, status=5, selector=101, buyer=71003, seller=71002, plain_terms=True)
+    )
+    contract_bid[128:131] = (
+        pack("<BBIBB", 1, 2, 88_700, 30, 10) + b"\x00" + pack("<BBIB", 1, 2, 45_060, 15)
+    )
+    contract_bid[-22] = 30
     offers = _section(
         _bid(
             0,
@@ -211,6 +257,7 @@ def _career(tmp_path: Path) -> Path:
         _bid(1, selector=101, buyer=71001, seller=71003),
         _bid(2, selector=102, buyer=71002, seller=71003),
         _bid(3, selector=106, buyer=71002, seller=71003),
+        bytes(contract_bid),
     )
     return fm27_fragment(
         tmp_path,
@@ -232,7 +279,7 @@ def test_save_joins_managed_player_offer_and_exports_it(
     with save:
         assert save.info.game_date == date(2032, 7, 8)
         offers = save.transfer_offers()
-        (offer,) = offers
+        offer, contract = offers
         assert (offer.player_uid, offer.player_name) == (8000, "Alex Example")
         assert (offer.buyer_club_uid, offer.seller_club_uid) == (6101, 6201)
         assert offer.fee == 382_750
@@ -241,6 +288,9 @@ def test_save_joins_managed_player_offer_and_exports_it(
         ]
         assert offer.submitted_on == date(2032, 7, 8)
         assert offer.transfer_date == date(2032, 9, 1)
+        assert (contract.buyer_club_uid, contract.seller_club_uid) == (6201, 6101)
+        assert contract.status.label == fmsave.TransferOfferStatus.CONTRACT
+        assert contract.status.raw == 5
         report = next(
             row for row in fmsave.validate_save(save).readers if row.reader == "transfer_offers"
         )
@@ -253,4 +303,7 @@ def test_save_joins_managed_player_offer_and_exports_it(
     rows = loads(capsys.readouterr().out)
     assert [
         (row["player_name"], row["fee"], row["status"], row["status_code"]) for row in rows
-    ] == [("Alex Example", 382_750, "submitted", 0)]
+    ] == [("Alex Example", 382_750, "submitted", 0), ("Alex Example", 172_350, "contract", 5)]
+    assert rows[1]["installment_fees"] == [{"fee": 88_700, "count": 3, "interval_months": 10}]
+    assert rows[1]["international_appearance_fees"] == [{"fee": 45_060, "appearances": 15}]
+    assert rows[1]["next_sale_profit_percent"] == 30

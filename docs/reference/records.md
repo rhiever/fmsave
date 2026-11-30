@@ -80,6 +80,7 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 .. autoclass:: fmsave.TransferWindow
 .. autoclass:: fmsave.TransferOffer
 .. autoclass:: fmsave.TransferAppearanceFee
+.. autoclass:: fmsave.TransferInstallmentFee
 .. autoclass:: fmsave.CompetitionRules
 .. autoclass:: fmsave.RulesRound
 .. autoclass:: fmsave.PlayerMatchStats

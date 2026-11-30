@@ -1,4 +1,4 @@
-"""Submitted transfer bids between clubs."""
+"""Active transfer bids between clubs."""
 
 from __future__ import annotations
 
@@ -11,19 +11,24 @@ from fmsave.models.common import CodedValue
 
 
 class TransferOfferStatus(IntEnum):
-    """The status of a club-to-club bid submitted to the other club."""
+    """An active club-to-club bid's stage.
+
+    SUBMITTED is a bid awaiting the other club's response. CONTRACT is an accepted bid in
+    the contract phase.
+    """
 
     UNKNOWN = -1
     SUBMITTED = 0
+    CONTRACT = 5
 
 
 @dataclass(frozen=True, slots=True)
 class TransferAppearanceFee:
-    """A payment triggered by the player's league appearances for the buyer.
+    """A payment triggered by the player's appearances in the specified competition type.
 
     Attributes:
         fee: The payment amount in the save's base currency (unconfirmed).
-        appearances: The number of league appearances that triggers the payment (unconfirmed).
+        appearances: The number of appearances that triggers the payment (unconfirmed).
     """
 
     fee: int
@@ -31,8 +36,23 @@ class TransferAppearanceFee:
 
 
 @dataclass(frozen=True, slots=True)
+class TransferInstallmentFee:
+    """A transfer fee paid in scheduled installments.
+
+    Attributes:
+        fee: The total across all installments, in the save's base currency (unconfirmed).
+        count: The number of installments (unconfirmed).
+        interval_months: The number of months between installments (unconfirmed).
+    """
+
+    fee: int
+    count: int
+    interval_months: int
+
+
+@dataclass(frozen=True, slots=True)
 class TransferOffer:
-    """A submitted player transfer bid involving a managed club.
+    """An active player transfer bid involving a managed club.
 
     Attributes:
         id: The offer's slot in this save's transfer list (unconfirmed).
@@ -48,7 +68,12 @@ class TransferOffer:
         appearance_fees: Payments triggered by league appearances (unconfirmed).
         submitted_on: The date the bid was submitted, if readable (unconfirmed).
         transfer_date: The proposed date of the move, if readable (unconfirmed).
-        status: The bid's submitted state and raw code (unconfirmed).
+        status: The bid's current stage and raw code (unconfirmed).
+        installment_fees: Additional payments made in scheduled installments (unconfirmed).
+        international_appearance_fees: Payments triggered by international appearances
+            (unconfirmed).
+        next_sale_profit_percent: The seller's percentage of profit on the player's next
+            sale, if included (unconfirmed).
     """
 
     id: int
@@ -65,9 +90,13 @@ class TransferOffer:
     submitted_on: date | None
     transfer_date: date | None
     status: CodedValue[TransferOfferStatus]
+    installment_fees: tuple[TransferInstallmentFee, ...] = ()
+    international_appearance_fees: tuple[TransferAppearanceFee, ...] = ()
+    next_sale_profit_percent: int | None = None
 
 
 register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))
+register_field_statuses(TransferInstallmentFee, unconfirmed=("fee", "count", "interval_months"))
 register_field_statuses(
     TransferOffer,
     unconfirmed=(
@@ -85,5 +114,8 @@ register_field_statuses(
         "submitted_on",
         "transfer_date",
         "status",
+        "installment_fees",
+        "international_appearance_fees",
+        "next_sale_profit_percent",
     ),
 )

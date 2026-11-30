@@ -203,7 +203,7 @@ from fmsave.readers.transfer_offers import (
     TRANSFER_SCHEMAS,
     TRANSFER_SECTION,
     build_managed_transfer_offers,
-    read_pending_transfer_bids,
+    read_active_transfer_bids,
 )
 from fmsave.table import Table
 
@@ -1068,11 +1068,11 @@ class Save:
         return context.cached(TRANSFER_WINDOWS_TABLE_CACHE_KEY, self._read_transfer_windows)
 
     def transfer_offers(self) -> Table[TransferOffer]:
-        """Submitted FM27 player transfer bids involving the managed club.
+        """Active FM27 player transfer bids involving the managed club.
 
-        The table covers permanent club-to-club bids awaiting a response. A career with
-        no matching offers returns an empty table. The base fee and league appearance
-        payments use the save's currency.
+        The table covers permanent club-to-club bids awaiting a response or in the contract
+        phase. A career with no matching offers returns an empty table. Fees use the save's
+        currency.
 
         Raises:
             UnsupportedGameError: The save has no supported transfer section.
@@ -1089,7 +1089,7 @@ class Save:
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
         context = self._context
         with context.section(TRANSFER_SECTION) as data:
-            bids = read_pending_transfer_bids(data, info.file_name)
+            bids = read_active_transfer_bids(data, info.file_name)
         if not bids:
             return Table((), TransferOffer)
         with context.section(GAME_DB_SECTION) as game_db:

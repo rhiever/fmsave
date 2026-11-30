@@ -94,7 +94,12 @@ from fmsave.models.training import (
     TrainingSession,
     TrainingWeek,
 )
-from fmsave.models.transfer_offers import TransferAppearanceFee, TransferOffer, TransferOfferStatus
+from fmsave.models.transfer_offers import (
+    TransferAppearanceFee,
+    TransferInstallmentFee,
+    TransferOffer,
+    TransferOfferStatus,
+)
 
 __all__ = [
     "Ability",
@@ -185,6 +190,7 @@ __all__ = [
     "TrainingWeek",
     "Trait",
     "TransferAppearanceFee",
+    "TransferInstallmentFee",
     "TransferOffer",
     "TransferOfferStatus",
     "TransferValueState",

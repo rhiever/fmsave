@@ -120,7 +120,12 @@ from fmsave.models.training import (
     TrainingSession,
     TrainingWeek,
 )
-from fmsave.models.transfer_offers import TransferAppearanceFee, TransferOffer, TransferOfferStatus
+from fmsave.models.transfer_offers import (
+    TransferAppearanceFee,
+    TransferInstallmentFee,
+    TransferOffer,
+    TransferOfferStatus,
+)
 from fmsave.name_maps import read_competition_names
 from fmsave.scouting import SCOUTING_POSITIONS, ScoutedPlayer, scout_players, scouting_score
 from fmsave.table import Table
@@ -236,6 +241,7 @@ __all__ = [
     "TrainingWeek",
     "Trait",
     "TransferAppearanceFee",
+    "TransferInstallmentFee",
     "TransferOffer",
     "TransferOfferStatus",
     "TransferValueState",

@@ -1095,6 +1095,9 @@
         'transfer_date',
         'status',
         'status_code',
+        'installment_fees',
+        'international_appearance_fees',
+        'next_sale_profit_percent',
       ]),
       'TransferWindow': list([
         'start_day',

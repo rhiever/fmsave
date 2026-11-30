@@ -1,4 +1,4 @@
-"""Read submitted bids from a counted FM27 transfer section."""
+"""Read active bids from a counted FM27 transfer section."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from fmsave.models.common import CodedValue
 from fmsave.models.players import Player
 from fmsave.models.transfer_offers import (
     TransferAppearanceFee,
+    TransferInstallmentFee,
     TransferOffer,
     TransferOfferStatus,
 )
@@ -33,14 +34,17 @@ _BID_FIELDS = Struct("<I x I x I I")
 _PERSON_SELECTOR_AT = 3
 _ORDINAL_AT = 21
 _STATUS_AT = 29
+_ACTIVE_STATUSES = frozenset({TransferOfferStatus.SUBMITTED, TransferOfferStatus.CONTRACT})
 _SELLER_TEAM_AT = 69
 _SUBMITTED_DATE_AT = 75
 _TRANSFER_DATE_AT = 60
 _TRANSFER_TERMS_FLAG_AT = 126
 _APPEARANCE_TERM = Struct("<BIB")
-_APPEARANCE_FEE_TAG = 2
+_INSTALLMENT_TERM = Struct("<BIBB")
+_FEE_TERM_TAG = 2
 _OPTIONAL_TERMS_TAG = b"\x01\x02"
 _OPTIONAL_TERMS_WIDTHS = (7, 6, 6, 6, 6, 14, 31)
+_PERCENTAGES_FROM_ROW_END = 23
 _DATE_LINK_FIELDS = Struct("<B 4x I I")
 _TRANSFER_KIND = 2
 _LOAN_KIND = 3
@@ -50,8 +54,8 @@ _EXTENDED_TERM_WIDTH = 9
 
 
 @dataclass(frozen=True, slots=True)
-class PendingTransferBid:
-    """A primary club-to-club bid awaiting a response."""
+class ActiveTransferBid:
+    """A primary club-to-club bid awaiting a response or in the contract phase."""
 
     id: int
     person_selector: int
@@ -59,8 +63,12 @@ class PendingTransferBid:
     seller_team_id: int
     fee: int
     appearance_fees: tuple[TransferAppearanceFee, ...]
+    installment_fees: tuple[TransferInstallmentFee, ...]
+    international_appearance_fees: tuple[TransferAppearanceFee, ...]
+    next_sale_profit_percent: int | None
     submitted_on: date | None
     transfer_date: date | None
+    status: int
 
 
 def _layout_error(file_name: str, detail: str) -> ReaderCheckError:
@@ -169,27 +177,54 @@ def _finish_primary_lists(
         cursor += _DATE_LINK_FIELDS.size
 
 
-def _appearance_fees(
-    data: bytes, row_start: int, file_name: str
-) -> tuple[TransferAppearanceFee, ...]:
-    flag_at = row_start + _TRANSFER_TERMS_FLAG_AT
-    if data[flag_at] == 0:
-        return ()
-    # The framing pass has already checked these two counted lists.
-    count_at = _counted_items_end(
-        data, flag_at + len(_OPTIONAL_TERMS_TAG), _OPTIONAL_TERMS_WIDTHS[0], file_name
-    )
-    start = count_at + 1
-    end = start + data[count_at] * _APPEARANCE_TERM.size
+def _appearance_fees(items: bytes) -> tuple[TransferAppearanceFee, ...]:
     return tuple(
         TransferAppearanceFee(fee, appearances)
-        for kind, fee, appearances in _APPEARANCE_TERM.iter_unpack(data[start:end])
-        if kind == _APPEARANCE_FEE_TAG
+        for kind, fee, appearances in _APPEARANCE_TERM.iter_unpack(items)
+        if kind == _FEE_TERM_TAG
     )
 
 
-def read_pending_transfer_bids(data: bytes, file_name: str) -> tuple[PendingTransferBid, ...]:
-    """Read the primary submitted bids and verify the following list boundaries."""
+def _bid_fees(
+    data: bytes, row_start: int, file_name: str
+) -> tuple[
+    tuple[TransferInstallmentFee, ...],
+    tuple[TransferAppearanceFee, ...],
+    tuple[TransferAppearanceFee, ...],
+]:
+    flag_at = row_start + _TRANSFER_TERMS_FLAG_AT
+    if data[flag_at] == 0:
+        return (), (), ()
+    installments_at = flag_at + len(_OPTIONAL_TERMS_TAG)
+    league_at = _counted_items_end(data, installments_at, _INSTALLMENT_TERM.size, file_name)
+    international_at = _counted_items_end(data, league_at, _APPEARANCE_TERM.size, file_name)
+    end = _counted_items_end(data, international_at, _APPEARANCE_TERM.size, file_name)
+    installments = tuple(
+        TransferInstallmentFee(fee, months // interval, interval)
+        for kind, fee, months, interval in _INSTALLMENT_TERM.iter_unpack(
+            data[installments_at + 1 : league_at]
+        )
+        if kind == _FEE_TERM_TAG and 0 < interval <= months and months % interval == 0
+    )
+    return (
+        installments,
+        _appearance_fees(data[league_at + 1 : international_at]),
+        _appearance_fees(data[international_at + 1 : end]),
+    )
+
+
+def _next_sale_profit_percent(data: bytes, row_start: int, row_end: int) -> int | None:
+    if data[row_start + _TRANSFER_TERMS_FLAG_AT] == 0:
+        return None
+    percentages_at = row_end - _PERCENTAGES_FROM_ROW_END
+    other_percent, profit_percent = data[percentages_at : percentages_at + 2]
+    if other_percent == 0 and 0 < profit_percent <= 100:
+        return profit_percent
+    return None
+
+
+def read_active_transfer_bids(data: bytes, file_name: str) -> tuple[ActiveTransferBid, ...]:
+    """Read the active primary bids and verify the following list boundaries."""
     if not data.startswith(_SECTION_TAG):
         raise _layout_error(file_name, "the transfer section header is invalid")
     count = _checked_u32(data, _PRIMARY_COUNT_AT, file_name)
@@ -198,7 +233,7 @@ def read_pending_transfer_bids(data: bytes, file_name: str) -> tuple[PendingTran
         raise _layout_error(file_name, "the transfer list cannot hold its declared slots")
 
     people: list[int | None] = []
-    bids: list[PendingTransferBid] = []
+    bids: list[ActiveTransferBid] = []
     for ordinal in range(count):
         if cursor >= len(data):
             raise _layout_error(file_name, "the transfer list is truncated")
@@ -213,22 +248,25 @@ def read_pending_transfer_bids(data: bytes, file_name: str) -> tuple[PendingTran
             data, cursor + _PERSON_SELECTOR_AT
         )
         people.append(person)
-        if (
-            data[cursor] == _TRANSFER_KIND
-            and data[cursor + _STATUS_AT] == TransferOfferStatus.SUBMITTED
-        ):
+        status = data[cursor + _STATUS_AT]
+        if data[cursor] == _TRANSFER_KIND and status in _ACTIVE_STATUSES:
             seller = _U32.unpack_from(data, cursor + _SELLER_TEAM_AT)[0]
             if seller != MISSING_REFERENCE:
+                installments, league, international = _bid_fees(data, cursor, file_name)
                 bids.append(
-                    PendingTransferBid(
-                        ordinal,
-                        person,
-                        buyer,
-                        seller,
-                        fee,
-                        _appearance_fees(data, cursor, file_name),
-                        decode_date(data, cursor + _SUBMITTED_DATE_AT),
-                        decode_date(data, cursor + _TRANSFER_DATE_AT),
+                    ActiveTransferBid(
+                        id=ordinal,
+                        person_selector=person,
+                        buyer_team_id=buyer,
+                        seller_team_id=seller,
+                        fee=fee,
+                        appearance_fees=league,
+                        installment_fees=installments,
+                        international_appearance_fees=international,
+                        next_sale_profit_percent=_next_sale_profit_percent(data, cursor, end),
+                        submitted_on=decode_date(data, cursor + _SUBMITTED_DATE_AT),
+                        transfer_date=decode_date(data, cursor + _TRANSFER_DATE_AT),
+                        status=status,
                     )
                 )
         cursor = end
@@ -242,7 +280,7 @@ def _club_for_team(clubs: ClubIndex, team_id: int) -> Club | None:
 
 
 def build_managed_transfer_offers(
-    bids: tuple[PendingTransferBid, ...],
+    bids: tuple[ActiveTransferBid, ...],
     clubs: ClubIndex,
     managed_uids: frozenset[int],
     records: PlayerRecords,
@@ -276,9 +314,12 @@ def build_managed_transfer_offers(
                 seller_club_name=seller.name if seller is not None else None,
                 fee=bid.fee,
                 appearance_fees=bid.appearance_fees,
+                installment_fees=bid.installment_fees,
+                international_appearance_fees=bid.international_appearance_fees,
+                next_sale_profit_percent=bid.next_sale_profit_percent,
                 submitted_on=bid.submitted_on,
                 transfer_date=bid.transfer_date,
-                status=CodedValue.from_raw(TransferOfferStatus, TransferOfferStatus.SUBMITTED),
+                status=CodedValue.from_raw(TransferOfferStatus, bid.status),
             )
         )
     return tuple(offers), tuple(unjoined_selectors)

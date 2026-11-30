@@ -8,7 +8,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Export FM27 coach assignments per team in training, with staff UIDs, labels for all nine categories, and their raw codes.
 - Export FM27 player promises for managed clubs with player IDs, kind codes, and due dates.
-- Export submitted FM27 player transfer bids involving a managed club, with both clubs, the fee, league appearance payments, and the proposed move date.
+- Export active FM27 player transfer bids involving a managed club, with both clubs, the proposed date, and fees including installments and appearance payments.
 - Add Academy Coaching and Youth Recruitment to existing FM27 facilities export rows when the save stores those ratings. Raw codes remain available when the label is unknown.
 
 ### Changed
