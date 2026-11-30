@@ -8,6 +8,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Export FM27 coach assignments per team in training, with staff UIDs, labels for all nine categories, and their raw codes.
 
+### Changed
+
+- FM27 validation marks player names, club names, ages, birth dates, heights, contract dates, and 7 player attributes verified against in-game screens. Refs #62.
+
 ## [0.14.10] - 2026-11-29
 
 ### Added

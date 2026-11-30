@@ -34,7 +34,16 @@ from typing import TYPE_CHECKING, Literal
 from fmsave._context import closed_save_error
 from fmsave._errors import ISSUES_URL, FmsaveError, ReaderCheckError, ReaderCheckWarning
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import BoundPair, GateBounds, StaffLayout, TrainingLayout, registered_layouts
+from fmsave._layouts import (
+    BoundPair,
+    ContractLayout,
+    GateBounds,
+    PersonBlockLayout,
+    PlayerRecordLayout,
+    StaffLayout,
+    TrainingLayout,
+    registered_layouts,
+)
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -73,7 +82,7 @@ if TYPE_CHECKING:
 
 
 # FM27 meanings checked against game screens. The global registry describes FM26.
-_FM27_VERIFIED_FIELDS = frozenset(
+_FM27_STAFF_VERIFIED_FIELDS = frozenset(
     {
         "Staff.age",
         "Staff.birth_date",
@@ -102,6 +111,25 @@ _FM27_VERIFIED_FIELDS = frozenset(
         "StaffAttributes.tactical_knowledge",
         "StaffAttributes.technical",
         "StaffAttributes.working_with_youngsters",
+    }
+)
+_FM27_PLAYER_VERIFIED_FIELDS = frozenset(
+    {
+        "Attributes.acceleration",
+        "Attributes.concentration",
+        "Attributes.dribbling",
+        "Attributes.handling",
+        "Attributes.passing",
+        "Attributes.reflexes",
+        "Attributes.vision",
+        "Contract.end",
+        "Contract.player_name",
+        "Contract.start",
+        "Player.age",
+        "Player.birth_date",
+        "Player.club_name",
+        "Player.height_cm",
+        "Player.name",
     }
 )
 # The fixture and lookup use the same reference on the registered FM27 calendar.
@@ -3198,15 +3226,22 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 ),
                 "rejected_rule_candidates": raw_span.rejected_rule_candidates,
             }
-    fm27_staff_schema_matches = save_info.game == "FM27" and any(
-        entry.build.startswith("27.")
-        and entry.schema == save_info.section_schemas.get("game_db")
-        and isinstance(entry.layout, StaffLayout)
-        for entry in registered_layouts()
-    )
-    fm27_verified: frozenset[str] = (
-        _FM27_VERIFIED_FIELDS if fm27_staff_schema_matches else frozenset()
-    )
+    fm27_verified: frozenset[str] = frozenset()
+    fm27_staff_schema_matches = False
+    if save_info.game == "FM27":
+        game_db_schema = save_info.section_schemas.get("game_db")
+        matching_layout_types = {
+            type(entry.layout)
+            for entry in registered_layouts()
+            if entry.region == "game_db"
+            and entry.build.startswith("27.")
+            and entry.schema == game_db_schema
+        }
+        fm27_staff_schema_matches = StaffLayout in matching_layout_types
+        if fm27_staff_schema_matches:
+            fm27_verified |= _FM27_STAFF_VERIFIED_FIELDS
+        if {PlayerRecordLayout, PersonBlockLayout, ContractLayout} <= matching_layout_types:
+            fm27_verified |= _FM27_PLAYER_VERIFIED_FIELDS
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(

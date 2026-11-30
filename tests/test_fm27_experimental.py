@@ -135,6 +135,9 @@ def test_fm27_nations_try_an_unregistered_schema(tmp_path: Path) -> None:
         with pytest.warns(fmsave.UnknownBuildWarning, match="save schema 4001"):
             report = fmsave.validate_save(save)
     assert report.field_statuses["Staff.age"] == "unconfirmed"
+    assert report.field_statuses["Attributes.reflexes"] == "unconfirmed"
+    assert report.field_statuses["Contract.start"] == "unconfirmed"
+    assert report.field_statuses["Player.age"] == "unconfirmed"
 
 
 @pytest.mark.parametrize("build", [BUILD, UNREGISTERED_BUILD])
@@ -269,6 +272,21 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     field_statuses = report.to_json_dict()["field_statuses"]
     assert isinstance(field_statuses, dict)
     verified = {
+        "Attributes.acceleration",
+        "Attributes.concentration",
+        "Attributes.dribbling",
+        "Attributes.handling",
+        "Attributes.passing",
+        "Attributes.reflexes",
+        "Attributes.vision",
+        "Contract.end",
+        "Contract.player_name",
+        "Contract.start",
+        "Player.age",
+        "Player.birth_date",
+        "Player.club_name",
+        "Player.height_cm",
+        "Player.name",
         "Staff.age",
         "Staff.birth_date",
         "Staff.contract_end",
@@ -302,6 +320,8 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     assert {name for name, status in field_statuses.items() if status == "verified"} == verified
     assert set(field_statuses.values()) == {"verified", "unconfirmed"}
     assert fmsave.field_status(fmsave.Staff, "age") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Player, "age") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Contract, "start") == "unconfirmed"
     statuses = {reader.reader: reader.status for reader in report.readers}
     assert statuses["nations"] == "ok"
     assert statuses["players"] != "ok"

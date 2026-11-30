@@ -143,7 +143,9 @@ report layouts it also records the layout build and schema. When a reader can re
 reason without including save data, the report includes that reason. On registered builds, it marks the fixture and official
 `referee_id` fields verified. Staff age, birth date,
 and contract end date are verified. The 21 staff ratings added in 0.10.0 are also
-verified against the in-game rating labels. Global field-status labels describe FM26.
+verified against the in-game rating labels. With a matching player database schema, the report marks
+player names, club names, ages, birth dates, heights, contract start and end dates, and 7 player
+attributes verified. Global field-status labels describe FM26.
 
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks
