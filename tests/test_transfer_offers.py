@@ -17,7 +17,7 @@ from tests.fixtures.career import player_bytes
 from tests.fixtures.container import SectionFrame, section_body
 from tests.fixtures.game_db import name_pools_bytes
 from tests.test_fm27_club_table import club_body
-from tests.test_fm27_experimental import fm27_fragment
+from tests.test_fm27_experimental import BUILD, fm27_fragment
 from tests.test_fm27_persons import shifted_block
 
 
@@ -279,6 +279,7 @@ def _loan_bid(
 def _career(
     tmp_path: Path,
     *,
+    build: str = BUILD,
     loans: tuple[bytes, ...] = (),
     linked: tuple[bytes, ...] = (),
     transfer_schema: int = 36,
@@ -335,6 +336,7 @@ def _career(
     )
     return fm27_fragment(
         tmp_path,
+        build=build,
         game_db=bytes(payload),
         managed_club=("Northbridge", 6101),
         extra_sections=(
@@ -448,7 +450,6 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         assert outgoing.playing_monthly_fee == 0
         assert save.loan_offers() is loans
         validation = fmsave.validate_save(save)
-        assert validation.field_statuses["LoanOffer.status"] == "verified"
         assert fmsave.field_status(fmsave.LoanOffer, "status") == "unconfirmed"
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 2)
@@ -482,15 +483,40 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     ]
 
 
-def test_schema_35_preserves_the_loan_offer_with_an_unknown_playing_fee(tmp_path: Path) -> None:
-    path = _career(tmp_path, loans=(_loan_bid(5),), transfer_schema=35)
+@pytest.mark.parametrize(
+    ("build", "transfer_schema", "status", "playing_fee"),
+    [
+        ("27.1.1+2511875", 36, "verified", 24_630),
+        ("27.1.1+2511875", 35, "unconfirmed", None),
+        ("27.0.0+2486695", 36, "unconfirmed", 24_630),
+    ],
+    ids=["verified-build-and-schema", "schema-mismatch", "build-mismatch"],
+)
+def test_loan_status_verification_requires_the_observed_build_and_schema(
+    tmp_path: Path, build: str, transfer_schema: int, status: str, playing_fee: int | None
+) -> None:
+    path = _career(tmp_path, build=build, loans=(_loan_bid(5),), transfer_schema=transfer_schema)
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save:
-        assert save.info.section_schemas["transfer_man"] == 35
         (offer,) = save.loan_offers()
         assert offer.status.label == fmsave.TransferOfferStatus.SUBMITTED
-        assert offer.playing_monthly_fee is None
+        assert offer.playing_monthly_fee == playing_fee
+        validation = fmsave.validate_save(save)
+        report = next(row for row in validation.readers if row.reader == "loan_offers")
+        assert (report.status, report.record_count) == ("ok", 1)
+        assert validation.field_statuses["LoanOffer.status"] == status
+
+
+def test_empty_loan_table_leaves_loan_status_unconfirmed(tmp_path: Path) -> None:
+    path = _career(tmp_path, build="27.1.1+2511875")
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        validation = fmsave.validate_save(save)
+        report = next(row for row in validation.readers if row.reader == "loan_offers")
+        assert (report.status, report.record_count) == ("ok", 0)
+        assert validation.field_statuses["LoanOffer.status"] == "unconfirmed"
 
 
 @pytest.mark.parametrize(

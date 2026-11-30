@@ -1168,12 +1168,12 @@ class Save:
         return self._context.cached(TRANSFER_OFFERS_TABLE_CACHE_KEY, self._read_transfer_offers)
 
     def loan_offers(self) -> Table[LoanOffer]:
-        """Submitted FM27 player loan bids involving a managed club.
+        """Submitted FM27 player loan bids involving the primary human manager's club.
 
         The table gives the player, the borrowing and lending teams, and the status for bids
-        awaiting a response. It includes the playing monthly fee in the save's base currency when
-        available. It shares a decode with `transfer_offers()`. A career with no matching bids
-        returns an empty table.
+        awaiting a response. With `transfer_man` schema 36, it includes the playing monthly fee
+        in the save's base currency. It shares a decode with `transfer_offers()`. A career with
+        no matching bids returns an empty table.
 
         Raises:
             UnsupportedGameError: The save has no supported transfer section.

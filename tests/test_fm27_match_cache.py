@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import pickle
 import struct
 from datetime import date
 
@@ -288,7 +289,14 @@ def test_declared_mode_fails_closed_when_declarations_and_lists_disagree(damage:
         )
     assert isinstance(failure.value, IncompleteMatchHistoryError)
     assert isinstance(failure.value.counts, FrozenMapping)
-    report = _unsuccessful_validation(PLAYER_MATCH_STATS_READER, failure.value)
+    failure.value.add_note("Check the match history declaration")
+    restored = pickle.loads(pickle.dumps(failure.value))
+    assert isinstance(restored, IncompleteMatchHistoryError)
+    assert restored.args == failure.value.args
+    assert restored.__notes__ == failure.value.__notes__
+    assert isinstance(restored.counts, FrozenMapping)
+    assert restored.counts == failure.value.counts
+    report = _unsuccessful_validation(PLAYER_MATCH_STATS_READER, restored)
     assert report.status == "error"
     assert report.record_count is None
     assert report.reason is not None
@@ -298,6 +306,8 @@ def test_declared_mode_fails_closed_when_declarations_and_lists_disagree(damage:
     assert report.anomalies["history_parents_undeclared"] == int(
         damage in {"undeclared-list", "unknown-declaration"}
     )
+    failure.value.args += ("Additional context",)
+    assert pickle.loads(pickle.dumps(failure.value)).args == failure.value.args
 
 
 def test_declared_mode_rejects_a_save_without_players() -> None:

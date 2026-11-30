@@ -54,7 +54,7 @@ from fmsave._layouts import (
     TrainingLayout,
     registered_layouts,
 )
-from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_PRESSURES_VERIFIED_BUILD
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -3362,7 +3362,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
         ):
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
-            if save_info.build == FM27_PRESSURES_VERIFIED_BUILD:
+            if save_info.build == FM27_27_1_1_BUILD:
                 fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
         if planner_has_resolved_rank and any(
             validation.reader == SQUAD_PLANNER_READER
@@ -3376,11 +3376,15 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_SQUAD_PLANNER_FRAME_FIELDS
             if PlayerRecordLayout in matching_layout_types:
                 fm27_verified |= {"SquadPlannerSlot.player_uids"}
-        if any(
-            validation.reader == LOAN_OFFERS_READER
-            and validation.status == "ok"
-            and (validation.record_count or 0) > 0
-            for validation in validations
+        if (
+            save_info.build == FM27_27_1_1_BUILD
+            and save_info.section_schemas.get(TRANSFER_SECTION) == 36
+            and any(
+                validation.reader == LOAN_OFFERS_READER
+                and validation.status == "ok"
+                and (validation.record_count or 0) > 0
+                for validation in validations
+            )
         ):
             fm27_verified |= {"LoanOffer.status"}
     if save_info.known_build:

@@ -1,5 +1,7 @@
 """Exceptions and warnings raised by fmsave."""
 
+from typing import Self
+
 from fmsave._frozen import FrozenMapping
 
 ISSUES_URL = "https://github.com/rhiever/fmsave/issues"
@@ -27,6 +29,10 @@ class IncompleteMatchHistoryError(UnsupportedGameError):
     def __init__(self, reason: str, counts: dict[str, int]) -> None:
         super().__init__(reason)
         self.counts = FrozenMapping(counts)
+
+    def __reduce__(self) -> tuple[type[Self], tuple[str, dict[str, int]], dict[str, object]]:
+        state: dict[str, object] = {**vars(self), "args": self.args}
+        return type(self), (str(self), dict(self.counts)), state
 
 
 class ReaderCheckError(FmsaveError):
