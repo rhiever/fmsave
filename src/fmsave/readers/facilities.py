@@ -13,7 +13,7 @@ fault, and it is the same population `finances()` covers.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from fmsave._layouts import FacilityByteLayout, find_layout
 from fmsave._reader_stats import FacilityStats
@@ -41,6 +41,7 @@ def read_club_facilities(
     finance_layouts: FinanceLayouts,
     layout: FacilityByteLayout,
     managed_club_exists: bool,
+    stadium_uid_by_ordinal: Mapping[int, int] | None = None,
 ) -> tuple[tuple[ClubFacilities, ...], FacilityStats]:
     """Facilities ratings in club index order, with what the pass counted.
 
@@ -89,6 +90,11 @@ def read_club_facilities(
             academy_code, recruitment_code = span.youth_ratings
             academy = CodedValue.from_raw(AcademyCoaching, academy_code)
             recruitment = CodedValue.from_raw(YouthRecruitment, recruitment_code)
+        training_stadium_uid = (
+            stadium_uid_by_ordinal.get(span.training_stadium_ordinal)
+            if stadium_uid_by_ordinal is not None and span.training_stadium_ordinal is not None
+            else None
+        )
         rows.append(
             ClubFacilities(
                 club_uid=club.uid,
@@ -96,6 +102,7 @@ def read_club_facilities(
                 corporate_facilities=CodedValue.from_raw(CorporateFacilities, value),
                 academy_coaching=academy,
                 youth_recruitment=recruitment,
+                training_stadium_uid=training_stadium_uid,
             )
         )
     return (

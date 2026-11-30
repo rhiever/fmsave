@@ -95,6 +95,38 @@ class TransferOffer:
     next_sale_profit_percent: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class LoanOffer:
+    """A submitted player loan bid involving a managed club.
+
+    Attributes:
+        id: The offer's slot in this save's transfer list (unconfirmed).
+        player_uid: The player record's join key (unconfirmed).
+        player_name: The player's display name when available (unconfirmed).
+        borrower_team_id: The team bidding to borrow the player (unconfirmed).
+        borrower_club_uid: The borrowing club's UID when resolved (unconfirmed).
+        borrower_club_name: The borrowing club's name when resolved (unconfirmed).
+        lender_team_id: The team lending the player (unconfirmed).
+        lender_club_uid: The lending club's UID when resolved (unconfirmed).
+        lender_club_name: The lending club's name when resolved (unconfirmed).
+        status: The bid's current stage and raw code (unconfirmed).
+        playing_monthly_fee: The monthly fee when the player is used, in the save's base currency,
+            if available (unconfirmed).
+    """
+
+    id: int
+    player_uid: int
+    player_name: str | None
+    borrower_team_id: int
+    borrower_club_uid: int | None
+    borrower_club_name: str | None
+    lender_team_id: int
+    lender_club_uid: int | None
+    lender_club_name: str | None
+    status: CodedValue[TransferOfferStatus]
+    playing_monthly_fee: int | None = None
+
+
 register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))
 register_field_statuses(TransferInstallmentFee, unconfirmed=("fee", "count", "interval_months"))
 register_field_statuses(
@@ -117,5 +149,23 @@ register_field_statuses(
         "installment_fees",
         "international_appearance_fees",
         "next_sale_profit_percent",
+    ),
+)
+
+
+register_field_statuses(
+    LoanOffer,
+    unconfirmed=(
+        "id",
+        "player_uid",
+        "player_name",
+        "borrower_team_id",
+        "borrower_club_uid",
+        "borrower_club_name",
+        "lender_team_id",
+        "lender_club_uid",
+        "lender_club_name",
+        "status",
+        "playing_monthly_fee",
     ),
 )

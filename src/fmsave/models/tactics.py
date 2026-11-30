@@ -45,9 +45,9 @@ class Mentality(IntEnum):
 class TacticPosition(IntEnum):
     """One position of a tactic's formation.
 
-    A member's value is the bit number set in a slot's position mask, counting from zero. This
-    is deliberately **not** the same enum as `fmsave.models.matches.MatchPosition`, whose codes
-    come from a different field and are ordinals rather than bit numbers.
+    A member's value is the bit number set in a slot's position mask, counting from zero.
+    Match records use `fmsave.models.matches.MatchPosition` and export the full mask as their
+    `position_code`.
 
     The named bits match the position labels shown for players on FM27 tactics screens in
     and out of possession. In member order they are GK, D (R), D (L), D (C), DM, M (R), M (L),

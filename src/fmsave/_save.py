@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from types import TracebackType
 from typing import NamedTuple, Self, cast
 
@@ -72,7 +73,7 @@ from fmsave.models.suspensions import Suspension
 from fmsave.models.tactics import Selection, SetPieceRoutine, Tactic
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import MentoringGroup, TeamTraining
-from fmsave.models.transfer_offers import TransferOffer
+from fmsave.models.transfer_offers import LoanOffer, TransferOffer
 from fmsave.name_maps import (
     _EMPTY_COMPETITION_NAMES,  # pyright: ignore[reportPrivateUsage]
     _normalized_competition_names,  # pyright: ignore[reportPrivateUsage]
@@ -131,7 +132,7 @@ from fmsave.readers.matches import (
 )
 from fmsave.readers.nations import find_nation_table_layout, read_nations
 from fmsave.readers.persons import PersonBlockDecoder, build_person_block_decoder
-from fmsave.readers.player_scan import window_end
+from fmsave.readers.player_scan import PlayerRecords, window_end
 from fmsave.readers.players import build_player_decoder, collect_player_stats
 from fmsave.readers.promises import PROMISES_SCHEMA, build_player_promises, read_human_promises
 from fmsave.readers.results import (
@@ -162,8 +163,12 @@ from fmsave.readers.season_stats import (
 )
 from fmsave.readers.span import SPAN_RECORDS_CACHE_KEY, SpanRecords
 from fmsave.readers.squad_planner import (
+    PlannerSelectors,
     build_squad_planner,
+    find_multiplayer_squad_planner_layout,
     find_squad_planner_layout,
+    multiplayer_planners_by_team,
+    read_multiplayer_planner_selectors,
     read_planner_selectors,
 )
 from fmsave.readers.stadiums import (
@@ -205,6 +210,7 @@ from fmsave.readers.training import (
 from fmsave.readers.transfer_offers import (
     TRANSFER_SCHEMAS,
     TRANSFER_SECTION,
+    ActiveTransferBids,
     build_managed_transfer_offers,
     read_active_transfer_bids,
 )
@@ -223,6 +229,9 @@ FIXTURES_TABLE_CACHE_KEY = "table:fixtures"
 OFFICIALS_TABLE_CACHE_KEY = "table:officials"
 TRANSFER_WINDOWS_TABLE_CACHE_KEY = "table:transfer_windows"
 TRANSFER_OFFERS_TABLE_CACHE_KEY = "table:transfer_offers"
+LOAN_OFFERS_TABLE_CACHE_KEY = "table:loan_offers"
+TRANSFER_BIDS_CACHE_KEY = "transfer_bids"
+TRANSFER_OFFER_TABLES_CACHE_KEY = "transfer_offer_tables"
 LEAGUE_TABLES_TABLE_CACHE_KEY = "table:league_tables"
 COMPETITION_RULES_TABLE_CACHE_KEY = "table:competition_rules"
 PLAYER_MATCH_STATS_TABLE_CACHE_KEY = "table:player_match_stats"
@@ -243,6 +252,7 @@ STAFF_TABLE_CACHE_KEY = "table:staff"
 STAFF_CANDIDATES_TABLE_CACHE_KEY = "table:staff_candidates"
 STAFF_LISTS_TABLE_CACHE_KEY = "table:staff_lists"
 SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
+SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY = "table:squad_planner_teams"
 PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
@@ -260,6 +270,33 @@ _SHARED_PASS_CACHE_KEYS: Mapping[str, str] = {
     _checks.TACTICS_PASS: TACTICS_TABLE_CACHE_KEY,
     _checks.TRAINING_PASS: TRAINING_TABLE_CACHE_KEY,
 }
+
+
+class _TransferOfferTables(NamedTuple):
+    """The permanent and loan offer tables decoded from the same transfer section."""
+
+    transfers: Table[TransferOffer]
+    loans: Table[LoanOffer]
+    transfer_checks: tuple[ReaderCheck, ...] = ()
+    loan_checks: tuple[ReaderCheck, ...] = ()
+
+
+def _offer_people_check(
+    reader: str, gate_name: str, row_count: int, unjoined: tuple[int, ...], staff: set[int]
+) -> ReaderCheck:
+    staff_bids = sum(selector in staff for selector in unjoined)
+    unresolved = len(unjoined) - staff_bids
+    return ReaderCheck(
+        reader,
+        row_count,
+        (GateResult(gate_name, unresolved, None, 0, unresolved == 0, applied=True),),
+        FrozenMapping(
+            {
+                "staff_bids_excluded": staff_bids,
+                "unresolved_person_selectors": unresolved,
+            }
+        ),
+    )
 
 
 class _FinanceTables(NamedTuple):
@@ -1130,26 +1167,68 @@ class Save:
         """
         return self._context.cached(TRANSFER_OFFERS_TABLE_CACHE_KEY, self._read_transfer_offers)
 
+    def loan_offers(self) -> Table[LoanOffer]:
+        """Submitted FM27 player loan bids involving the primary human manager's club.
+
+        The table gives the player, the borrowing and lending teams, and the status for bids
+        awaiting a response. With `transfer_man` schema 36, it includes the playing monthly fee
+        in the save's base currency. It shares a decode with `transfer_offers()`. A career with
+        no matching bids returns an empty table.
+
+        Raises:
+            UnsupportedGameError: The save has no supported transfer section.
+            ReaderCheckError: The transfer list framing or its references disagree.
+
+        Warns:
+            ReaderCheckWarning: A managed bid names a person the reader could not identify.
+        """
+        return self._context.cached(LOAN_OFFERS_TABLE_CACHE_KEY, self._read_loan_offers)
+
     def _read_transfer_offers(self) -> Table[TransferOffer]:
+        if not self._transfer_bids().transfers:
+            return Table((), TransferOffer)
+        tables = self._transfer_offer_tables()
+        self._enforce_checks(tables.transfer_checks)
+        self._store_reader_checks(tables.transfer_checks)
+        return tables.transfers
+
+    def _read_loan_offers(self) -> Table[LoanOffer]:
+        if not self._transfer_bids().loans:
+            return Table((), LoanOffer)
+        tables = self._transfer_offer_tables()
+        self._enforce_checks(tables.loan_checks)
+        self._store_reader_checks(tables.loan_checks)
+        return tables.loans
+
+    def _transfer_offer_tables(self) -> _TransferOfferTables:
+        return self._context.cached(TRANSFER_OFFER_TABLES_CACHE_KEY, self._decode_transfer_offers)
+
+    def _transfer_bids(self) -> ActiveTransferBids:
+        return self._context.cached(TRANSFER_BIDS_CACHE_KEY, self._read_transfer_bids)
+
+    def _read_transfer_bids(self) -> ActiveTransferBids:
         info = self.info
         if (
             info.game != "FM27"
             or info.section_schemas.get(TRANSFER_SECTION) not in TRANSFER_SCHEMAS
         ):
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
+        with self._context.section(TRANSFER_SECTION) as data:
+            return read_active_transfer_bids(data, info.file_name)
+
+    def _decode_transfer_offers(self) -> _TransferOfferTables:
+        bids, loans = self._transfer_bids()
         context = self._context
-        with context.section(TRANSFER_SECTION) as data:
-            bids = read_active_transfer_bids(data, info.file_name)
-        if not bids:
-            return Table((), TransferOffer)
+        info = self.info
         with context.section(GAME_DB_SECTION) as game_db:
             managed_uids = frozenset(row.club_uid for row in self.managed_clubs())
             if not managed_uids:
-                return Table((), TransferOffer)
+                return _TransferOfferTables(Table((), TransferOffer), Table((), LoanOffer))
             records = context.player_records()
-            offers, unjoined = build_managed_transfer_offers(
-                bids, context.club_index(), managed_uids, records, self.players()
+            transfers, loan_offers = build_managed_transfer_offers(
+                bids, loans, context.club_index(), managed_uids, records, self.players()
             )
+            unjoined = set(transfers.unjoined_selectors).union(loan_offers.unjoined_selectors)
             staff_selectors: set[int] = set()
             if unjoined:
                 staff_layout = find_layout(
@@ -1166,26 +1245,28 @@ class Save:
                         staff_layout,
                     )
                 )
-        staff_bids = sum(selector in staff_selectors for selector in unjoined)
-        unresolved = len(unjoined) - staff_bids
-        check = ReaderCheck(
-            _checks.TRANSFER_OFFERS_READER,
-            len(offers),
+        return _TransferOfferTables(
+            Table(transfers.rows, TransferOffer),
+            Table(loan_offers.rows, LoanOffer),
             (
-                GateResult(
-                    "transfer_offer_people_unresolved", unresolved, None, 0, unresolved == 0, True
+                _offer_people_check(
+                    _checks.TRANSFER_OFFERS_READER,
+                    "transfer_offer_people_unresolved",
+                    len(transfers.rows),
+                    transfers.unjoined_selectors,
+                    staff_selectors,
                 ),
             ),
-            FrozenMapping(
-                {
-                    "staff_bids_excluded": staff_bids,
-                    "unresolved_person_selectors": unresolved,
-                }
+            (
+                _offer_people_check(
+                    _checks.LOAN_OFFERS_READER,
+                    "loan_offer_people_unresolved",
+                    len(loan_offers.rows),
+                    loan_offers.unjoined_selectors,
+                    staff_selectors,
+                ),
             ),
         )
-        self._enforce_checks((check,))
-        self._store_reader_checks((check,))
-        return Table(offers, TransferOffer)
 
     def injury_types(self) -> Table[InjuryType]:
         """Every injury the game can hand out that the save names, in stored order.
@@ -1858,6 +1939,8 @@ class Save:
         with an unconfirmed candidate season year and competition reference. Stored order
         need not be chronological. Detailed counts may be sparse for imported history;
         zeros are returned as stored. Goalkeeper fields use current natural positions.
+        FM27 archive rows leave pressures attempted, pressures completed, and their per-90
+        rates empty.
         A club or nation export scope selects players by their current membership.
 
         The first call also reads players and clubs. Later calls return the cached table.
@@ -1891,6 +1974,13 @@ class Save:
             )
             for player in players
         }
+        stat_layout = find_season_stats_layout(context.info.build)
+        if context.info.game == "FM27":
+            stat_layout = replace(
+                stat_layout,
+                unsupported_fields=stat_layout.unsupported_fields
+                + ("pressures_attempted", "pressures_completed"),
+            )
         with context.section(ARCHIVE_SECTION) as archive:
             rows, stats = build_history(
                 index,
@@ -1899,7 +1989,7 @@ class Save:
                 history_players,
                 club_index.team_to_club,
                 club_index.club_by_uid,
-                find_season_stats_layout(context.info.build),
+                stat_layout,
                 context.info.file_name,
                 layout,
                 omitted_selectors=omitted_selectors,
@@ -2090,7 +2180,8 @@ class Save:
         which a screen displayed the same word for. A code above 20 reads UNKNOWN with the raw
         number kept. For FM27, this table also reads `academy_coaching` and `youth_recruitment`
         when a club record stores those ratings. Codes without a matched label retain their raw
-        value as UNKNOWN. Missing ratings are None.
+        value as UNKNOWN. Missing ratings are None. `training_stadium_uid` joins the FM27
+        Training Stadium to `stadiums()` and is None when the ground is unavailable.
 
         The table is read on the first call; later calls return the same table.
 
@@ -2125,13 +2216,24 @@ class Save:
             # Whether a managed club exists is what decides whether the count floor applies.
             managed_clubs = self.managed_clubs()
             club_index = context.club_index()
+            record_spans = context.own_club_record_spans()
+            stadium_uid_by_ordinal = None
+            if any(span.training_stadium_ordinal is not None for span in record_spans):
+                try:
+                    stadium_index = context.stadium_index()
+                except ReaderCheckError:
+                    pass  # The stadium table is optional for the facilities reader.
+                else:
+                    if stadium_index.reached_table_end:
+                        stadium_uid_by_ordinal = stadium_index.uid_by_ordinal
             facilities, facility_stats = read_club_facilities(
                 game_db,
                 club_index,
-                context.own_club_record_spans(),
+                record_spans,
                 finance_layouts.for_clubs(club_index),
                 layout,
                 len(managed_clubs) > 0,
+                stadium_uid_by_ordinal,
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)
@@ -2324,22 +2426,74 @@ class Save:
         self._enforce_checks(reader_checks)
         return _StaffTables(Table(staff_rows, Staff), Table(list_rows, StaffList), reader_checks)
 
-    def squad_planner(self) -> Table[SquadPlannerSlot]:
+    def squad_planner(self, *, team_id: int | None = None) -> Table[SquadPlannerSlot]:
         """The human manager's numbered slots for the current season and the next 2 seasons.
 
-        Available on FM27 with a single human manager. The table
-        has 27 slots per season, including empty slots, and preserves depth order.
-        A save with no human manager returns an empty table. A recognized save without a
-        planner returns an empty table when the single human manager has no club.
+        The FM27 table has 27 slots per season, including empty slots, and preserves depth order.
+        By default it reads a single human manager. A save with no human manager returns an empty
+        table, as does a recognized planner-free save when the single human manager has no club.
+
+        Args:
+            team_id: Select a human manager by the team on their current contract. This option
+                supports the recognized two-manager layout on FM27 27.1.1+2511875.
 
         Raises:
             UnsupportedGameError: No planner layout is available, or the manager count is unsupported.
+            ValueError: The selected team has no human planner in the supported layout.
             ReaderCheckError: The planner or its owner could not be located unambiguously.
             CorruptSaveError: A record runs past the end of its section.
             SaveChangedError: The file changed on disk before the table was read.
             SaveClosedError: The save is closed.
         """
-        return self._context.cached(SQUAD_PLANNER_TABLE_CACHE_KEY, self._read_squad_planner)
+        if team_id is None:
+            return self._context.cached(SQUAD_PLANNER_TABLE_CACHE_KEY, self._read_squad_planner)
+        tables = self._context.cached(
+            SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY, self._read_multiplayer_squad_planners
+        )
+        if team_id not in tables:
+            raise ValueError("the selected team has no human squad planner")
+        return tables[team_id]
+
+    def _read_multiplayer_squad_planners(self) -> dict[int, Table[SquadPlannerSlot]]:
+        context = self._context
+        info = self._info
+        humans_schema = info.section_schemas.get(HUMANS_SECTION)
+        layout = find_multiplayer_squad_planner_layout(
+            info.game, info.build, humans_schema, info.section_schemas.get(GAME_DB_SECTION)
+        )
+        humans_layout = find_layout(HumansLayout, HUMANS_SECTION, humans_schema, info.build).layout
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+            if owner is None or owner[0] != 2:
+                raise UnsupportedGameError(
+                    "the multiplayer squad planner requires two human managers"
+                )
+            selector = owner[1]
+            if selector is None:
+                raise layout_mismatch(
+                    info.file_name, "the first planner owner has no person selector", HUMANS_SECTION
+                )
+            owners = read_multiplayer_planner_selectors(
+                humans,
+                selector,
+                humans_layout.first_selector_offset + 4,
+                layout,
+                humans_layout.scouting_budget_marker,
+                info.file_name,
+            )
+        clock = info.game_date
+        if clock is None:
+            raise layout_mismatch(info.file_name, "the planner owner's contract date is unreadable")
+        layouts = find_staff_layouts(info.section_schemas, info.build)
+        with context.section(GAME_DB_SECTION) as game_db:
+            records = context.player_records()
+            by_team = multiplayer_planners_by_team(
+                game_db, owners, layouts, context.club_index(), records, clock, info.file_name
+            )
+        return {
+            team_id: self._squad_planner_table(groups, records, track_reader_check=False)
+            for team_id, groups in by_team.items()
+        }
 
     def _read_squad_planner(self) -> Table[SquadPlannerSlot]:
         context = self._context
@@ -2390,6 +2544,11 @@ class Save:
                     share_detail=True,
                 )
             records = context.player_records() if any(any(slots) for slots in groups) else None
+        return self._squad_planner_table(groups, records, track_reader_check=True)
+
+    def _squad_planner_table(
+        self, groups: PlannerSelectors, records: PlayerRecords | None, *, track_reader_check: bool
+    ) -> Table[SquadPlannerSlot]:
         rows = build_squad_planner(groups, records)
         if records is not None and records.ambiguous_positions:
             omitted = len(records.ambiguous_positions)
@@ -2400,7 +2559,8 @@ class Save:
                 FrozenMapping({_checks.PLAYER_UID_COLLISION_COUNT: omitted}),
             )
             self._enforce_checks((check,))
-            self._store_reader_checks((check,))
+            if track_reader_check:
+                self._store_reader_checks((check,))
         return Table(rows, SquadPlannerSlot)
 
     def tactics(self) -> Table[Tactic]:

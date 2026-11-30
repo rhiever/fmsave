@@ -43,6 +43,7 @@
         'academy_coaching_code',
         'youth_recruitment',
         'youth_recruitment_code',
+        'training_stadium_uid',
       ]),
       'Competition': list([
         'id',
@@ -217,6 +218,20 @@
         'competition_name',
         'club_count',
         'rows',
+      ]),
+      'LoanOffer': list([
+        'id',
+        'player_uid',
+        'player_name',
+        'borrower_team_id',
+        'borrower_club_uid',
+        'borrower_club_name',
+        'lender_team_id',
+        'lender_club_uid',
+        'lender_club_name',
+        'status',
+        'status_code',
+        'playing_monthly_fee',
       ]),
       'ManagedClub': list([
         'club_uid',

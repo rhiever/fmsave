@@ -109,6 +109,9 @@ into a [GitHub issue](https://github.com/rhiever/fmsave/issues) when a reader mi
 post the save itself or a link to one. To share it privately, which is the fastest route to a fix,
 email a link to the address on [the maintainer's GitHub profile](https://github.com/rhiever).
 
+The JSON report includes schema numbers for section names fmsave recognizes. For local debugging,
+`fmsave info --json` and `Save.info.section_schemas` show the full section inventory.
+
 To diagnose the web app's Staff tab, run `fmsave validate career.fm --staff-candidates --json`,
 or pass `include_staff_candidates=True` to `validate_save` in Python. This adds a separate scan
 for `Save.staff_candidates()` and reports its status, record count, and column coverage.
@@ -154,13 +157,22 @@ squad planner reader uses a matching `humans` schema and resolves a ranked playe
 marks the planner's season and slot verified. It also marks the player UIDs in depth order
 verified when the player database schema matches. Global field-status labels describe FM26.
 
-FM27 multiplayer saves can open. The squad planner reader needs a single human manager
-because it cannot yet associate each planner with its manager in a multiplayer save.
+On FM27 27.1.1+2511875, `save.squad_planner(team_id=...)` can select a human manager's
+planner in the recognized two-manager layout. It checks both planner owners against
+their current contracts. Look up the save's team IDs in `Club.teams`. Validation and the
+CLI export use the default planner reader for single-manager careers.
+
+The validation report marks `LoanOffer.status` verified when the loan reader returns rows
+successfully on FM27 build `27.1.1+2511875` with `transfer_man` schema 36. Other supported
+layouts can return loan rows, and the report marks the field unconfirmed.
 
 The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
 when the club database schema matches the finance layout. It marks player of the match awards
 and saves held, parried, and tipped verified when the player database schema matches and the
 season statistics reader validates its section.
+With those same checks, the report marks current-season pressures attempted, pressures completed,
+and their per-90 rates verified on FM27 build `27.1.1+2511875`. The report marks those fields
+unconfirmed on other FM27 builds. FM27 archived rows leave these counts and rates empty.
 
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks

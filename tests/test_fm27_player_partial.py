@@ -32,9 +32,12 @@ def fm27_player_path(
     game_db_schema: int = 4000,
     extra_sections: tuple[SectionFrame, ...] = (),
     morale_byte: int = 0,
+    history_selector: int = 0xFFFFFFFF,
 ) -> Path:
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
-    person = shifted_block(relations=False, birth_year=birth_year)
+    person = shifted_block(
+        relations=False, birth_year=birth_year, history_selector=history_selector
+    )
     ban = (
         suspension_entry_bytes(scope_id=222, issued=packed_date(182, 2032), e7=3, scope_code=1)
         if with_ban

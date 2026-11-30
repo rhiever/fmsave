@@ -96,6 +96,7 @@ from fmsave.models.training import (
     TrainingWeek,
 )
 from fmsave.models.transfer_offers import (
+    LoanOffer,
     TransferAppearanceFee,
     TransferInstallmentFee,
     TransferOffer,
@@ -139,6 +140,7 @@ __all__ = [
     "LeagueTableMatch",
     "LeagueTableRow",
     "LeagueTableSplit",
+    "LoanOffer",
     "ManagedClub",
     "MatchOutcome",
     "MatchPosition",

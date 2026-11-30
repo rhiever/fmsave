@@ -30,6 +30,7 @@ def shifted_block(
     relations: bool = True,
     home_grown_club: int | None = None,
     birth_year: int = 2004,
+    history_selector: int = 0xFFFFFFFF,
 ) -> bytes:
     relation_entries = (relation_entry_bytes(12, 8, 9, 100),) if relations else ()
     if home_grown_club is not None:
@@ -44,6 +45,7 @@ def shifted_block(
         personality=DEFAULT_PERSONALITY,
         trait_bits=1 << 27,
         relations=relation_entries,
+        history_selector=history_selector,
     )
     inserted_at = person_block_birth_offset(legal_name) + 4
     return block[:inserted_at] + b"\xa5" + block[inserted_at:]

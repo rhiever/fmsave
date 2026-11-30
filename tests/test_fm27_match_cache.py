@@ -3,20 +3,36 @@
 from __future__ import annotations
 
 import dataclasses
+import pickle
 import struct
 from datetime import date
 
 import pytest
 
 import fmsave.readers.matches as matches_module
-from fmsave._errors import UnsupportedGameError
+from fmsave import Table
+from fmsave._checks import PLAYER_MATCH_STATS_READER, _unsuccessful_validation
+from fmsave._errors import IncompleteMatchHistoryError, UnsupportedGameError
+from fmsave._frozen import FrozenMapping
 from fmsave._layouts import MatchRecordLayout
 from fmsave._layouts.fm26_26_3_2 import MATCH_RECORDS
 from fmsave._layouts.fm27_27_0_0 import MATCH_RECORDS as FM27_MATCH_RECORDS
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
+from fmsave.models.matches import PlayerMatchStats
 from fmsave.readers.match_cache import MatchCacheWalker
-from fmsave.readers.matches import locate_match_records
+from fmsave.readers.matches import (
+    build_player_match_stats,
+    find_match_record_layout,
+    locate_match_records,
+)
 from tests.fixtures.game_db import match_list_bytes, match_record_bytes
-from tests.test_player_match_stats import synthetic_player_records
+from tests.helpers.export_asserts import assert_matches_json_normalize
+from tests.test_player_match_stats import (
+    EXAMPLE_CLUB_INDEX,
+    EXAMPLE_STAGE_INDEX,
+    NO_PLAYERS,
+    synthetic_player_records,
+)
 
 ABILITY = 30
 NULL_DATE = b"\x01\x00\x6c\x07"
@@ -205,6 +221,50 @@ def test_declared_mode_reads_a_populated_history_its_declaration_names() -> None
     assert located.history_declarations.unknown == 0
 
 
+def test_fm27_27_1_1_match_positions_export_labels_and_raw_masks() -> None:
+    positions = {
+        1: "goalkeeper",
+        4: "defender_right",
+        8: "defender_left",
+        16: "defender_centre",
+        128: "defensive_midfielder",
+        1024: "midfielder_centre",
+        2048: "attacking_midfielder_right",
+        4096: "attacking_midfielder_left",
+        8192: "attacking_midfielder_centre",
+        16384: "striker_centre",
+    }
+    unnamed_masks = (0, 2, 32, 64, 256, 512, 32768, 5)
+    masks = (*positions, *unnamed_masks)
+    history = b"".join(played_record(position_mask=mask) for mask in masks) + match_record_bytes(
+        day_of_year=104, year=2032, opponent_team_id=101, competition_id=12, played=False
+    )
+    data = fm27_prefix() + fm27_predecessor() + match_list_bytes(history, team_id=100)
+    players = synthetic_player_records((ABILITY,))
+    layout = find_match_record_layout(4000, FM27_27_1_1_BUILD)
+    located = locate_match_records(data, players, layout, date(2032, 5, 1))
+    rows, _stats = build_player_match_stats(
+        located, players, NO_PLAYERS, EXAMPLE_CLUB_INDEX, EXAMPLE_STAGE_INDEX, layout
+    )
+    table = Table(rows, PlayerMatchStats)
+    columns = table.to_columns()
+    assert columns["position"] == [*positions.values(), *(["unknown"] * len(unnamed_masks)), None]
+    assert columns["position_code"] == [*masks, None]
+    for row, mask in zip(rows[: len(positions)], positions, strict=True):
+        assert row.position is not None
+        assert row.position.label.value == mask.bit_length() - 1
+    assert_matches_json_normalize(list(table), PlayerMatchStats)
+
+
+def test_fm27_match_position_labels_require_the_observed_build_and_schema() -> None:
+    for build in ("27.0.0+2486695", "27.1.0+2505117", "27.1.1+3000001"):
+        assert find_match_record_layout(4000, build).position_bits == ((0, "GOALKEEPER"),)
+    with pytest.warns(UserWarning, match="schema"):
+        layout = find_match_record_layout(4001, FM27_27_1_1_BUILD)
+    assert layout.position_bits == ((0, "GOALKEEPER"),)
+    assert layout.declared_histories_required
+
+
 def test_ambiguous_match_histories_do_not_count_toward_declared_coverage() -> None:
     history = fm27_prefix() + fm27_predecessor() + match_list_bytes(played_record(), team_id=100)
     first = history + bytes(64)
@@ -280,10 +340,31 @@ def test_declared_mode_fails_closed_when_declarations_and_lists_disagree(damage:
         # Only the unknown declaration itself fails this one: no list follows to disagree.
         declaration = b"\x02"
     data = fm27_prefix() + fm27_predecessor() + declaration
-    with pytest.raises(UnsupportedGameError, match="declaration"):
+    with pytest.raises(UnsupportedGameError, match="declaration") as failure:
         locate_match_records(
             data, synthetic_player_records((ABILITY,)), declared_layout(), date(2032, 5, 1)
         )
+    assert isinstance(failure.value, IncompleteMatchHistoryError)
+    assert isinstance(failure.value.counts, FrozenMapping)
+    failure.value.add_note("Check the match history declaration")
+    restored = pickle.loads(pickle.dumps(failure.value))
+    assert isinstance(restored, IncompleteMatchHistoryError)
+    assert restored.args == failure.value.args
+    assert restored.__notes__ == failure.value.__notes__
+    assert isinstance(restored.counts, FrozenMapping)
+    assert restored.counts == failure.value.counts
+    report = _unsuccessful_validation(PLAYER_MATCH_STATS_READER, restored)
+    assert report.status == "error"
+    assert report.record_count is None
+    assert report.reason is not None
+    assert report.anomalies["history_unknown"] == int(damage.startswith("unknown"))
+    assert report.anomalies["history_nonempty"] == int(damage == "short-list")
+    assert report.anomalies["history_parents_missing"] == int(damage == "short-list")
+    assert report.anomalies["history_parents_undeclared"] == int(
+        damage in {"undeclared-list", "unknown-declaration"}
+    )
+    failure.value.args += ("Additional context",)
+    assert pickle.loads(pickle.dumps(failure.value)).args == failure.value.args
 
 
 def test_declared_mode_rejects_a_save_without_players() -> None:

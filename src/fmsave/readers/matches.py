@@ -17,9 +17,11 @@ from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from fmsave._errors import UnsupportedGameError
+from fmsave._errors import IncompleteMatchHistoryError, UnsupportedGameError
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import MatchRecordLayout, find_layout
+from fmsave._layouts.fm27_27_0_0 import MATCH_RECORDS as FM27_BASE_MATCH_RECORDS
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._reader_stats import MatchStats
 from fmsave._scan import decode_date
 from fmsave.models.clubs import Club
@@ -149,7 +151,10 @@ class _MatchSearch:
 
 def find_match_record_layout(game_db_schema: int | None, build: str) -> MatchRecordLayout:
     """Look up the per-match record layout for a `game_db` schema, falling back to the build."""
-    return find_layout(MatchRecordLayout, GAME_DB_SECTION, game_db_schema, build).layout
+    match = find_layout(MatchRecordLayout, GAME_DB_SECTION, game_db_schema, build)
+    if match.source_build == FM27_27_1_1_BUILD and not match.exact:
+        return FM27_BASE_MATCH_RECORDS
+    return match.layout
 
 
 @functools.cache
@@ -566,7 +571,15 @@ def locate_match_records(
     if layout.declared_histories_required and (
         declarations is None or declarations.unknown or nonempty_offsets != decoded_parents
     ):
-        raise UnsupportedGameError(_UNDECLARED_HISTORIES)
+        counts = {"history_lists_found": lists_found, "history_lists_decoded": lists_decoded}
+        if declarations is not None:
+            counts.update(
+                history_nonempty=declarations.nonempty,
+                history_unknown=declarations.unknown,
+                history_parents_missing=len(nonempty_offsets - decoded_parents),
+                history_parents_undeclared=len(decoded_parents - nonempty_offsets),
+            )
+        raise IncompleteMatchHistoryError(_UNDECLARED_HISTORIES, counts)
     return LocatedMatchRecords(
         {position: tuple(records) for position, records in records_by_position.items()},
         lists_found=lists_found,

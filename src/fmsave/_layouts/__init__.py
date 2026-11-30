@@ -237,7 +237,8 @@ class TeamListLayout:
     count and that many u32 team ids. Right after those ids comes the affiliated-team list:
     a count within `affiliate_count_range` and that many u32 team ids, each a team another
     club record stores. `gender_offset_from_team_count` locates the club gender byte relative
-    to the team count. Ranges are inclusive (lowest, highest).
+    to the team count. `training_stadium_offset_from_team_count` locates the optional ground
+    selector in a counted record and is zero when unavailable. Ranges are inclusive (lowest, highest).
     """
 
     null_date_triple: bytes
@@ -254,6 +255,7 @@ class TeamListLayout:
     team_count_range: tuple[int, int]
     team_id_range: tuple[int, int]
     affiliate_count_range: tuple[int, int]
+    training_stadium_offset_from_team_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -785,9 +787,7 @@ class MatchRecordLayout:
     end at the next window. Both the counted-list header and its complete body must fit.
 
     `position_bits` names the bits of the u16 at `position_mask_offset`, as `(bit index, enum
-    member name)` pairs. The mask belongs to this structure alone and shares its meanings with
-    no other: a bit named here says nothing about the same bit anywhere else. Every bit the
-    pairs leave out stays unnamed and keeps its raw mask.
+    member name)` pairs for this layout. A bit omitted from these pairs keeps its raw mask.
 
     `maximum_minutes`, `maximum_rating` and `maximum_goals` bound what fmsave's own sanity flag
     accepts as a sound body, and `rating_scale` is what the stored rating is divided by.

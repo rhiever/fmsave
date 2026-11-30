@@ -170,7 +170,9 @@ def test_validation_only_runs_supported_player_promises_schema(
 def test_exports_player_promises_for_managed_club(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = promises_path(tmp_path, interaction_body(promise_row()))
+    path = promises_path(
+        tmp_path, interaction_body(promise_row(), promise_row(kind=208), promise_row(kind=93))
+    )
     assert (
         cli.main(["export", str(path), "player-promises", "--managed-club", "--format", "json"])
         == 0
@@ -178,7 +180,11 @@ def test_exports_player_promises_for_managed_club(
     rows = json.loads(capsys.readouterr().out)
     assert rows[0]["player_uid"] == PLAYER_A_UID
     assert rows[0]["deadline"] == "2032-07-28"
-    assert rows[0]["kind_code"] == 1
+    assert [(row["kind"], row["kind_code"]) for row in rows] == [
+        ("playing_time", 1),
+        ("preferred_position_and_role", 208),
+        ("unknown", 93),
+    ]
 
 
 def test_no_human_manager_returns_no_promises(tmp_path: Path) -> None:
