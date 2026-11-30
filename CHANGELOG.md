@@ -4,17 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-30
+
 ### Added
 
-- Export submitted FM27 player loan bids involving a managed club, with the player, teams, status, and playing monthly fee when available.
+- Export submitted FM27 player loan bids involving the primary human manager's club, with the player, teams, status, and playing monthly fee when available.
 - Export the Training Stadium UID in FM27 facilities when the save stores a ground that resolves in the stadium table.
-- Select a squad planner by team in supported FM27 two-manager saves through the Python API.
+- Select a squad planner by team through the Python API in supported FM27 saves with 2 human managers.
 
 ### Changed
 
 - Label the FM27 promise to play someone in their preferred position and role.
 - Name additional FM27 Academy Coaching and Youth Recruitment ratings from their in-game labels.
-- Name 9 outfield positions in player match histories on FM27 27.1.1.
+- Name 9 outfield positions in player match histories on the matching FM27 27.1.1 layout.
 - Report aggregate counts when the FM27 player match-history reader cannot establish complete histories.
 
 ### Fixed
