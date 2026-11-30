@@ -397,6 +397,7 @@ _ADVISORY_GATES = frozenset(
         "team_resolved",
         "training_blocks_match_club_teams",
         "training_week_steps",
+        "transfer_offer_people_unresolved",
         "transfer_windows_minimum",
         "with_natural_position",
         "world_not_above_current",

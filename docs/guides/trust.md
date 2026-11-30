@@ -154,6 +154,9 @@ squad planner reader uses a matching `humans` schema and resolves a ranked playe
 marks the planner's season and slot verified. It also marks the player UIDs in depth order
 verified when the player database schema matches. Global field-status labels describe FM26.
 
+FM27 multiplayer saves can open. The squad planner reader needs a single human manager
+because it cannot yet associate each planner with its manager in a multiplayer save.
+
 The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
 when the club database schema matches the finance layout. It marks player of the match awards
 and saves held, parried, and tipped verified when the player database schema matches and the

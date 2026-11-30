@@ -1124,6 +1124,9 @@ class Save:
         Raises:
             UnsupportedGameError: The save has no supported transfer section.
             ReaderCheckError: The transfer list framing or its references disagree.
+
+        Warns:
+            ReaderCheckWarning: A managed offer names a person the reader could not identify.
         """
         return self._context.cached(TRANSFER_OFFERS_TABLE_CACHE_KEY, self._read_transfer_offers)
 
@@ -1164,17 +1167,23 @@ class Save:
                     )
                 )
         staff_bids = sum(selector in staff_selectors for selector in unjoined)
+        unresolved = len(unjoined) - staff_bids
         check = ReaderCheck(
             _checks.TRANSFER_OFFERS_READER,
             len(offers),
-            (),
+            (
+                GateResult(
+                    "transfer_offer_people_unresolved", unresolved, None, 0, unresolved == 0, True
+                ),
+            ),
             FrozenMapping(
                 {
                     "staff_bids_excluded": staff_bids,
-                    "unresolved_person_selectors": len(unjoined) - staff_bids,
+                    "unresolved_person_selectors": unresolved,
                 }
             ),
         )
+        self._enforce_checks((check,))
         self._store_reader_checks((check,))
         return Table(offers, TransferOffer)
 

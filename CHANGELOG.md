@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-30
+
 ### Added
 
 - Export the stored squad morale number for FM27 players.

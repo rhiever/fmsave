@@ -278,7 +278,8 @@ def test_save_joins_managed_player_offer_and_exports_it(
         save = fmsave.open(path, strict=True)
     with save:
         assert save.info.game_date == date(2032, 7, 8)
-        offers = save.transfer_offers()
+        with pytest.warns(fmsave.ReaderCheckWarning, match="transfer_offer_people_unresolved=1"):
+            offers = save.transfer_offers()
         offer, contract = offers
         assert (offer.player_uid, offer.player_name) == (8000, "Alex Example")
         assert (offer.buyer_club_uid, offer.seller_club_uid) == (6101, 6201)
@@ -295,6 +296,8 @@ def test_save_joins_managed_player_offer_and_exports_it(
             row for row in fmsave.validate_save(save).readers if row.reader == "transfer_offers"
         )
         assert report.status == "ok"
+        (gate,) = report.gates
+        assert gate.advisory and not gate.passed
         assert report.anomalies == {"unresolved_person_selectors": 1, "staff_bids_excluded": 1}
     assert (
         cli.main(["export", str(path), "transfer-offers", "--managed-club", "--format", "json"])
