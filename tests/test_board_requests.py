@@ -91,6 +91,7 @@ def test_reads_pending_and_in_progress_board_requests(tmp_path: Path) -> None:
             request(3014, first=YESTERDAY, finish=FUTURE),
             request(3004, first=YESTERDAY, finish=YESTERDAY, extended=True),
             request(3018, pending_at=TODAY, team_id=NORTHBRIDGE_TEAM_B),
+            request(3013, pending_at=TODAY),
         ),
     )
     with open_fm27(path) as save:
@@ -100,12 +101,14 @@ def test_reads_pending_and_in_progress_board_requests(tmp_path: Path) -> None:
     assert [(row.club_uid, row.kind.raw, row.status.value) for row in rows] == [
         (NORTHBRIDGE_UID, 3014, "in_progress"),
         (NORTHBRIDGE_UID, 3018, "pending"),
+        (NORTHBRIDGE_UID, 3013, "pending"),
     ]
     assert rows[0].requested_on is None and rows[0].started_on == date(2032, 7, 7)
     assert rows[0].expected_completion_on == date(2032, 7, 22)
     assert rows[1].target_team_id == NORTHBRIDGE_TEAM_B
     assert rows[1].requested_on == date(2032, 7, 8)
     assert rows[1].started_on is None and rows[1].expected_completion_on is None
+    assert rows[2].kind.label_text == "cut_back_youth_recruitment"
 
 
 def test_empty_board_request_list(tmp_path: Path) -> None:

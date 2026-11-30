@@ -468,6 +468,7 @@
         'contract_competition_bonuses',
         'contract_award_bonuses',
         'suspensions',
+        'raw_morale',
       ]),
       'PlayerMatchStats': list([
         'player_uid',

@@ -535,6 +535,7 @@ class PlayerRecordLayout:
     attribute_field_order: tuple[str, ...]
     edited_ability_maximum: int | None = None
     edited_attribute_maximum: int | None = None
+    morale_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1626,6 +1627,9 @@ class AffiliateGroupLayout:
     to back from `groups_offset`: each is a u32 member count and that many u32 public club
     indexes, in the space `ClubIndex.uid_by_club_index` is keyed on and with no offset of one.
 
+    FM27 has a counted search list at `search_count_offset` before the group count. The group
+    offsets are measured with an empty search list.
+
     The walk consumes exactly the stored count and must end on the section's last byte.
     `group_size_range` is an inclusive corruption cap and nothing more: it is far wider than
     the largest group any save measured holds, and its only job is to stop a count read from
@@ -1635,6 +1639,7 @@ class AffiliateGroupLayout:
     count_offset: int
     groups_offset: int
     group_size_range: tuple[int, int]
+    search_count_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2630,9 +2635,9 @@ class _BuildModule(Protocol):
 
 
 def _build_modules() -> tuple[_BuildModule, ...]:
-    from fmsave._layouts import fm26_26_1_0, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0
+    from fmsave._layouts import fm26_26_1_0, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1
 
-    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0)
+    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1)
 
 
 def registered_layouts() -> tuple[LayoutEntry, ...]:

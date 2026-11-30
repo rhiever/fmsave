@@ -9,7 +9,7 @@ A record edited past those scales keeps its edited values, up to 125 raw, which 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
 
@@ -371,6 +371,8 @@ class Player:
         suspensions: The player's unserved suspensions, in the order the save stores them,
             including bans the game no longer displays; () when the player has none.
             None when the FM27 reader cannot establish suspension coverage.
+        raw_morale: Stored squad morale number on supported FM27 layouts. None when the
+            layout has no morale field (unconfirmed).
     """
 
     uid: int
@@ -426,6 +428,7 @@ class Player:
     loan_end: date | None
     contract: Contract | None
     suspensions: tuple[PlayerSuspension, ...] | None
+    raw_morale: int | None = field(default=None, kw_only=True)
 
 
 register_field_statuses(Ability, unconfirmed=("current", "potential", "potential_range_code"))
@@ -433,58 +436,58 @@ register_field_statuses(Reputation, verified=("home", "current", "world"), uncon
 register_field_statuses(
     Attributes,
     verified=(
-        "crossing",
-        "dribbling",
-        "finishing",
-        "heading",
-        "long_shots",
-        "marking",
-        "off_the_ball",
-        "passing",
-        "penalty_taking",
-        "tackling",
-        "vision",
-        "handling",
-        "aerial_reach",
-        "command_of_area",
-        "communication",
-        "kicking",
-        "throwing",
-        "anticipation",
-        "decisions",
-        "one_on_ones",
-        "positioning",
-        "reflexes",
-        "first_touch",
-        "technique",
-        "flair",
-        "corners",
-        "teamwork",
-        "work_rate",
-        "long_throws",
-        "eccentricity",
-        "rushing_out",
-        "punching",
         "acceleration",
-        "free_kick_taking",
-        "strength",
-        "stamina",
-        "pace",
-        "jumping_reach",
-        "leadership",
-        "dirtiness",
-        "balance",
-        "bravery",
-        "consistency",
+        "aerial_reach",
         "aggression",
         "agility",
-        "important_matches",
-        "injury_proneness",
-        "versatility",
-        "natural_fitness",
-        "determination",
+        "anticipation",
+        "balance",
+        "bravery",
+        "command_of_area",
+        "communication",
         "composure",
         "concentration",
+        "consistency",
+        "corners",
+        "crossing",
+        "decisions",
+        "determination",
+        "dirtiness",
+        "dribbling",
+        "eccentricity",
+        "finishing",
+        "first_touch",
+        "flair",
+        "free_kick_taking",
+        "handling",
+        "heading",
+        "important_matches",
+        "injury_proneness",
+        "jumping_reach",
+        "kicking",
+        "leadership",
+        "long_shots",
+        "long_throws",
+        "marking",
+        "natural_fitness",
+        "off_the_ball",
+        "one_on_ones",
+        "pace",
+        "passing",
+        "penalty_taking",
+        "positioning",
+        "punching",
+        "reflexes",
+        "rushing_out",
+        "stamina",
+        "strength",
+        "tackling",
+        "teamwork",
+        "technique",
+        "throwing",
+        "versatility",
+        "vision",
+        "work_rate",
     ),
 )
 register_field_statuses(
@@ -573,5 +576,6 @@ register_field_statuses(
         "home_grown_club_names",
         "loan_parent_club_uid",
         "loan_parent_club_name",
+        "raw_morale",
     ),
 )

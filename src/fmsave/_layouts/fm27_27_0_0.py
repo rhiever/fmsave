@@ -16,7 +16,9 @@ from fmsave._layouts import (
     SummaryStringsLayout,
 )
 from fmsave._layouts.fm26_26_3_2 import (
-    AFFILIATE_GROUPS,
+    AFFILIATE_GROUPS as FM26_AFFILIATE_GROUPS,
+)
+from fmsave._layouts.fm26_26_3_2 import (
     CLUB_RECORDS,
     CLUB_STATUSES,
     COMPETITION_ID_PAIRS,
@@ -27,7 +29,6 @@ from fmsave._layouts.fm26_26_3_2 import (
     JOB_CENTRE,
     NAME_POOLS,
     NATION_TABLE,
-    PLAYER_RECORDS,
     STADIUM_TABLE,
     STAGE_TABLE,
     SUSPENSIONS,
@@ -66,6 +67,9 @@ from fmsave._layouts.fm26_26_3_2 import (
     PERSON_BLOCKS as FM26_PERSON_BLOCKS,
 )
 from fmsave._layouts.fm26_26_3_2 import (
+    PLAYER_RECORDS as FM26_PLAYER_RECORDS,
+)
+from fmsave._layouts.fm26_26_3_2 import (
     RULES_PREAMBLES as FM26_RULES_PREAMBLES,
 )
 from fmsave._layouts.fm26_26_3_2 import (
@@ -94,6 +98,8 @@ BUILD = "27.0.0+2486695"
 # Every reader has a layout registered for this build. That says the layouts fit its saves,
 # not that every field's meaning is confirmed.
 KNOWN_BUILDS: tuple[str, ...] = (BUILD,)
+
+AFFILIATE_GROUPS = replace(FM26_AFFILIATE_GROUPS, search_count_offset=8)
 
 # Schema 47's run of one-byte flags from +120 holds two flags more than schema 46's, and every
 # byte after the run sits two places later, so the filename count is at +167, seven bytes before
@@ -152,6 +158,8 @@ CLUB_TABLE = replace(
         for index, step in enumerate(FM26_CLUB_TABLE.after_finance)
     ),
 )
+
+PLAYER_RECORDS = replace(FM26_PLAYER_RECORDS, morale_offset=97)
 
 PERSON_BLOCKS = replace(
     FM26_PERSON_BLOCKS,

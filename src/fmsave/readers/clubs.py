@@ -58,16 +58,19 @@ class ClubLayouts:
 
 def find_club_layouts(game_db_schema: int | None, build: str) -> ClubLayouts:
     """Look up the club layouts for a `game_db` schema, falling back to the build."""
+    table = find_layout(ClubTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
     fallback_table = (
         fm27_27_1_0.CLUB_TABLE
-        if build.startswith("27.") and build != fm27_27_1_0.BUILD and build not in known_builds()
+        if build.startswith("27.")
+        and table is not fm27_27_1_0.CLUB_TABLE
+        and build not in known_builds()
         else None
     )
     return ClubLayouts(
         records=find_layout(ClubRecordLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         team_lists=find_layout(TeamListLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         statuses=find_layout(ClubStatusLayout, GAME_DB_SECTION, game_db_schema, build).layout,
-        table=find_layout(ClubTableLayout, GAME_DB_SECTION, game_db_schema, build).layout,
+        table=table,
         fallback_table=fallback_table,
     )
 

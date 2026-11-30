@@ -15,7 +15,7 @@ from fmsave._frozen import FrozenMapping
 from fmsave._layouts import GateBounds
 from fmsave._reader_stats import PlayerStats
 from fmsave.export import record_to_dict
-from tests.fixtures.career import player_bytes
+from tests.fixtures.career import career_fragment, player_bytes
 from tests.fixtures.container import SectionFrame, packed_date
 from tests.fixtures.game_db import name_pools_bytes, suspension_entry_bytes
 from tests.test_fm27_club_table import club_body
@@ -31,6 +31,7 @@ def fm27_player_path(
     with_ban: bool = False,
     game_db_schema: int = 4000,
     extra_sections: tuple[SectionFrame, ...] = (),
+    morale_byte: int = 0,
 ) -> Path:
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
     person = shifted_block(relations=False, birth_year=birth_year)
@@ -49,6 +50,8 @@ def fm27_player_path(
         height_cm=180,
         trailing=person + ban,
     )
+    morale_index = 26 + 97  # 26-byte fixture header, then the offset in the player record.
+    player = player[:morale_index] + bytes([morale_byte]) + player[morale_index + 1 :]
     data = name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256) + player
     return fm27_fragment(
         tmp_path,
@@ -84,6 +87,28 @@ def test_fm27_players_carry_the_suspensions_the_search_found(tmp_path: Path) -> 
         assert rows[0].suspensions == ()
         assert len(save.suspensions()) == 0
         assert len(save.contracts()) == 0
+
+
+@pytest.mark.parametrize("morale_byte", [0, 42, 244])
+def test_fm27_player_exports_the_unconverted_morale_byte(tmp_path: Path, morale_byte: int) -> None:
+    path = fm27_player_path(tmp_path, build=UNREGISTERED_BUILD, morale_byte=morale_byte)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        players = save.players()
+        assert players[0].raw_morale == morale_byte
+        assert players.to_columns()["raw_morale"] == [morale_byte]
+        assert fmsave.scout_players(players, "CB").to_columns()["raw_morale"] == [morale_byte]
+        report = fmsave.validate_save(save)
+        assert report.field_statuses["Player.raw_morale"] == "verified"
+    assert fmsave.field_status(fmsave.Player, "raw_morale") == "unconfirmed"
+
+
+def test_fm26_player_has_no_morale_value(tmp_path: Path) -> None:
+    path = career_fragment().write(tmp_path / "example.bin")
+    with fmsave.open(path) as save:
+        assert len(save.players()) > 0
+        assert all(player.raw_morale is None for player in save.players())
 
 
 def failing_suspension_check(*_args: object) -> ReaderCheck:

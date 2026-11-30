@@ -9,19 +9,24 @@ from fmsave._layouts import (
     FULL_SAVE_MINIMUM_SPAN_BYTES,
     SPAN_CARRY_OVER_BYTES,
     ClubRecordLayout,
+    ClubTableLayout,
+    FinanceChainLayout,
     FixtureCalendarLayout,
     GameInfoLayout,
     GateBounds,
     Layout,
     LayoutEntry,
     LeagueTableLayout,
+    MatchReportLayout,
     NamePoolLayout,
     RulesPreambleLayout,
     SaveSummaryLayout,
+    SponsorChainLayout,
     StageResultLayout,
     TrainingLayout,
     find_layout,
     known_builds,
+    registered_fm27_builds,
     registered_layouts,
 )
 from fmsave.readers._common import SPAN_REGION
@@ -33,6 +38,31 @@ WORD_BYTES = 4
 def test_known_builds() -> None:
     assert known_builds() == frozenset({"26.3.2+2329565", "26.3.1+2314564", "27.0.0+2486695"})
     assert FALLBACK_BUILD in known_builds()
+
+
+@pytest.mark.parametrize(
+    ("layout_type", "region", "schema", "source_build"),
+    [
+        (ClubTableLayout, "game_db", 4000, "27.1.0+2505117"),
+        (FinanceChainLayout, "game_db", 4000, "27.0.0+2486695"),
+        (SponsorChainLayout, "game_db", 4000, "27.1.0+2505117"),
+        (MatchReportLayout, "match_stats_cfg", 6, "27.1.0+2505117"),
+        (TrainingLayout, "training_man", 32, "27.0.0+2486695"),
+    ],
+)
+def test_fm27_latest_build_registers_only_scoped_layouts(
+    layout_type: type[Layout], region: str, schema: int, source_build: str
+) -> None:
+    build = "27.1.1+2511875"
+    result = find_layout(layout_type, region, schema, build)
+    assert result.exact
+    assert result.source_build == build
+    assert result.layout == find_layout(layout_type, region, schema, source_build).layout
+    assert build not in known_builds()
+    assert build not in registered_fm27_builds()
+    nearby = find_layout(layout_type, region, schema, "27.1.1+2511876")
+    assert not nearby.exact
+    assert nearby.source_build == "27.0.0+2486695"
 
 
 @pytest.mark.parametrize(

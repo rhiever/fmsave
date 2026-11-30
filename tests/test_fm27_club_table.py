@@ -29,6 +29,7 @@ from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.0.0+2486695"
 PATCH_BUILD = "27.1.0+2505117"
+LATEST_BUILD = "27.1.1+2511875"
 UNKNOWN_BUILD = "27.2.0+3000001"
 FINANCE_EXTENSION = b"\x02" + packed_date(1, 1900)
 BALANCE = -123_456
@@ -127,6 +128,7 @@ def _club_table(
     [
         (BUILD, b"", False, False),
         (PATCH_BUILD, FINANCE_EXTENSION, False, False),
+        (LATEST_BUILD, FINANCE_EXTENSION, False, True),
         (UNKNOWN_BUILD, b"", False, False),
         (UNKNOWN_BUILD, FINANCE_EXTENSION, True, False),
         (UNKNOWN_BUILD, FINANCE_EXTENSION, True, True),

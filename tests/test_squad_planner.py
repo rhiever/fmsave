@@ -171,10 +171,12 @@ def test_no_human_means_no_planner_rows(tmp_path: Path) -> None:
         assert len(save.squad_planner()) == 0
 
 
-def test_matching_fm27_unmanaged_human_can_lack_a_planner(tmp_path: Path) -> None:
+@pytest.mark.parametrize("budget", [0, 0x1B03], ids=("empty-budget", "marker-in-budget"))
+def test_matching_fm27_unmanaged_human_can_lack_a_planner(tmp_path: Path, budget: int) -> None:
+    scouting = FOOTER + struct.pack("<I", budget) + STANDALONE_SCOUTING[len(FOOTER) + 4 :]
     path = planner_path(
         tmp_path,
-        STANDALONE_SCOUTING * 2,
+        scouting + STANDALONE_SCOUTING,
         game_db=career_game_db()[8:] + OWNER_HEADER,
         managed_club=None,
     )
@@ -187,20 +189,20 @@ def test_matching_fm27_unmanaged_human_can_lack_a_planner(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("managed_club", "suffix", "schema"),
+    ("managed_club", "prefix", "schema"),
     [
         (("Northbridge", NORTHBRIDGE_UID), b"", 24),
-        (None, FIRST, 24),
+        (None, group() * 4, 24),
         (None, b"", 25),
     ],
-    ids=("managed_club", "unframed_groups", "borrowed_schema"),
+    ids=("managed_club", "framed_groups", "borrowed_schema"),
 )
 def test_scouting_records_alone_do_not_hide_other_planner_failures(
-    tmp_path: Path, managed_club: tuple[str, int] | None, suffix: bytes, schema: int
+    tmp_path: Path, managed_club: tuple[str, int] | None, prefix: bytes, schema: int
 ) -> None:
     path = planner_path(
         tmp_path,
-        STANDALONE_SCOUTING * 2 + suffix,
+        prefix + STANDALONE_SCOUTING * 2,
         game_db=career_game_db()[8:] + OWNER_HEADER,
         managed_club=managed_club,
         schema=schema,
@@ -214,6 +216,20 @@ def test_scouting_records_alone_do_not_hide_other_planner_failures(
         assert len(save.managed_clubs()) == int(managed_club is not None)
         with pytest.raises(fmsave.ReaderCheckError, match="no squad planner lead was found"):
             save.squad_planner()
+
+
+def test_truncated_standalone_scouting_date_is_not_a_recognized_absence(tmp_path: Path) -> None:
+    path = planner_path(
+        tmp_path,
+        STANDALONE_SCOUTING + STANDALONE_SCOUTING[:-1],
+        game_db=career_game_db()[8:] + OWNER_HEADER,
+        managed_club=None,
+    )
+    with (
+        open_fm27(path) as save,
+        pytest.raises(fmsave.ReaderCheckError, match="no squad planner lead was found"),
+    ):
+        save.squad_planner()
 
 
 def test_fm26_planner_layout_is_unsupported(tmp_path: Path) -> None:

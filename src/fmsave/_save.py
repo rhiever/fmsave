@@ -1381,11 +1381,11 @@ class Save:
             SaveClosedError: The save is closed.
             SaveChangedError: The file changed on disk after it was opened.
             CorruptSaveError: The save is damaged or was being written.
-            ReaderCheckError: The group section is too short to hold its header, a group's
-                member count is outside what a group may hold, a group runs past the end of
-                the section, the groups do not end on the section's last byte, no club record
-                is accepted, a club uid or club index appears in two records, or a team id is
-                listed twice.
+            ReaderCheckError: The group section is too short to hold its header, its search
+                list does not fit or has an unsupported record, a group's member count is
+                outside what a group may hold, a group runs past the end of the section,
+                the groups do not end on the section's last byte, no club record is accepted,
+                or a club uid, club index, or team id is duplicated.
 
         Warns:
             ReaderCheckWarning: On a full-size save whose groups hold a member, fewer members

@@ -6,6 +6,8 @@ algorithms. These tests pin the explicit whitelist, not cross-edition fallback.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from fmsave._errors import UnknownBuildWarning
@@ -27,7 +29,7 @@ SHARED = (
     ("game_db", 4000, observed.TRANSFER_WINDOWS),
     ("game_db", 4000, observed.FINANCE_CHAINS),
     ("game_db", 4000, observed.FACILITY_BYTE),
-    ("feeder_man", 5, observed.AFFILIATE_GROUPS),
+    ("feeder_man", 5, replace(observed.AFFILIATE_GROUPS, search_count_offset=8)),
     ("job_centre", 1, observed.JOB_CENTRE),
 )
 
@@ -48,8 +50,6 @@ def test_fm27_observed_structures_are_explicit_not_fallback(region, schema, layo
 
 
 def test_fm27_humans_layout_adds_only_the_scouting_budget_to_the_shared_one() -> None:
-    from dataclasses import replace
-
     from fmsave._layouts import HumansLayout
 
     match = find_layout(HumansLayout, "humans", 24, BUILD)

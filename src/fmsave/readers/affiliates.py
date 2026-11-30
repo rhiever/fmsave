@@ -1,11 +1,8 @@
 """Walking the groups of clubs in the `feeder_man` section and joining them to their clubs.
 
-The section is a header and then variable-length groups back to back, so there is nothing to
-search for: the walk starts at the layout's group offset and consumes exactly as many groups as
-the header claims. It has to end on the section's last byte. That is the whole structural
-check, and it is a strong one, because the only way to land on the last byte is to have read
-every count in between correctly: a header read one byte out claims a group count of millions
-and fails on the first group it cannot fit.
+The section contains counted, variable-length groups. FM27 can store a counted list of
+search records before the groups. The walk consumes each list in order and must end on the
+section's last byte.
 """
 
 from __future__ import annotations
@@ -15,11 +12,15 @@ from collections.abc import Sequence
 
 from fmsave._layouts import AffiliateGroupLayout, find_layout
 from fmsave._reader_stats import AffiliateStats
+from fmsave._scan import decode_date
 from fmsave.models.affiliates import AffiliateGroup
 from fmsave.readers._common import FEEDER_SECTION, layout_mismatch
 from fmsave.readers.clubs import ClubIndex
 
 _UINT32 = struct.Struct("<I")
+_SEARCH_RECORD_BYTES = 26
+_SEARCH_TAG = b"\x03\x00"
+_SEARCH_DATE_OFFSETS = (6, 10)
 
 
 def find_affiliate_layout(schema: int | None, build: str) -> AffiliateGroupLayout:
@@ -31,15 +32,40 @@ def _group_members_struct(member_count: int) -> struct.Struct:
     return struct.Struct(f"<{member_count}I")
 
 
+def _search_prefix_bytes(feeder: bytes, layout: AffiliateGroupLayout, file_name: str) -> int:
+    if layout.search_count_offset is None:
+        return 0
+    (count,) = _UINT32.unpack_from(feeder, layout.search_count_offset)
+    search_bytes = count * _SEARCH_RECORD_BYTES
+    if layout.groups_offset + search_bytes > len(feeder):
+        raise layout_mismatch(
+            file_name,
+            "the search list does not fit before the group count",
+            section_name=FEEDER_SECTION,
+        )
+    start = layout.search_count_offset + _UINT32.size
+    for at in range(start, start + search_bytes, _SEARCH_RECORD_BYTES):
+        if not feeder.startswith(_SEARCH_TAG, at) or any(
+            decode_date(feeder, at + offset) is None for offset in _SEARCH_DATE_OFFSETS
+        ):
+            raise layout_mismatch(
+                file_name,
+                "the search list has an unsupported record",
+                section_name=FEEDER_SECTION,
+            )
+    return search_bytes
+
+
 def walk_affiliate_groups(
     feeder: bytes, layout: AffiliateGroupLayout, file_name: str
 ) -> tuple[tuple[int, ...], ...]:
     """The stored club indexes of every group, in stored order.
 
     Raises:
-        ReaderCheckError: The section is too short to hold its header, a group's member count
-            is outside the layout's cap, a group runs past the end of the section, or the walk
-            does not end on the section's last byte.
+        ReaderCheckError: The section is too short to hold its header, the search list does
+            not fit or has an unsupported record, a group's member count is outside the
+            layout's cap, a group runs past the end of the section, or the walk does not end
+            on the section's last byte.
     """
     lowest_size, highest_size = layout.group_size_range
     if layout.groups_offset > len(feeder):
@@ -50,8 +76,9 @@ def walk_affiliate_groups(
             section_name=FEEDER_SECTION,
             share_detail=True,
         )
-    (stored_group_count,) = _UINT32.unpack_from(feeder, layout.count_offset)
-    cursor = layout.groups_offset
+    search_bytes = _search_prefix_bytes(feeder, layout, file_name)
+    (stored_group_count,) = _UINT32.unpack_from(feeder, layout.count_offset + search_bytes)
+    cursor = layout.groups_offset + search_bytes
     groups: list[tuple[int, ...]] = []
     while len(groups) < stored_group_count:
         if cursor + _UINT32.size > len(feeder):
