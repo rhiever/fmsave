@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -137,6 +138,12 @@ def test_planner_leaves_colliding_player_references_unresolved(
             ):
                 rows = save.squad_planner()
             assert rows[0].player_uids == (None, None, PLAYER_C_UID)
+
+            report = fmsave.validate_save(save)
+            planner = next(reader for reader in report.readers if reader.reader == "squad_planner")
+            assert (planner.status, planner.record_count) == ("failed", 81)
+            for field in ("season_offset", "slot", "player_uids"):
+                assert report.field_statuses[f"SquadPlannerSlot.{field}"] == "unconfirmed"
 
 
 @pytest.mark.parametrize("scouting_date", [SCOUTING_PLACEHOLDER, packed_date(251, 2031)])
@@ -277,11 +284,57 @@ def test_planner_cli_exports_numbered_rows(
     assert rows[-1] == {"season_offset": 2, "slot": 27, "player_uids": []}
 
 
-def test_validation_reports_fm27_planner_row_count(tmp_path: Path) -> None:
-    path = planner_path(tmp_path, LEAD + group() * 4 + FOOTER)
-    with open_fm27(path) as save:
+@pytest.mark.parametrize(
+    ("build", "schema", "expected_status"),
+    [
+        (BUILD, 24, "verified"),
+        (UNREGISTERED_BUILD, 24, "verified"),
+        (UNREGISTERED_BUILD, 25, "unconfirmed"),
+    ],
+    ids=("exact-layout", "same-schema-borrow", "cross-schema-borrow"),
+)
+def test_validation_verifies_populated_planner_only_with_matching_schema(
+    tmp_path: Path, build: str, schema: int, expected_status: str
+) -> None:
+    data = LEAD + group(slots(PLAYER_A_PINDEX + 1)) + group() * 3 + FOOTER
+    path = planner_path(
+        tmp_path, data, game_db=career_game_db()[8:] + OWNER_HEADER, build=build, schema=schema
+    )
+    warning = (
+        pytest.warns(fmsave.UnknownBuildWarning, match="save schema 25")
+        if schema == 25
+        else nullcontext()
+    )
+    with open_fm27(path) as save, warning:
         report = fmsave.validate_save(save)
 
     planner = next(reader for reader in report.readers if reader.reader == "squad_planner")
     assert (planner.status, planner.record_count) == ("ok", 81)
-    assert report.field_statuses["SquadPlannerSlot.player_uids"] == "unconfirmed"
+    for field in ("season_offset", "slot", "player_uids"):
+        assert report.field_statuses[f"SquadPlannerSlot.{field}"] == expected_status
+        assert fmsave.field_status(fmsave.SquadPlannerSlot, field) == "unconfirmed"
+
+
+@pytest.mark.parametrize(
+    ("data", "manager_count", "status", "record_count"),
+    [
+        (b"", 0, "ok", 0),
+        (LEAD + group() * 4 + FOOTER, 1, "ok", 81),
+        (LEAD + group(slots(NO_PLAYER)) + group() * 3 + FOOTER, 1, "ok", 81),
+        (LEAD + group(slots(PLAYER_A_PINDEX + 1)) + group() * 3, 1, "failed", None),
+    ],
+    ids=("ownerless", "empty-depth-chart", "unresolved-only", "failed-reader"),
+)
+def test_validation_leaves_unavailable_planner_fields_unconfirmed(
+    tmp_path: Path, data: bytes, manager_count: int, status: str, record_count: int | None
+) -> None:
+    path = planner_path(
+        tmp_path, data, count=manager_count, game_db=career_game_db()[8:] + OWNER_HEADER
+    )
+    with open_fm27(path) as save:
+        report = fmsave.validate_save(save)
+
+    planner = next(reader for reader in report.readers if reader.reader == "squad_planner")
+    assert (planner.status, planner.record_count) == (status, record_count)
+    for field in ("season_offset", "slot", "player_uids"):
+        assert report.field_statuses[f"SquadPlannerSlot.{field}"] == "unconfirmed"

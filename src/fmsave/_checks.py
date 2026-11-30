@@ -78,6 +78,7 @@ from fmsave._reader_stats import (
     TransferWindowStats,
 )
 from fmsave._status import registered_statuses
+from fmsave.models.squad_planner import SquadPlannerSlot
 from fmsave.readers._common import INTERACTION_MANAGER_SECTION
 from fmsave.readers.promises import PROMISES_SCHEMA
 from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
@@ -166,6 +167,9 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
 _FM27_REFEREE_VERIFIED_FIELDS = frozenset({"Fixture.referee_id", "Official.referee_id"})
 _FM27_ACADEMY_VERIFIED_FIELDS = frozenset(
     {"ClubFacilities.academy_coaching", "ClubFacilities.youth_recruitment"}
+)
+_FM27_SQUAD_PLANNER_VERIFIED_FIELDS = frozenset(
+    {"SquadPlannerSlot.season_offset", "SquadPlannerSlot.slot", "SquadPlannerSlot.player_uids"}
 )
 
 
@@ -3202,6 +3206,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         reader_tables += ((STAFF_CANDIDATES_READER, career_save.staff_candidates),)
     validations: list[ReaderValidation] = []
     failed_passes: dict[str, FmsaveError] = {}
+    planner_has_resolved_rank = False
     # Validation already reports the checks, so suppress their warnings during the run.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ReaderCheckWarning)
@@ -3232,6 +3237,12 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                     failed_passes[shared_pass] = error
                 validations.append(_unsuccessful_validation(reader_name, error))
                 continue
+            if reader_name == SQUAD_PLANNER_READER:
+                planner_has_resolved_rank = any(
+                    isinstance(row, SquadPlannerSlot)
+                    and any(uid is not None for uid in row.player_uids)
+                    for row in table
+                )
             reader_check = career_save._reader_check(reader_name)  # pyright: ignore[reportPrivateUsage]
             validations.append(
                 _completed_validation(reader_name, len(table), table.coverage, reader_check)
@@ -3290,6 +3301,16 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
         ):
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
+        if planner_has_resolved_rank and any(
+            validation.reader == SQUAD_PLANNER_READER
+            and validation.status == "ok"
+            and (
+                validation.layout is None
+                or validation.layout.schema == validation.layout.save_schema
+            )
+            for validation in validations
+        ):
+            fm27_verified |= _FM27_SQUAD_PLANNER_VERIFIED_FIELDS
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(

@@ -146,7 +146,9 @@ and contract end date are verified. The 21 staff ratings added in 0.10.0 are als
 verified against the in-game rating labels. With a matching player database schema, the report marks
 player names, club names, ages, birth dates, heights, contract start and end dates, and 7 player
 attributes verified. It also verifies weekly contract wages, clause kinds and amounts, and
-competition and award bonus amounts. Global field-status labels describe FM26.
+competition and award bonus amounts. When the squad planner reader uses a matching `humans` schema
+and resolves a ranked player, the report marks the planner's season, slot, and depth order verified.
+Global field-status labels describe FM26.
 
 The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
 when the club database schema matches the finance layout. It marks player of the match awards

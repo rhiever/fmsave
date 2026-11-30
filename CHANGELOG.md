@@ -17,6 +17,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - FM27 validation marks weekly wages, clause kinds and amounts, and both competition and award bonus amounts verified.
 - Verify monthly income, expenditure, transfer flow, and wage bill against the FM27 club finances screen.
 - Verify player of the match awards and goalkeeper save counts against FM27 player profiles.
+- FM27 validation marks squad planner seasons, slots, and player order verified when a matching layout resolves a ranked player.
 
 ### Fixed
 
