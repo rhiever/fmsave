@@ -33,10 +33,14 @@ def promise_row(
     manager: int = MANAGER_SELECTOR,
     team: int = NORTHBRIDGE_TEAM_A,
     kind: int = 1,
+    extended: bool = False,
 ) -> bytes:
-    return struct.pack(
+    row = struct.pack(
         "<IH4s4sIIBIBIB26x", 31, 10, MADE_ON, DEADLINE, player, manager, 0, team, 0, team, kind
     )
+    if extended:
+        return row[:5] + b"\x01" + bytes(range(16)) + row[6:]
+    return row
 
 
 def interaction_body(
@@ -99,6 +103,28 @@ def test_player_promises_keep_only_the_managed_clubs_human_promises(tmp_path: Pa
     assert (promises[1].kind.label.name, promises[1].kind.raw) == ("UNKNOWN", 93)
 
 
+def test_mixed_promise_row_sizes_keep_following_rows_aligned(tmp_path: Path) -> None:
+    path = promises_path(
+        tmp_path,
+        interaction_body(
+            promise_row(),
+            promise_row(extended=True, kind=93),
+            promise_row(kind=19),
+        ),
+        human_count=2,
+    )
+    with open_fm27(path) as save:
+        promises = save.player_promises()
+
+    assert [(row.player_uid, row.kind.raw) for row in promises] == [
+        (PLAYER_A_UID, 1),
+        (PLAYER_A_UID, 93),
+        (PLAYER_A_UID, 19),
+    ]
+    assert promises[1].made_on == date(2032, 6, 29)
+    assert promises[1].deadline == date(2032, 7, 28)
+
+
 @pytest.mark.parametrize("conversations", [False, True])
 def test_empty_promise_list(tmp_path: Path, conversations: bool) -> None:
     path = promises_path(tmp_path, interaction_body(conversations=conversations))
@@ -111,6 +137,7 @@ def test_empty_promise_list(tmp_path: Path, conversations: bool) -> None:
     [
         interaction_body(promise_row(), claimed_count=2),
         interaction_body(promise_row(), suffix=b"x"),
+        interaction_body(promise_row(extended=True)[:-16]),
     ],
 )
 def test_rejects_promise_rows_with_inconsistent_bounds(tmp_path: Path, body: bytes) -> None:
