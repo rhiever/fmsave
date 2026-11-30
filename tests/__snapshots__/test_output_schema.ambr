@@ -1065,6 +1065,7 @@
         'team_slot',
         'weeks',
         'schedule_library',
+        'coach_assignments',
       ]),
       'TransferWindow': list([
         'start_day',

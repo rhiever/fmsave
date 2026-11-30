@@ -129,6 +129,7 @@ only for the club the save's human manager runs.
 .. autoclass:: fmsave.SetPieceRoutine
 .. autoclass:: fmsave.Selection
 .. autoclass:: fmsave.TeamTraining
+.. autoclass:: fmsave.CoachAssignment
 .. autoclass:: fmsave.TrainingSchedule
 .. autoclass:: fmsave.TrainingWeek
 .. autoclass:: fmsave.TrainingDay

@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Export FM27 coach assignments per team in training, with staff UIDs and raw codes for categories whose labels are unconfirmed.
+
 ## [0.14.10] - 2026-11-29
 
 ### Added

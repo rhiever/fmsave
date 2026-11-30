@@ -210,6 +210,7 @@ TRAINING = replace(
     group_lead_byte=2,
     group_label_marker=None,
     session_labels_supported=True,
+    coach_assignments_supported=True,
     session_code_names=(),
 )
 

@@ -323,10 +323,11 @@ def scouting_budget(humans: bytes, layout: HumansLayout) -> tuple[int, int] | No
 
 
 class ManagedClubsResult(NamedTuple):
-    """The managed-club rows, and what the reader found on the way for the checks."""
+    """The managed-club rows, check counts, and first manager's selector."""
 
     managed_clubs: tuple[ManagedClub, ...]
     stats: ManagedStats
+    human_selector: int | None
 
 
 def resolve_managed_clubs(
@@ -363,7 +364,7 @@ def resolve_managed_clubs(
     """
     human = first_human(humans, layouts.humans, file_name)
     if human is None:
-        return ManagedClubsResult((), ManagedStats(0, 0, 0, 0))
+        return ManagedClubsResult((), ManagedStats(0, 0, 0, 0), None)
     human_count, selector = human
     links = _summary_links(summary, layouts.summary_strings, club_index)
     linked_club_uids = sorted({link.club.uid for link in links})
@@ -411,7 +412,7 @@ def resolve_managed_clubs(
         )
     else:
         return ManagedClubsResult(
-            (), ManagedStats(human_count, route_one_resolved, route_two_resolved, 0)
+            (), ManagedStats(human_count, route_one_resolved, route_two_resolved, 0), selector
         )
 
     manager_staff_uid = (
@@ -437,5 +438,7 @@ def resolve_managed_clubs(
         scouting_budget_remaining=None if scouting is None else scouting[1],
     )
     return ManagedClubsResult(
-        (managed_club,), ManagedStats(human_count, route_one_resolved, route_two_resolved, 1)
+        (managed_club,),
+        ManagedStats(human_count, route_one_resolved, route_two_resolved, 1),
+        selector,
     )

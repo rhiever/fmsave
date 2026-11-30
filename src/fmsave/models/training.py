@@ -29,6 +29,34 @@ from fmsave._status import register_field_statuses
 from fmsave.models.common import CodedValue
 
 
+class CoachingCategory(IntEnum):
+    """An FM27 Coach Assignments category identified by its flag position."""
+
+    UNKNOWN = -1
+    FITNESS = 0
+    GOALKEEPING = 1
+    DEFENDING_TACTICAL = 2
+    DEFENDING_TECHNICAL = 3
+    POSSESSION_TACTICAL = 4
+    SET_PIECES = 8
+
+
+@dataclass(frozen=True, slots=True)
+class CoachAssignment:
+    """A coach's checked categories for one team.
+
+    Attributes:
+        staff_uid: Save-local staff UID, or None if the person's header is unresolved (unconfirmed).
+        person_selector: The coach's reference in the training entry (unconfirmed).
+        categories: Checked categories, empty when the coach has none. Entries with unknown
+            labels retain their flag indexes in raw (unconfirmed).
+    """
+
+    staff_uid: int | None
+    person_selector: int
+    categories: tuple[CodedValue[CoachingCategory], ...]
+
+
 class TrainingSession(IntEnum):
     """What a training session is, as shown on the game's training calendar.
 
@@ -132,6 +160,9 @@ class TeamTraining:
             saves measured hold twice as many entries as the Schedules screen lists, the same
             schedules over under two runs of ids, so count the distinct `(folder, name)` pairs
             rather than the entries to compare with a screen (unconfirmed).
+        coach_assignments: The coaches listed for this team and their checked categories,
+            in stored order. None when the assignments cannot be decoded, including on FM26;
+            an empty tuple means the team has no listed coaches (unconfirmed).
     """
 
     team_id: int
@@ -140,6 +171,7 @@ class TeamTraining:
     team_slot: int | None
     weeks: tuple[TrainingWeek, ...]
     schedule_library: tuple[TrainingSchedule, ...] | None
+    coach_assignments: tuple[CoachAssignment, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +226,11 @@ register_field_statuses(
 register_field_statuses(
     TeamTraining,
     verified=("team_id", "club_uid", "club_name", "weeks"),
-    unconfirmed=("team_slot", "schedule_library"),
+    unconfirmed=("team_slot", "schedule_library", "coach_assignments"),
+)
+register_field_statuses(
+    CoachAssignment,
+    unconfirmed=("staff_uid", "person_selector", "categories"),
 )
 register_field_statuses(
     MentoringGroup,

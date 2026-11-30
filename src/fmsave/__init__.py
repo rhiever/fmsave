@@ -105,6 +105,8 @@ from fmsave.models.tactics import (
 )
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import (
+    CoachAssignment,
+    CoachingCategory,
     MentoringGroup,
     TeamTraining,
     TrainingDay,
@@ -130,6 +132,8 @@ __all__ = [
     "Club",
     "ClubFacilities",
     "ClubGender",
+    "CoachAssignment",
+    "CoachingCategory",
     "CodedValue",
     "Competition",
     "CompetitionRound",

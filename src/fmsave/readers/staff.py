@@ -282,6 +282,28 @@ def locate_listed_header(
     return located
 
 
+def resolve_staff_uids(
+    game_db: bytes,
+    selectors: set[int],
+    player_records: PlayerRecords,
+    layout: StaffLayout,
+) -> dict[int, int]:
+    """Join person selectors to staff UIDs through unambiguous staff headers."""
+    reader = _header_reader(layout)
+    uids: dict[int, int] = {}
+    for selector in selectors:
+        person_id = selector - _ID_OFFSET
+        if (
+            person_id in player_records.position_by_pindex
+            or person_id in player_records.ambiguous_pindexes
+        ):
+            continue
+        header = locate_listed_header(game_db, person_id, player_records, layout)
+        if isinstance(header, int) and (values := _header_values(game_db, header, reader, layout)):
+            uids[selector] = values[0]
+    return uids
+
+
 def locate_human_header(
     game_db: bytes, selector: int, layout: StaffLayout, *, require_unique: bool = False
 ) -> int | None:

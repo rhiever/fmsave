@@ -169,6 +169,7 @@ from fmsave.readers.staff import (
     locate_human_header,
     read_staff,
     read_staff_candidates,
+    resolve_staff_uids,
 )
 from fmsave.readers.stages import StageIndex, named_stages
 from fmsave.readers.suspensions import (
@@ -200,6 +201,7 @@ PLAYERS_TABLE_CACHE_KEY = "table:players"
 CONTRACTS_TABLE_CACHE_KEY = "table:contracts"
 SUSPENSIONS_TABLE_CACHE_KEY = "table:suspensions"
 MANAGED_CLUBS_TABLE_CACHE_KEY = "table:managed_clubs"
+MANAGED_HUMAN_SELECTOR_CACHE_KEY = "managed:human_selector"
 STAGES_TABLE_CACHE_KEY = "table:stages"
 NATIONS_TABLE_CACHE_KEY = "table:nations"
 COMPETITIONS_TABLE_CACHE_KEY = "table:competitions"
@@ -2491,7 +2493,8 @@ class Save:
         keeps its raw code and uses the `TrainingSession` label confirmed for the save's
         edition, or UNKNOWN when the label is unknown. The save keeps the manager's
         `schedule_library` once per section, so every row carries the same tuple. The save may
-        hold the same schedule under two IDs.
+        hold the same schedule under two IDs. FM27 rows also carry the team's coach
+        assignments when their entries decode.
 
         The table is read on the first call to `training()` or `mentoring()`, from one walk;
         later calls to either return the same tables. When a check of that walk fails, neither
@@ -2601,6 +2604,26 @@ class Save:
                         if save_info.game == "FM27"
                         else locate_schedule_library(training, walk_counts.blocks_end, layout)
                     )
+                selectors = {
+                    selector for block in blocks for selector, _ in block.coach_entries or ()
+                }
+                coach_uids: dict[int, int] = {}
+                if selectors:
+                    human_selector = context.cached_value(MANAGED_HUMAN_SELECTOR_CACHE_KEY)
+                    if isinstance(human_selector, int):
+                        selectors.discard(human_selector)
+                    staff_layout = find_layout(
+                        StaffLayout,
+                        GAME_DB_SECTION,
+                        save_info.section_schemas.get(GAME_DB_SECTION),
+                        save_info.build,
+                    ).layout
+                    coach_uids = resolve_staff_uids(
+                        game_db, selectors, player_records, staff_layout
+                    )
+                    human_uid = managed_clubs[0].manager_staff_uid
+                    if isinstance(human_selector, int) and human_uid is not None:
+                        coach_uids[human_selector] = human_uid
                 team_rows, group_rows, training_stats = build_training_tables(
                     blocks,
                     library,
@@ -2609,6 +2632,7 @@ class Save:
                     players,
                     managed_club_uid,
                     walk_counts,
+                    coach_uids=coach_uids,
                 )
         # Both checks run before either table is built: when one fails, nothing is cached and
         # the next call walks and checks again.
@@ -2729,7 +2753,7 @@ class Save:
             context.section(GAME_DB_SECTION) as game_db,
         ):
             club_index = context.club_index()
-            managed_clubs, managed_stats = resolve_managed_clubs(
+            managed_clubs, managed_stats, human_selector = resolve_managed_clubs(
                 humans,
                 game_db,
                 summary,
@@ -2743,6 +2767,7 @@ class Save:
         managed_check = _checks.check_managed(managed_stats, gate_bounds, game_db_length)
         self._enforce_checks((managed_check,))
         self._store_reader_checks((managed_check,))
+        context.cached(MANAGED_HUMAN_SELECTOR_CACHE_KEY, lambda: human_selector)
         return Table(managed_clubs, ManagedClub)
 
     def _read_stages(self) -> Table[Stage]:

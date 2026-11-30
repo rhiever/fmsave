@@ -1909,10 +1909,11 @@ class TrainingLayout:
 
     **A team block** is a u32 team id, the byte `block_lead_byte`, a u32 count of
     `block_entry_bytes` entries, each of which the walk requires to start with
-    `block_entry_lead_byte` although nothing else in it is decoded, a u32 count of weekly
-    records, those records, `block_tail_bytes` of tail (not decoded), a u32 count of mentoring
+    `block_entry_lead_byte`, a u32 count of weekly records, those records,
+    `block_tail_bytes` of tail (not decoded), a u32 count of mentoring
     groups, those groups, `block_trailer_bytes` of trailer, and the byte
     `block_terminator` -- except after the last block, which is followed by unrelated data.
+    With `coach_assignments_supported`, the entries carry coach selectors and category flags.
     The trailer is not decoded. FM27 27.0.0 leaves it zero, and 27.0.1 writes a word there on a
     block with mentoring groups; the walk steps over it and counts the blocks where it is not zero.
     The walk reads a block only while the stored team id is a team of the managed club it has
@@ -1998,6 +1999,7 @@ class TrainingLayout:
     mentoring_groups_supported: bool = True
     session_labels_supported: bool = False
     session_code_names: tuple[tuple[int, str], ...] = ()
+    coach_assignments_supported: bool = False
 
     @property
     def week_trailer_bytes(self) -> int:

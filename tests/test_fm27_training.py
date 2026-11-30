@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import fmsave
+from fmsave import _save, cli
 from fmsave._errors import ReaderCheckError, UnsupportedGameError
 from fmsave._layouts.fm26_26_3_2 import TRAINING as FM26_TRAINING
 from fmsave.models.common import CodedValue
@@ -22,9 +23,14 @@ from fmsave.readers.training import (
 )
 from fmsave.table import Table
 from tests.fixtures.career import (
+    MANAGER_PERSON_UID,
+    MANAGER_SELECTOR,
     NORTHBRIDGE_TEAM_A,
     NORTHBRIDGE_TEAM_B,
     NORTHBRIDGE_UID,
+    PLAYER_A_PINDEX,
+    STAFF_CONTRACTED_PERSON_ID,
+    STAFF_CONTRACTED_UID,
     career_fragment,
 )
 from tests.fixtures.container import length_prefixed, packed_date, section_body
@@ -41,6 +47,7 @@ LAYOUT = replace(
     group_lead_byte=2,
     group_label_marker=None,
     session_labels_supported=True,
+    coach_assignments_supported=True,
     session_code_names=(),
 )
 TEAMS = frozenset({NORTHBRIDGE_TEAM_A})
@@ -80,14 +87,15 @@ def fm27_section(
     groups: tuple[bytes, ...] = (),
     trailer: bytes = bytes(4),
     entry_count: int = 1,
+    coach_entries: tuple[bytes, ...] | None = None,
     claimed_weeks: int | None = None,
     team_id: int = NORTHBRIDGE_TEAM_A,
 ) -> bytes:
     stored_header_count = header_count or len(header_entries)
     payload = struct.pack("<II", 581, 1) + bytes(10) + struct.pack("<I", stored_header_count)
     payload += b"".join(header_entries) + bytes((1, 0, 0))
-    payload += struct.pack("<IBI", team_id, 2, entry_count)
-    payload += (b"\x05" + bytes(13)) * entry_count
+    entries = (b"\x05" + bytes(13),) * entry_count if coach_entries is None else coach_entries
+    payload += struct.pack("<IBI", team_id, 2, len(entries)) + b"".join(entries)
     payload += struct.pack("<I", len(days) if claimed_weeks is None else claimed_weeks)
     payload += b"".join(fm27_week(day, name) for day, name in zip(days, names, strict=True))
     stored_group_count = len(groups) if group_count is None else group_count
@@ -374,3 +382,99 @@ def test_fm27_byte_after_a_days_sessions_is_not_read_as_a_session() -> None:
 
     assert marked_blocks[0].weeks[0].days == plain_blocks[0].weeks[0].days
     assert [session.raw for session in plain_blocks[0].weeks[0].days[0].sessions] == [11, 10, 6]
+
+
+def coach_entry(selector: int, flags: tuple[int, ...]) -> bytes:
+    return struct.pack("<BI9B", 5, selector, *flags)
+
+
+@pytest.mark.parametrize("enabled", (True, False))
+def test_training_export_keeps_coach_assignments_by_team(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    # Reuse the synthetic career's clubs, person headers and manager, varying only the
+    # training layout and section. The Save reader and CLI do the real joins and export.
+    monkeypatch.setattr(_save, "find_training_layout", lambda _schema, _build: LAYOUT)
+    selector = STAFF_CONTRACTED_PERSON_ID + 1
+    player_selector = PLAYER_A_PINDEX + 1
+    entry = coach_entry(selector, (0, 0, 1, 0, int(enabled), 1, 0, 0, 0))
+    unmatched = coach_entry(player_selector, (0,) * 9)
+    first = fm27_section(coach_entries=(entry, unmatched))
+    second = fm27_section(
+        team_id=NORTHBRIDGE_TEAM_B,
+        coach_entries=(coach_entry(MANAGER_SELECTOR, (1,) * 9),),
+    )
+    section = first + bytes(1) + second[33:]
+    path = career_fragment(training_section=section).write(tmp_path / "fictional.bin")
+
+    output = tmp_path / "training.json"
+    assert (
+        cli.main(
+            [
+                "export",
+                str(path),
+                "training",
+                "--managed-club",
+                "--format",
+                "json",
+                "-o",
+                str(output),
+            ]
+        )
+        == cli.EXIT_OK
+    )
+
+    rows = json.loads(output.read_text())
+    assert [row["team_id"] for row in rows] == [NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B]
+    categories = ["defending_tactical", "possession_tactical", "unknown"]
+    codes = [2, 4, 5]
+    if not enabled:
+        del categories[1]
+        del codes[1]
+    assert rows[0]["coach_assignments"] == [
+        {
+            "staff_uid": STAFF_CONTRACTED_UID,
+            "person_selector": selector,
+            "categories": categories,
+            "categories_code": codes,
+        },
+        {
+            "staff_uid": None,
+            "person_selector": player_selector,
+            "categories": [],
+            "categories_code": [],
+        },
+    ]
+    assert rows[1]["coach_assignments"] == [
+        {
+            "staff_uid": MANAGER_PERSON_UID,
+            "person_selector": MANAGER_SELECTOR,
+            "categories": [
+                "fitness",
+                "goalkeeping",
+                "defending_tactical",
+                "defending_technical",
+                "possession_tactical",
+                "unknown",
+                "unknown",
+                "unknown",
+                "set_pieces",
+            ],
+            "categories_code": list(range(9)),
+        },
+    ]
+
+
+def test_empty_and_unsupported_assignment_lists_are_distinct() -> None:
+    good = coach_entry(301, (0, 0, 1, 0, 1, 0, 0, 0, 0))
+    invalid_flag = coach_entry(302, (0, 0, 1, 0, 2, 0, 0, 0, 0))
+    for entries, expected in (((), ()), ((good, invalid_flag), None), ((good, good), None)):
+        section = fm27_section(coach_entries=entries)
+        blocks, counts = walk_training_blocks(section, TEAMS, LAYOUT, "fictional.bin")
+        assert blocks[0].coach_entries == expected
+        assert counts.weeks == 2
+
+    unsupported = replace(LAYOUT, coach_assignments_supported=False)
+    section = fm27_section(coach_entries=(good,))
+    blocks, _ = walk_training_blocks(section, TEAMS, unsupported, "fictional.bin")
+    assert blocks[0].coach_entries is None
