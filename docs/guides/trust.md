@@ -145,7 +145,8 @@ reason without including save data, the report includes that reason. On register
 and contract end date are verified. The 21 staff ratings added in 0.10.0 are also
 verified against the in-game rating labels. With a matching player database schema, the report marks
 player names, club names, ages, birth dates, heights, contract start and end dates, and 7 player
-attributes verified. Global field-status labels describe FM26.
+attributes verified. It also verifies weekly contract wages, clause kinds and amounts, and
+competition and award bonus amounts. Global field-status labels describe FM26.
 
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks

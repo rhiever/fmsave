@@ -137,6 +137,8 @@ def test_fm27_nations_try_an_unregistered_schema(tmp_path: Path) -> None:
     assert report.field_statuses["Staff.age"] == "unconfirmed"
     assert report.field_statuses["Attributes.reflexes"] == "unconfirmed"
     assert report.field_statuses["Contract.start"] == "unconfirmed"
+    assert report.field_statuses["Contract.wage"] == "unconfirmed"
+    assert report.field_statuses["ContractBonus.value"] == "unconfirmed"
     assert report.field_statuses["Player.age"] == "unconfirmed"
 
 
@@ -279,9 +281,16 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
         "Attributes.passing",
         "Attributes.reflexes",
         "Attributes.vision",
+        "Clause.kind",
+        "Clause.value",
+        "Contract.award_bonuses",
+        "Contract.clauses",
+        "Contract.competition_bonuses",
         "Contract.end",
         "Contract.player_name",
         "Contract.start",
+        "Contract.wage",
+        "ContractBonus.value",
         "Player.age",
         "Player.birth_date",
         "Player.club_name",
@@ -322,6 +331,8 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     assert fmsave.field_status(fmsave.Staff, "age") == "unconfirmed"
     assert fmsave.field_status(fmsave.Player, "age") == "unconfirmed"
     assert fmsave.field_status(fmsave.Contract, "start") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Contract, "wage") == "unconfirmed"
+    assert fmsave.field_status(fmsave.ContractBonus, "value") == "unconfirmed"
     statuses = {reader.reader: reader.status for reader in report.readers}
     assert statuses["nations"] == "ok"
     assert statuses["players"] != "ok"
