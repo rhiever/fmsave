@@ -179,6 +179,10 @@ def test_fm27_club_table_and_finance_readers_share_the_validated_layout(
     ("build", "extension", "ratings", "coaching", "recruitment"),
     [
         (BUILD, b"", (11, 15), "adequate", "good"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (12, 14), "adequate", "above_average"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (14, 16), "good", "good"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (15, 15), "good", "good"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (16, 16), "good", "good"),
         (UNKNOWN_BUILD, FINANCE_EXTENSION, (8, 30), "unknown", "unknown"),
     ],
 )

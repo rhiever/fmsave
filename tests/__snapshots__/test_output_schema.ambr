@@ -231,6 +231,7 @@
         'lender_club_name',
         'status',
         'status_code',
+        'playing_monthly_fee',
       ]),
       'ManagedClub': list([
         'club_uid',

@@ -56,10 +56,10 @@ def _section(
     *primary: bytes,
     linked: tuple[bytes, ...] = (),
     scheduled: tuple[bytes, ...] = (),
+    schema: int = 36,
 ) -> bytes:
-    header = b"\x03\x01tad.\x24\x00\x00"
-    return (
-        header
+    payload = (
+        b"\x00"
         + pack("<I", len(primary))
         + b"".join(primary)
         + pack("<I", len(linked))
@@ -67,6 +67,7 @@ def _section(
         + pack("<I", len(scheduled))
         + b"".join(scheduled)
     )
+    return section_body(".dat", schema, payload)
 
 
 def test_current_bid_is_scoped_to_primary_records() -> None:
@@ -230,13 +231,14 @@ def _loan_bid(
     selector: int = 101,
     borrower: int = 71003,
     lender: int = 71002,
+    playing_monthly_fee: int = 24_630,
 ) -> bytes:
     row = bytearray(205)
     row[:3] = b"\x03\x14\x00"
     pack_into("<I", row, 3, selector)
     pack_into("<I", row, 8, borrower)
     pack_into("<I", row, 13, 71001)
-    pack_into("<I", row, 17, 24_630)
+    pack_into("<I", row, 17, playing_monthly_fee)
     pack_into("<I", row, 21, ordinal)
     row[29] = status
     pack_into("<I", row, 69, lender)
@@ -244,7 +246,11 @@ def _loan_bid(
 
 
 def _career(
-    tmp_path: Path, *, loans: tuple[bytes, ...] = (), linked: tuple[bytes, ...] = ()
+    tmp_path: Path,
+    *,
+    loans: tuple[bytes, ...] = (),
+    linked: tuple[bytes, ...] = (),
+    transfer_schema: int = 36,
 ) -> Path:
     clubs = bytearray(pack("<IB", 3, 0))
     for slot, uid in enumerate((6100, 6200, 6300)):
@@ -289,6 +295,7 @@ def _career(
         bytes(contract_bid),
         *loans,
         linked=linked,
+        schema=transfer_schema,
     )
     return fm27_fragment(
         tmp_path,
@@ -343,7 +350,7 @@ def test_save_joins_managed_player_offer_and_exports_it(
     assert rows[1]["next_sale_profit_percent"] == 30
 
 
-def test_save_joins_managed_submitted_loan_offers_and_exports_identity(
+def test_save_joins_and_exports_managed_submitted_loan_offers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import fmsave._save as save_module
@@ -355,7 +362,7 @@ def test_save_joins_managed_submitted_loan_offers_and_exports_identity(
             _loan_bid(6, status=2),
             _loan_bid(7, status=5),
             _loan_bid(8, borrower=71001, lender=71003),
-            _loan_bid(9, borrower=94521),
+            _loan_bid(9, borrower=94521, playing_monthly_fee=0),
             _loan_bid(10, selector=102),
             _loan_bid(11, borrower=0xFFFFFFFF),
             _loan_bid(12, borrower=71002, lender=0xFFFFFFFF),
@@ -385,12 +392,14 @@ def test_save_joins_managed_submitted_loan_offers_and_exports_identity(
         assert (incoming.borrower_club_uid, incoming.lender_club_uid) == (6101, 6201)
         assert incoming.status.label == fmsave.TransferOfferStatus.SUBMITTED
         assert incoming.status.raw == 0
+        assert incoming.playing_monthly_fee == 24_630
         assert (outgoing.id, outgoing.borrower_team_id, outgoing.lender_club_uid) == (
             9,
             94521,
             6101,
         )
         assert outgoing.borrower_club_uid is outgoing.borrower_club_name is None
+        assert outgoing.playing_monthly_fee == 0
         assert save.loan_offers() is loans
         validation = fmsave.validate_save(save)
         assert validation.field_statuses["LoanOffer.status"] == "verified"
@@ -414,12 +423,28 @@ def test_save_joins_managed_submitted_loan_offers_and_exports_identity(
         "lender_club_name": "Stonebridge FC",
         "status": "submitted",
         "status_code": 0,
+        "playing_monthly_fee": 24_630,
     }
     assert partial["borrower_club_name"] is None
+    assert partial["playing_monthly_fee"] == 0
     assert cli.main(["export", str(path), "loan-offers", "--managed-club", "--format", "csv"]) == 0
     csv_rows = DictReader(StringIO(capsys.readouterr().out))
     assert csv_rows.fieldnames == list(prime)
-    assert [row["status"] for row in csv_rows] == ["submitted", "submitted"]
+    assert [(row["status"], row["playing_monthly_fee"]) for row in csv_rows] == [
+        ("submitted", "24630"),
+        ("submitted", "0"),
+    ]
+
+
+def test_schema_35_preserves_the_loan_offer_with_an_unknown_playing_fee(tmp_path: Path) -> None:
+    path = _career(tmp_path, loans=(_loan_bid(5),), transfer_schema=35)
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert save.info.section_schemas["transfer_man"] == 35
+        (offer,) = save.loan_offers()
+        assert offer.status.label == fmsave.TransferOfferStatus.SUBMITTED
+        assert offer.playing_monthly_fee is None
 
 
 @pytest.mark.parametrize(

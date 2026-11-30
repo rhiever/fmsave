@@ -131,7 +131,7 @@ from fmsave.readers.matches import (
 )
 from fmsave.readers.nations import find_nation_table_layout, read_nations
 from fmsave.readers.persons import PersonBlockDecoder, build_person_block_decoder
-from fmsave.readers.player_scan import window_end
+from fmsave.readers.player_scan import PlayerRecords, window_end
 from fmsave.readers.players import build_player_decoder, collect_player_stats
 from fmsave.readers.promises import PROMISES_SCHEMA, build_player_promises, read_human_promises
 from fmsave.readers.results import (
@@ -162,8 +162,12 @@ from fmsave.readers.season_stats import (
 )
 from fmsave.readers.span import SPAN_RECORDS_CACHE_KEY, SpanRecords
 from fmsave.readers.squad_planner import (
+    PlannerSelectors,
     build_squad_planner,
+    find_multiplayer_squad_planner_layout,
     find_squad_planner_layout,
+    multiplayer_planners_by_team,
+    read_multiplayer_planner_selectors,
     read_planner_selectors,
 )
 from fmsave.readers.stadiums import (
@@ -247,6 +251,7 @@ STAFF_TABLE_CACHE_KEY = "table:staff"
 STAFF_CANDIDATES_TABLE_CACHE_KEY = "table:staff_candidates"
 STAFF_LISTS_TABLE_CACHE_KEY = "table:staff_lists"
 SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
+SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY = "table:squad_planner_teams"
 PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
@@ -1165,8 +1170,9 @@ class Save:
         """Submitted FM27 player loan bids involving a managed club.
 
         The table gives the player, the borrowing and lending teams, and the status for bids
-        awaiting a response. It shares a decode with `transfer_offers()`. A career with no
-        matching bids returns an empty table.
+        awaiting a response. It includes the playing monthly fee in the save's base currency when
+        available. It shares a decode with `transfer_offers()`. A career with no matching bids
+        returns an empty table.
 
         Raises:
             UnsupportedGameError: The save has no supported transfer section.
@@ -2410,22 +2416,74 @@ class Save:
         self._enforce_checks(reader_checks)
         return _StaffTables(Table(staff_rows, Staff), Table(list_rows, StaffList), reader_checks)
 
-    def squad_planner(self) -> Table[SquadPlannerSlot]:
+    def squad_planner(self, *, team_id: int | None = None) -> Table[SquadPlannerSlot]:
         """The human manager's numbered slots for the current season and the next 2 seasons.
 
-        Available on FM27 with a single human manager. The table
-        has 27 slots per season, including empty slots, and preserves depth order.
-        A save with no human manager returns an empty table. A recognized save without a
-        planner returns an empty table when the single human manager has no club.
+        The FM27 table has 27 slots per season, including empty slots, and preserves depth order.
+        By default it reads a single human manager. A save with no human manager returns an empty
+        table, as does a recognized planner-free save when the single human manager has no club.
+
+        Args:
+            team_id: Select a human manager by the team on their current contract. This option
+                supports the recognized two-manager layout on FM27 27.1.1+2511875.
 
         Raises:
             UnsupportedGameError: No planner layout is available, or the manager count is unsupported.
+            ValueError: The selected team has no human planner in the supported layout.
             ReaderCheckError: The planner or its owner could not be located unambiguously.
             CorruptSaveError: A record runs past the end of its section.
             SaveChangedError: The file changed on disk before the table was read.
             SaveClosedError: The save is closed.
         """
-        return self._context.cached(SQUAD_PLANNER_TABLE_CACHE_KEY, self._read_squad_planner)
+        if team_id is None:
+            return self._context.cached(SQUAD_PLANNER_TABLE_CACHE_KEY, self._read_squad_planner)
+        tables = self._context.cached(
+            SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY, self._read_multiplayer_squad_planners
+        )
+        if team_id not in tables:
+            raise ValueError("the selected team has no human squad planner")
+        return tables[team_id]
+
+    def _read_multiplayer_squad_planners(self) -> dict[int, Table[SquadPlannerSlot]]:
+        context = self._context
+        info = self._info
+        humans_schema = info.section_schemas.get(HUMANS_SECTION)
+        layout = find_multiplayer_squad_planner_layout(
+            info.game, info.build, humans_schema, info.section_schemas.get(GAME_DB_SECTION)
+        )
+        humans_layout = find_layout(HumansLayout, HUMANS_SECTION, humans_schema, info.build).layout
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+            if owner is None or owner[0] != 2:
+                raise UnsupportedGameError(
+                    "the multiplayer squad planner requires two human managers"
+                )
+            selector = owner[1]
+            if selector is None:
+                raise layout_mismatch(
+                    info.file_name, "the first planner owner has no person selector", HUMANS_SECTION
+                )
+            owners = read_multiplayer_planner_selectors(
+                humans,
+                selector,
+                humans_layout.first_selector_offset + 4,
+                layout,
+                humans_layout.scouting_budget_marker,
+                info.file_name,
+            )
+        clock = info.game_date
+        if clock is None:
+            raise layout_mismatch(info.file_name, "the planner owner's contract date is unreadable")
+        layouts = find_staff_layouts(info.section_schemas, info.build)
+        with context.section(GAME_DB_SECTION) as game_db:
+            records = context.player_records()
+            by_team = multiplayer_planners_by_team(
+                game_db, owners, layouts, context.club_index(), records, clock, info.file_name
+            )
+        return {
+            team_id: self._squad_planner_table(groups, records, track_reader_check=False)
+            for team_id, groups in by_team.items()
+        }
 
     def _read_squad_planner(self) -> Table[SquadPlannerSlot]:
         context = self._context
@@ -2476,6 +2534,11 @@ class Save:
                     share_detail=True,
                 )
             records = context.player_records() if any(any(slots) for slots in groups) else None
+        return self._squad_planner_table(groups, records, track_reader_check=True)
+
+    def _squad_planner_table(
+        self, groups: PlannerSelectors, records: PlayerRecords | None, *, track_reader_check: bool
+    ) -> Table[SquadPlannerSlot]:
         rows = build_squad_planner(groups, records)
         if records is not None and records.ambiguous_positions:
             omitted = len(records.ambiguous_positions)
@@ -2486,7 +2549,8 @@ class Save:
                 FrozenMapping({_checks.PLAYER_UID_COLLISION_COUNT: omitted}),
             )
             self._enforce_checks((check,))
-            self._store_reader_checks((check,))
+            if track_reader_check:
+                self._store_reader_checks((check,))
         return Table(rows, SquadPlannerSlot)
 
     def tactics(self) -> Table[Tactic]:

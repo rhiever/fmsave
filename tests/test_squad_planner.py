@@ -11,6 +11,7 @@ import pytest
 import fmsave
 from fmsave import cli
 from tests.fixtures.career import (
+    NORTHBRIDGE_TEAM_A,
     NORTHBRIDGE_UID,
     PLAYER_A_PINDEX,
     PLAYER_A_UID,
@@ -18,11 +19,13 @@ from tests.fixtures.career import (
     PLAYER_B_UID,
     PLAYER_C_PINDEX,
     PLAYER_C_UID,
+    SOUTHPORT_TEAM,
     career_fragment,
     career_game_db,
     player_b_bytes,
 )
 from tests.fixtures.container import SectionFrame, packed_date, section_body
+from tests.fixtures.game_db import contract_bytes
 from tests.test_fm27_experimental import BUILD, UNREGISTERED_BUILD, fm27_fragment
 
 OWNER = 71
@@ -45,6 +48,21 @@ LEAD = (
 FOOTER = bytes(26) + b"\x33\x00\x01" + bytes(62) + SCOUTING_PLACEHOLDER * 2 + SCOUTING
 STANDALONE_SCOUTING = FOOTER + bytes(20) + b"\x07" + packed_date(21, 2030)
 OWNER_HEADER = struct.pack("<IIIB", OWNER - 1, OWNER_UID, OWNER_UID, 9)
+SECOND_OWNER = 72
+SECOND_OWNER_UID = 8_002
+MULTIPLAYER_BUILD = "27.1.1+2511875"
+FIRST_MULTIPLAYER_LEAD = (
+    b"\x01\x1e"
+    + packed_date(125, 2032)
+    + packed_date(123, 2032)
+    + packed_date(120, 2032)
+    + bytes.fromhex("48010102 0f200364")
+    + struct.pack("<II", 400, 200)
+    + bytes.fromhex("00000000 0500 02 02000000 01020004")
+)
+MANAGER_TRAILER = (
+    FOOTER + bytes(20) + b"\x07" + packed_date(31, 2032) + b"\x00\x01\xd8\x0e\xff\xff\xff\xff" * 2
+)
 
 
 def slots(*selectors: int, slot: int = 1) -> bytes:
@@ -232,10 +250,11 @@ def test_truncated_standalone_scouting_date_is_not_a_recognized_absence(tmp_path
         save.squad_planner()
 
 
-def test_fm26_planner_layout_is_unsupported(tmp_path: Path) -> None:
+@pytest.mark.parametrize("team_id", [None, NORTHBRIDGE_TEAM_A])
+def test_fm26_planner_layout_is_unsupported(tmp_path: Path, team_id: int | None) -> None:
     path = career_fragment().write(tmp_path / "example.bin")
     with fmsave.open(path) as save, pytest.raises(fmsave.UnsupportedGameError, match="planner"):
-        save.squad_planner()
+        save.squad_planner(team_id=team_id)
 
 
 def test_planner_layout_lends_to_another_fm27_build(tmp_path: Path) -> None:
@@ -290,6 +309,161 @@ def test_planner_layout_does_not_guess_a_multi_manager_owner(tmp_path: Path) -> 
         with pytest.raises(fmsave.UnsupportedGameError, match="planner"):
             save.squad_planner()
         assert save.info.game == "FM27"
+
+
+def multiplayer_path(
+    tmp_path: Path,
+    *,
+    second_selector: int = SECOND_OWNER,
+    second_contracts: tuple[int, ...] = (SOUTHPORT_TEAM,),
+    first_contract_end: bytes = packed_date(130, 2034),
+    contract_placement: str = "within-owner",
+    second_header_kind: int = 9,
+    second_header_uid: int = SECOND_OWNER_UID,
+    first_selector: int = OWNER,
+    second_lead: bytes = LEAD,
+    duplicate_header: bool = False,
+    first_lead: bytes = FIRST_MULTIPLAYER_LEAD,
+    last_trailer: bytes = MANAGER_TRAILER,
+    manager_count: int = 2,
+    terminal_selector: int = 0,
+    terminal_count: int = 2,
+    build: str = MULTIPLAYER_BUILD,
+    schema: int = 24,
+    game_db_schema: int = 4000,
+) -> Path:
+    def manager_contract(selector: int, team: int) -> tuple[bytes, int]:
+        record, tag = contract_bytes(
+            selector=selector,
+            team_id=team,
+            wage=4_000,
+            start=packed_date(10, 2030),
+            tail={"end": first_contract_end if selector == OWNER else packed_date(130, 2034)},
+            head={"type": 1},
+            events=2,
+        )
+        job_at = tag + 4 + 16
+        return record[:job_at] + b"\x10" + record[job_at + 1 :], tag
+
+    second_header = struct.pack(
+        "<IIIB", SECOND_OWNER - 1, second_header_uid, second_header_uid, second_header_kind
+    )
+    data = (
+        first_lead
+        + group(slots(PLAYER_A_PINDEX + 1))
+        + group() * 3
+        + MANAGER_TRAILER
+        + struct.pack("<I", second_selector)
+        + bytes(8)
+        + second_lead
+        + group(slots(PLAYER_B_PINDEX + 1), slots(PLAYER_C_PINDEX + 1))
+        + group() * 3
+        + last_trailer
+        + struct.pack("<II", terminal_selector, terminal_count)
+    )
+    first_contract, tag_at = manager_contract(OWNER, NORTHBRIDGE_TEAM_A)
+    first_owner = OWNER_HEADER
+    if contract_placement == "before-owner-header":
+        header_at = tag_at - 55
+        first_owner = b""
+        first_contract = (
+            first_contract[:header_at]
+            + OWNER_HEADER
+            + first_contract[header_at + len(OWNER_HEADER) :]
+        )
+    if contract_placement == "after-next-owner-header":
+        first_owner += second_header
+        second_header = b""
+    game_db = (
+        career_game_db()[8:]
+        + first_owner
+        + first_contract
+        + second_header
+        + b"".join(manager_contract(SECOND_OWNER, team)[0] for team in second_contracts)
+        + (second_header if duplicate_header else b"")
+    )
+    return planner_path(
+        tmp_path,
+        data,
+        count=manager_count,
+        selector=first_selector,
+        game_db=game_db,
+        build=build,
+        schema=schema,
+        game_db_schema=game_db_schema,
+    )
+
+
+def test_multiplayer_planners_are_selected_by_team(tmp_path: Path) -> None:
+    with open_fm27(multiplayer_path(tmp_path), strict=True) as save:
+        southport = save.squad_planner(team_id=SOUTHPORT_TEAM)
+        northbridge = save.squad_planner(team_id=NORTHBRIDGE_TEAM_A)
+        assert len(southport) == len(northbridge) == 81
+        assert southport[0].player_uids == (PLAYER_B_UID,)
+        assert northbridge[0].player_uids == (PLAYER_A_UID,)
+        assert all(not row.player_uids for row in southport[1:])
+        assert southport is save.squad_planner(team_id=SOUTHPORT_TEAM)
+        with pytest.raises(ValueError, match="team"):
+            save.squad_planner(team_id=NORTHBRIDGE_TEAM_A + 1)
+        with pytest.raises(fmsave.UnsupportedGameError, match="planner"):
+            save.squad_planner()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"first_lead": LEAD}, id="wrong-first-lead"),
+        pytest.param(
+            {"second_lead": LEAD + group() * 4 + FOOTER + LEAD}, id="ambiguous-second-lead"
+        ),
+        pytest.param(
+            {"last_trailer": MANAGER_TRAILER[:-20] + bytes(4) + MANAGER_TRAILER[-16:]},
+            id="bad-terminal-date",
+        ),
+        pytest.param({"last_trailer": MANAGER_TRAILER[:-1]}, id="truncated-footer"),
+        pytest.param({"terminal_count": 1}, id="wrong-count-echo"),
+        pytest.param({"terminal_selector": SECOND_OWNER + 1}, id="unterminated-owner-list"),
+        pytest.param({"second_selector": 0}, id="missing-owner-selector"),
+        pytest.param({"second_selector": OWNER}, id="repeated-owner"),
+        pytest.param({"second_header_kind": 1}, id="wrong-owner-kind"),
+        pytest.param({"duplicate_header": True}, id="ambiguous-owner"),
+        pytest.param({"first_selector": 0}, id="missing-first-owner"),
+        pytest.param({"second_header_uid": OWNER_UID}, id="shared-owner-uid"),
+        pytest.param({"first_contract_end": bytes(4)}, id="invalid-contract-end"),
+        pytest.param({"contract_placement": "before-owner-header"}, id="terms-before-owner-header"),
+        pytest.param(
+            {"contract_placement": "after-next-owner-header"}, id="tag-after-next-owner-header"
+        ),
+        pytest.param({"second_contracts": ()}, id="missing-current-team"),
+        pytest.param({"second_contracts": (NORTHBRIDGE_TEAM_A,)}, id="same-team"),
+        pytest.param(
+            {"second_contracts": (SOUTHPORT_TEAM, NORTHBRIDGE_TEAM_A)}, id="ambiguous-team"
+        ),
+    ],
+)
+def test_multiplayer_planner_rejects_unproved_ownership(
+    tmp_path: Path, overrides: dict[str, object]
+) -> None:
+    path = multiplayer_path(tmp_path, **overrides)  # type: ignore[arg-type]
+    with open_fm27(path) as save, pytest.raises(fmsave.ReaderCheckError, match="planner"):
+        save.squad_planner(team_id=NORTHBRIDGE_TEAM_A)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"manager_count": 3}, id="three-managers"),
+        pytest.param({"build": BUILD}, id="unmeasured-build"),
+        pytest.param({"schema": 25}, id="unmeasured-humans-schema"),
+        pytest.param({"game_db_schema": 4001}, id="unmeasured-game-db-schema"),
+    ],
+)
+def test_multiplayer_planner_requires_the_observed_layout(
+    tmp_path: Path, overrides: dict[str, object]
+) -> None:
+    path = multiplayer_path(tmp_path, **overrides)  # type: ignore[arg-type]
+    with open_fm27(path) as save, pytest.raises(fmsave.UnsupportedGameError, match="planner"):
+        save.squad_planner(team_id=NORTHBRIDGE_TEAM_A)
 
 
 @pytest.mark.parametrize(

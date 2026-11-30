@@ -196,5 +196,6 @@ fmsave export career.fm loan-offers --managed-club --format json
 ```
 
 Each row has the player, the borrowing and lending team IDs, and the submitted status. Club
-names and UIDs are populated when the teams resolve to clubs. An empty table means the reader
-found no matching bids.
+names and UIDs are populated when the teams resolve to clubs. When available,
+`playing_monthly_fee` gives the monthly fee when the player is used, in the save's base
+currency. An empty table means the reader found no matching bids.

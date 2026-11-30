@@ -9,7 +9,7 @@ from struct import Struct
 from typing import NamedTuple
 
 from fmsave._errors import ReaderCheckError
-from fmsave._scan import decode_date
+from fmsave._scan import decode_date, read_u16
 from fmsave.models.clubs import Club
 from fmsave.models.common import CodedValue
 from fmsave.models.players import Player
@@ -29,6 +29,7 @@ TRANSFER_SECTION = "transfer_man"
 TRANSFER_SCHEMAS = frozenset({35, 36})
 
 _SECTION_TAG = b"\x03\x01tad."
+_PLAYING_MONTHLY_FEE_SCHEMA = 36
 _PRIMARY_COUNT_AT = 9
 _PRIMARY_START = 13
 _ROW_TAG = b"\x14\x00"
@@ -81,10 +82,11 @@ class ActiveTransferBid(_PrimaryBidParties):
     transfer_date: date | None
 
 
+@dataclass(frozen=True, slots=True)
 class ActiveLoanBid(_PrimaryBidParties):
     """A primary loan bid awaiting a response."""
 
-    __slots__ = ()
+    playing_monthly_fee: int | None
 
 
 class ActiveTransferBids(NamedTuple):
@@ -254,6 +256,7 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
     if not data.startswith(_SECTION_TAG):
         raise _layout_error(file_name, "the transfer section header is invalid")
     count = _checked_u32(data, _PRIMARY_COUNT_AT, file_name)
+    has_playing_monthly_fee = read_u16(data, len(_SECTION_TAG)) == _PLAYING_MONTHLY_FEE_SCHEMA
     cursor = _PRIMARY_START
     if count > len(data) - cursor:
         raise _layout_error(file_name, "the transfer list cannot hold its declared slots")
@@ -281,7 +284,16 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
             seller = _U32.unpack_from(data, cursor + _SELLER_TEAM_AT)[0]
             if kind == _LOAN_KIND:
                 if seller != MISSING_REFERENCE and buyer != MISSING_REFERENCE:
-                    loans.append(ActiveLoanBid(ordinal, person, buyer, seller, status))
+                    loans.append(
+                        ActiveLoanBid(
+                            ordinal,
+                            person,
+                            buyer,
+                            seller,
+                            status,
+                            playing_monthly_fee=fee if has_playing_monthly_fee else None,
+                        )
+                    )
             elif seller != MISSING_REFERENCE:
                 installments, league, international = _bid_fees(data, cursor, file_name)
                 bids.append(
@@ -350,6 +362,7 @@ def build_managed_transfer_offers(
                     lender_club_uid=seller_uid,
                     lender_club_name=seller.name if seller is not None else None,
                     status=status,
+                    playing_monthly_fee=bid.playing_monthly_fee,
                 )
             )
             continue

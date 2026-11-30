@@ -92,13 +92,16 @@ class AcademyCoaching(IntEnum):
     UNKNOWN = -1
     AVERAGE = 9
     ADEQUATE = 11
+    GOOD = 14
     EXCELLENT = 17
     EXCEPTIONAL = 20
 
     @classmethod
     def _missing_(cls, value: object) -> AcademyCoaching | None:
-        if value == 13:
+        if value in (12, 13):
             return cls.ADEQUATE
+        if value in (15, 16):
+            return cls.GOOD
         if value == 18:
             return cls.EXCELLENT
         return None
@@ -115,8 +118,10 @@ class YouthRecruitment(IntEnum):
 
     @classmethod
     def _missing_(cls, value: object) -> YouthRecruitment | None:
-        if value == 13:
+        if value in (13, 14):
             return cls.ABOVE_AVERAGE
+        if value == 16:
+            return cls.GOOD
         if value == 19:
             return cls.EXCELLENT
         return None

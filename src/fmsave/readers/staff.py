@@ -784,6 +784,8 @@ def _human_records(
     selector: int,
     decoder: ContractDecoder,
     layouts: StaffLayouts,
+    *,
+    bound_terms: bool = False,
 ) -> list[tuple[int, ChainRecordTuple]]:
     """The human manager's own contract records, from inside his own object.
 
@@ -793,6 +795,9 @@ def _human_records(
     tag = layouts.contracts.tag
     selector_offset = layouts.contracts.selector_offset
     offer_marker_offset = layouts.staff.offer_marker_offset
+    fixed_bytes = layouts.contracts.wage_offset + _UINT32.size
+    if offer_marker_offset is not None:
+        fixed_bytes = max(fixed_bytes, selector_offset + offer_marker_offset + len(tag))
     needle = _UINT32.pack(selector)
     find = game_db.find
     startswith = game_db.startswith
@@ -800,16 +805,42 @@ def _human_records(
     hit = find(needle, header, object_end)
     while hit >= 0:
         tag_offset = hit - selector_offset
+        fixed_end = tag_offset + fixed_bytes
         if (
             tag_offset >= header
+            and (not bound_terms or fixed_end <= object_end)
             and startswith(tag, tag_offset)
             and not (offer_marker_offset is not None and startswith(tag, hit + offer_marker_offset))
         ):
-            record = decoder.decode_chain_record(game_db, tag_offset)
+            if bound_terms:
+                # The decoder reads dates and terms backwards from the tag.
+                floor = max(header, tag_offset - layouts.staff.contract_header_search_bytes)
+                record = decoder.decode_chain_record(game_db[floor:fixed_end], tag_offset - floor)
+            else:
+                record = decoder.decode_chain_record(game_db, tag_offset)
             if record[CHAIN_RECORD_HAS_TERMS]:
                 records.append((tag_offset, record))
         hit = find(needle, hit + 1, object_end)
     return records
+
+
+def human_contracts_in_player_window(
+    game_db: bytes,
+    selector: int,
+    header: int,
+    next_owner_header: int,
+    decoder: ContractDecoder,
+    layouts: StaffLayouts,
+    player_records: PlayerRecords,
+) -> tuple[int, list[tuple[int, ChainRecordTuple]]] | None:
+    """Read contracts inside the validated human's part of the player-index window."""
+    start, next_player = _bracket_window(game_db, selector - _ID_OFFSET, player_records)
+    end = min(next_player, next_owner_header)
+    if not start <= header < end:
+        return None
+    uid = _UINT32.unpack_from(game_db, header + layouts.staff.uid_offset)[0]
+    records = _human_records(game_db, header, end, selector, decoder, layouts, bound_terms=True)
+    return uid, records
 
 
 @dataclass(frozen=True, slots=True)
