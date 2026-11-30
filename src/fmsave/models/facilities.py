@@ -13,6 +13,7 @@ a raw number is plainly incomplete.
 
 The counted FM27 club table also supplies both academy ratings when the club stores them.
 Each academy code keeps its raw value, with labels for the codes matched to screen text.
+A stored FM27 training ground can be joined to its UID in the stadium table.
 """
 
 from __future__ import annotations
@@ -133,6 +134,8 @@ class ClubFacilities:
             kept. A club that stores no rating reads NONE with raw 0, as its screen shows.
         academy_coaching: The Academy Coaching rating, or None when unavailable (unconfirmed).
         youth_recruitment: The Youth Recruitment rating, or None when unavailable (unconfirmed).
+        training_stadium_uid: UID of the Training Stadium in FM27, or None when unavailable
+            (unconfirmed).
     """
 
     club_uid: int
@@ -140,11 +143,18 @@ class ClubFacilities:
     corporate_facilities: CodedValue[CorporateFacilities]
     academy_coaching: CodedValue[AcademyCoaching] | None = None
     youth_recruitment: CodedValue[YouthRecruitment] | None = None
+    training_stadium_uid: int | None = None
 
 
-# The global registry describes FM26. An FM27 validation report can verify the academy ratings.
+# The global registry describes FM26. FM27 validation can verify the academy and venue fields.
 register_field_statuses(
     ClubFacilities,
     verified=("corporate_facilities",),
-    unconfirmed=("club_uid", "club_name", "academy_coaching", "youth_recruitment"),
+    unconfirmed=(
+        "club_uid",
+        "club_name",
+        "academy_coaching",
+        "youth_recruitment",
+        "training_stadium_uid",
+    ),
 )

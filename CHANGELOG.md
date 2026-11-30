@@ -7,6 +7,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Added
 
 - Export submitted FM27 player loan bids involving a managed club, with the player, teams, and status.
+- Export the Training Stadium UID in FM27 facilities when the save stores a ground that resolves in the stadium table.
 
 ### Changed
 

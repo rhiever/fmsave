@@ -33,7 +33,6 @@ from fmsave._layouts.fm26_26_3_2 import (
     STAGE_TABLE,
     SUSPENSIONS,
     TAGGED_STREAM,
-    TEAM_LISTS,
     TRANSFER_WINDOWS,
 )
 from fmsave._layouts.fm26_26_3_2 import (
@@ -89,6 +88,9 @@ from fmsave._layouts.fm26_26_3_2 import (
 )
 from fmsave._layouts.fm26_26_3_2 import (
     TACTICS as FM26_TACTICS,
+)
+from fmsave._layouts.fm26_26_3_2 import (
+    TEAM_LISTS as FM26_TEAM_LISTS,
 )
 from fmsave._layouts.fm26_26_3_2 import (
     TRAINING as FM26_TRAINING,
@@ -158,6 +160,8 @@ CLUB_TABLE = replace(
         for index, step in enumerate(FM26_CLUB_TABLE.after_finance)
     ),
 )
+
+TEAM_LISTS = replace(FM26_TEAM_LISTS, training_stadium_offset_from_team_count=-7)
 
 PLAYER_RECORDS = replace(FM26_PLAYER_RECORDS, morale_offset=97)
 

@@ -2164,7 +2164,8 @@ class Save:
         which a screen displayed the same word for. A code above 20 reads UNKNOWN with the raw
         number kept. For FM27, this table also reads `academy_coaching` and `youth_recruitment`
         when a club record stores those ratings. Codes without a matched label retain their raw
-        value as UNKNOWN. Missing ratings are None.
+        value as UNKNOWN. Missing ratings are None. `training_stadium_uid` joins the FM27
+        Training Stadium to `stadiums()` and is None when the ground is unavailable.
 
         The table is read on the first call; later calls return the same table.
 
@@ -2199,13 +2200,24 @@ class Save:
             # Whether a managed club exists is what decides whether the count floor applies.
             managed_clubs = self.managed_clubs()
             club_index = context.club_index()
+            record_spans = context.own_club_record_spans()
+            stadium_uid_by_ordinal = None
+            if any(span.training_stadium_ordinal is not None for span in record_spans):
+                try:
+                    stadium_index = context.stadium_index()
+                except ReaderCheckError:
+                    pass  # The stadium table is optional for the facilities reader.
+                else:
+                    if stadium_index.reached_table_end:
+                        stadium_uid_by_ordinal = stadium_index.uid_by_ordinal
             facilities, facility_stats = read_club_facilities(
                 game_db,
                 club_index,
-                context.own_club_record_spans(),
+                record_spans,
                 finance_layouts.for_clubs(club_index),
                 layout,
                 len(managed_clubs) > 0,
+                stadium_uid_by_ordinal,
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)

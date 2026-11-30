@@ -43,6 +43,7 @@
         'academy_coaching_code',
         'youth_recruitment',
         'youth_recruitment_code',
+        'training_stadium_uid',
       ]),
       'Competition': list([
         'id',

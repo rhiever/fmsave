@@ -103,6 +103,7 @@ class ClubRecordSpan:
         table_bound: Whether the counted table established this record's exact bounds.
         youth_ratings: Academy coaching and youth recruitment codes when the table walked them.
         sponsor_count_at: The primary sponsor list count located by the counted table.
+        training_stadium_ordinal: The stadium table ordinal of the stored training ground.
     """
 
     club_uid: int
@@ -112,6 +113,7 @@ class ClubRecordSpan:
     table_bound: bool = False
     youth_ratings: tuple[int, int] | None = None
     sponsor_count_at: int | None = None
+    training_stadium_ordinal: int | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -211,6 +213,7 @@ class _TeamList:
     affiliate_team_ids: tuple[int, ...]
     affiliate_count_offset: int | None
     gender: int | None
+    training_stadium_ordinal: int | None = None
 
 
 _NO_TEAM_LIST = _TeamList((), (), None, None)
@@ -343,6 +346,7 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
             table_bound=record.closing_header_at is not None,
             youth_ratings=record.youth_ratings,
             sponsor_count_at=record.team_counts_start,
+            training_stadium_ordinal=team_list.training_stadium_ordinal,
         )
         for record, record_end, team_list in zip(records, record_ends, team_lists, strict=True)
     )
@@ -806,7 +810,13 @@ def _read_team_list(
     """Parse the record's team list from its date anchor, then from each float anchor."""
     if counts_start is not None:
         return (
-            _parse_team_list(game_db, counts_start - layout.counts_offset, record_end, layout)
+            _parse_team_list(
+                game_db,
+                counts_start - layout.counts_offset,
+                record_end,
+                layout,
+                training_stadium_offset=layout.training_stadium_offset_from_team_count,
+            )
             or _NO_TEAM_LIST
         )
     triple_at = game_db.find(layout.null_date_triple, record_start, record_end)
@@ -920,7 +930,12 @@ def _parse_affiliate_team_ids(
 
 
 def _parse_team_list(
-    game_db: bytes, team_list_start: int, record_end: int, layout: TeamListLayout
+    game_db: bytes,
+    team_list_start: int,
+    record_end: int,
+    layout: TeamListLayout,
+    *,
+    training_stadium_offset: int = 0,
 ) -> _TeamList | None:
     """Read the team ids of a list starting at team_list_start; None when it does not fit."""
     cursor = team_list_start + layout.counts_offset
@@ -957,11 +972,19 @@ def _parse_team_list(
     affiliate_count_offset = team_ids_start + team_ids_struct.size
     gender_at = team_count_at + layout.gender_offset_from_team_count
     gender = game_db[gender_at] if team_list_start <= gender_at < record_end else None
+    training_stadium_ordinal = None
+    if training_stadium_offset:
+        offset = team_count_at + training_stadium_offset
+        if cursor <= offset and offset + _UINT32.size <= team_count_at:
+            selector = _UINT32.unpack_from(game_db, offset)[0]
+            if selector not in (0, MISSING_REFERENCE):
+                training_stadium_ordinal = selector - 1
     return _TeamList(
         team_ids,
         _parse_affiliate_team_ids(game_db, affiliate_count_offset, record_end, layout),
         affiliate_count_offset,
         gender,
+        training_stadium_ordinal,
     )
 
 

@@ -23,10 +23,10 @@ The ordinal itself is never exposed. It is a position in a table, not an id the 
 and a save that added a row would renumber everything after it. What leaves this module is the
 uid, which is the stored value plus one, the same convention club uids follow.
 
-**No club record points at a ground.** The link this module builds instead is a vote over the
-fixture calendar: the ground a club played most of its first-team home matches at is its home
-ground, once the calendar records enough of them. Ownership is a separate, stored field, and
-the two disagree for about three grounds in ten.
+The home ground link in `stadiums()` comes from the fixture calendar. Once the calendar records
+enough home matches, it links a club to the ground that hosted the most of its first-team home
+matches. Ownership is stored separately and disagrees with the home ground for about three
+grounds in ten. On FM27 `facilities()` can report the club record's training ground.
 """
 
 from __future__ import annotations

@@ -25,6 +25,7 @@ from tests.fixtures.finances import (
     sponsor_row_bytes,
 )
 from tests.fixtures.game_db import club_record_bytes, game_db_body
+from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
 from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.0.0+2486695"
@@ -42,6 +43,7 @@ def club_body(
     team_id: int = 71001,
     finance_details: bytes = bytes(4 + 72 + 67 + 1),
     youth_ratings: tuple[int, int] | None = None,
+    training_ground: int = 0,
 ) -> bytes:
     prefix = bytes((12 if extended else 0,))
     prefix += struct.pack("<4I", 3, 0xFFFFFFFF, 3, 3) + struct.pack("<I", 77) + bytes(6)
@@ -57,7 +59,7 @@ def club_body(
         money += finance_details
     else:
         money = sponsor_chain_bytes(())
-    tail = bytes(1) + bytes(9)
+    tail = bytes(3) + struct.pack("<I", training_ground) + bytes(3)
     tail += bytes((1,)) + struct.pack("<I", team_id) + bytes(1)
     # Exercise a widened count above the u8 range, not merely zero padding.
     tail += struct.pack("<H", 260) + bytes(260 * 4)
@@ -92,6 +94,7 @@ def _club_table(
     *,
     youth_ratings: tuple[int, int] | None = None,
     sponsors: tuple[bytes, ...] | None = None,
+    training_ground: int = 0,
 ) -> bytes:
     sponsor = sponsor_row_bytes(
         sponsor_type=1,
@@ -118,6 +121,7 @@ def _club_table(
             team_id=71001 + ordinal,
             finance_details=finance_details,
             youth_ratings=youth_ratings,
+            training_ground=training_ground,
         )
         data += struct.pack("<III", ordinal, uid, uid)
     return data
@@ -201,6 +205,40 @@ def test_fm27_facilities_exports_youth_ratings_from_the_walked_club(
     assert row["academy_coaching_code"] == ratings[0]
     assert row["youth_recruitment"] == recruitment
     assert row["youth_recruitment_code"] == ratings[1]
+
+
+@pytest.mark.parametrize(
+    ("selector", "with_stadiums", "expected_uid"),
+    ((14, True, 70013), (0xFFFFFFFF, True, None), (99, True, None), (14, False, None)),
+)
+def test_fm27_facilities_resolves_training_stadium_only_when_available(
+    tmp_path: Path, selector: int, with_stadiums: bool, expected_uid: int | None
+) -> None:
+    game_db = _club_table(FINANCE_EXTENSION, training_ground=selector)
+    if with_stadiums:
+        stadiums = [
+            stadium_row_bytes(
+                ordinal=ordinal,
+                uid=70000 + ordinal,
+                all_seater=12000,
+                expansion=14000,
+                owner_club_index=2,
+                capacity=12000,
+            )
+            for ordinal in range(1, 14)
+        ]
+        game_db += stadium_table_bytes(stadiums)
+    humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
+    path = fm27_fragment(tmp_path, build=LATEST_BUILD, game_db=game_db, extra_sections=(humans,))
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        (row,) = save.facilities().to_dicts(json_ready=True)
+        report = fmsave.validate_save(save)
+    assert row["training_stadium_uid"] == expected_uid
+    assert row["corporate_facilities_code"] == 17
+    expected_status = "verified" if expected_uid is not None else "unconfirmed"
+    assert report.field_statuses["ClubFacilities.training_stadium_uid"] == expected_status
 
 
 @pytest.mark.parametrize(

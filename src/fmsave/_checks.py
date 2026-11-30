@@ -50,6 +50,7 @@ from fmsave._layouts import (
     PlayerRecordLayout,
     StaffLayout,
     StageResultLayout,
+    TeamListLayout,
     TrainingLayout,
     registered_layouts,
 )
@@ -3401,6 +3402,23 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         )
     ):
         fm27_verified |= _FM27_ACADEMY_VERIFIED_FIELDS
+    if (
+        save_info.game == "FM27"
+        and any(
+            entry.build.startswith("27.")
+            and entry.schema == save_info.section_schemas.get("game_db")
+            and isinstance(entry.layout, TeamListLayout)
+            and entry.layout.training_stadium_offset_from_team_count != 0
+            for entry in registered_layouts()
+        )
+        and any(
+            validation.reader == FACILITIES_READER
+            and validation.status == "ok"
+            and validation.coverage.get("training_stadium_uid", 0) > 0
+            for validation in validations
+        )
+    ):
+        fm27_verified |= {"ClubFacilities.training_stadium_uid"}
     return ValidationReport(
         fmsave_version=__version__,
         python_version=platform.python_version(),
