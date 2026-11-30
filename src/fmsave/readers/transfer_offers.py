@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from itertools import chain
 from struct import Struct
+from typing import NamedTuple
 
 from fmsave._errors import ReaderCheckError
 from fmsave._scan import decode_date
@@ -12,6 +14,7 @@ from fmsave.models.clubs import Club
 from fmsave.models.common import CodedValue
 from fmsave.models.players import Player
 from fmsave.models.transfer_offers import (
+    LoanOffer,
     TransferAppearanceFee,
     TransferInstallmentFee,
     TransferOffer,
@@ -34,7 +37,6 @@ _BID_FIELDS = Struct("<I x I x I I")
 _PERSON_SELECTOR_AT = 3
 _ORDINAL_AT = 21
 _STATUS_AT = 29
-_ACTIVE_STATUSES = frozenset({TransferOfferStatus.SUBMITTED, TransferOfferStatus.CONTRACT})
 _SELLER_TEAM_AT = 69
 _SUBMITTED_DATE_AT = 75
 _TRANSFER_DATE_AT = 60
@@ -48,19 +50,28 @@ _PERCENTAGES_FROM_ROW_END = 23
 _DATE_LINK_FIELDS = Struct("<B 4x I I")
 _TRANSFER_KIND = 2
 _LOAN_KIND = 3
+_ACTIVE_STATUSES = {
+    _TRANSFER_KIND: frozenset({TransferOfferStatus.SUBMITTED, TransferOfferStatus.CONTRACT}),
+    _LOAN_KIND: frozenset({TransferOfferStatus.SUBMITTED}),
+}
 _LIST_ROW_KIND = 9
 _OTHER_ROW_BYTES = {4: 118, 7: 118, 8: 120, 10: 123}
 _EXTENDED_TERM_WIDTH = 9
 
 
 @dataclass(frozen=True, slots=True)
-class ActiveTransferBid:
-    """A primary club-to-club bid awaiting a response or in the contract phase."""
-
+class _PrimaryBidParties:
     id: int
     person_selector: int
     buyer_team_id: int
     seller_team_id: int
+    status: int
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveTransferBid(_PrimaryBidParties):
+    """A primary permanent bid awaiting a response or in the contract phase."""
+
     fee: int
     appearance_fees: tuple[TransferAppearanceFee, ...]
     installment_fees: tuple[TransferInstallmentFee, ...]
@@ -68,7 +79,22 @@ class ActiveTransferBid:
     next_sale_profit_percent: int | None
     submitted_on: date | None
     transfer_date: date | None
-    status: int
+
+
+class ActiveLoanBid(_PrimaryBidParties):
+    """A primary loan bid awaiting a response."""
+
+    __slots__ = ()
+
+
+class ActiveTransferBids(NamedTuple):
+    transfers: tuple[ActiveTransferBid, ...]
+    loans: tuple[ActiveLoanBid, ...]
+
+
+class _ManagedOffers[OfferT](NamedTuple):
+    rows: tuple[OfferT, ...]
+    unjoined_selectors: tuple[int, ...]
 
 
 def _layout_error(file_name: str, detail: str) -> ReaderCheckError:
@@ -223,7 +249,7 @@ def _next_sale_profit_percent(data: bytes, row_start: int, row_end: int) -> int 
     return None
 
 
-def read_active_transfer_bids(data: bytes, file_name: str) -> tuple[ActiveTransferBid, ...]:
+def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids:
     """Read the active primary bids and verify the following list boundaries."""
     if not data.startswith(_SECTION_TAG):
         raise _layout_error(file_name, "the transfer section header is invalid")
@@ -234,6 +260,7 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> tuple[ActiveTransf
 
     people: list[int | None] = []
     bids: list[ActiveTransferBid] = []
+    loans: list[ActiveLoanBid] = []
     for ordinal in range(count):
         if cursor >= len(data):
             raise _layout_error(file_name, "the transfer list is truncated")
@@ -249,9 +276,13 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> tuple[ActiveTransf
         )
         people.append(person)
         status = data[cursor + _STATUS_AT]
-        if data[cursor] == _TRANSFER_KIND and status in _ACTIVE_STATUSES:
+        kind = data[cursor]
+        if status in _ACTIVE_STATUSES.get(kind, ()):
             seller = _U32.unpack_from(data, cursor + _SELLER_TEAM_AT)[0]
-            if seller != MISSING_REFERENCE:
+            if kind == _LOAN_KIND:
+                if seller != MISSING_REFERENCE and buyer != MISSING_REFERENCE:
+                    loans.append(ActiveLoanBid(ordinal, person, buyer, seller, status))
+            elif seller != MISSING_REFERENCE:
                 installments, league, international = _bid_fees(data, cursor, file_name)
                 bids.append(
                     ActiveTransferBid(
@@ -271,7 +302,7 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> tuple[ActiveTransf
                 )
         cursor = end
     _finish_primary_lists(data, cursor, people, file_name)
-    return tuple(bids)
+    return ActiveTransferBids(tuple(bids), tuple(loans))
 
 
 def _club_for_team(clubs: ClubIndex, team_id: int) -> Club | None:
@@ -281,15 +312,18 @@ def _club_for_team(clubs: ClubIndex, team_id: int) -> Club | None:
 
 def build_managed_transfer_offers(
     bids: tuple[ActiveTransferBid, ...],
+    loans: tuple[ActiveLoanBid, ...],
     clubs: ClubIndex,
     managed_uids: frozenset[int],
     records: PlayerRecords,
     players: Table[Player],
-) -> tuple[tuple[TransferOffer, ...], tuple[int, ...]]:
+) -> tuple[_ManagedOffers[TransferOffer], _ManagedOffers[LoanOffer]]:
     """Join managed-club bids and report the selectors that did not join to players."""
     offers: list[TransferOffer] = []
-    unjoined_selectors: list[int] = []
-    for bid in bids:
+    loan_offers: list[LoanOffer] = []
+    unjoined_transfers: list[int] = []
+    unjoined_loans: list[int] = []
+    for bid in chain(bids, loans):
         buyer = _club_for_team(clubs, bid.buyer_team_id)
         seller = _club_for_team(clubs, bid.seller_team_id)
         buyer_uid = buyer.uid if buyer is not None else None
@@ -299,7 +333,25 @@ def build_managed_transfer_offers(
         position = records.position_by_pindex.get(bid.person_selector - 1)
         player = None if position is None else players.get_by_uid(records.uids[position])
         if player is None:
-            unjoined_selectors.append(bid.person_selector)
+            unjoined = unjoined_loans if isinstance(bid, ActiveLoanBid) else unjoined_transfers
+            unjoined.append(bid.person_selector)
+            continue
+        status = CodedValue.from_raw(TransferOfferStatus, bid.status)
+        if isinstance(bid, ActiveLoanBid):
+            loan_offers.append(
+                LoanOffer(
+                    id=bid.id,
+                    player_uid=player.uid,
+                    player_name=player.name,
+                    borrower_team_id=bid.buyer_team_id,
+                    borrower_club_uid=buyer_uid,
+                    borrower_club_name=buyer.name if buyer is not None else None,
+                    lender_team_id=bid.seller_team_id,
+                    lender_club_uid=seller_uid,
+                    lender_club_name=seller.name if seller is not None else None,
+                    status=status,
+                )
+            )
             continue
         offers.append(
             TransferOffer(
@@ -319,7 +371,10 @@ def build_managed_transfer_offers(
                 next_sale_profit_percent=bid.next_sale_profit_percent,
                 submitted_on=bid.submitted_on,
                 transfer_date=bid.transfer_date,
-                status=CodedValue.from_raw(TransferOfferStatus, bid.status),
+                status=status,
             )
         )
-    return tuple(offers), tuple(unjoined_selectors)
+    return (
+        _ManagedOffers(tuple(offers), tuple(unjoined_transfers)),
+        _ManagedOffers(tuple(loan_offers), tuple(unjoined_loans)),
+    )

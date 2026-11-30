@@ -66,7 +66,8 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 ## Competitions
 
 `stages()`, `competitions()`, `fixtures()`, `officials()`, `league_tables()`, `transfer_windows()`,
-`competition_rules()`, `player_match_stats()` and `team_match_stats()`.
+`transfer_offers()`, `loan_offers()`, `competition_rules()`, `player_match_stats()` and
+`team_match_stats()`.
 
 ```{eval-rst}
 .. autoclass:: fmsave.Stage
@@ -79,6 +80,7 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 .. autoclass:: fmsave.LeagueTableRow
 .. autoclass:: fmsave.TransferWindow
 .. autoclass:: fmsave.TransferOffer
+.. autoclass:: fmsave.LoanOffer
 .. autoclass:: fmsave.TransferAppearanceFee
 .. autoclass:: fmsave.TransferInstallmentFee
 .. autoclass:: fmsave.CompetitionRules

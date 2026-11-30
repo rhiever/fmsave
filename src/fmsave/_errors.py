@@ -1,5 +1,7 @@
 """Exceptions and warnings raised by fmsave."""
 
+from fmsave._frozen import FrozenMapping
+
 ISSUES_URL = "https://github.com/rhiever/fmsave/issues"
 
 
@@ -17,6 +19,14 @@ class CorruptSaveError(FmsaveError):
 
 class UnsupportedGameError(FmsaveError):
     """The save comes from a Football Manager version fmsave cannot read."""
+
+
+class IncompleteMatchHistoryError(UnsupportedGameError):
+    """A match history could not be established, with shareable aggregate counts."""
+
+    def __init__(self, reason: str, counts: dict[str, int]) -> None:
+        super().__init__(reason)
+        self.counts = FrozenMapping(counts)
 
 
 class ReaderCheckError(FmsaveError):

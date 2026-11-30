@@ -15,6 +15,7 @@ class PromiseKind(IntEnum):
 
     UNKNOWN = -1
     PLAYING_TIME = 1
+    PREFERRED_POSITION_AND_ROLE = 208
 
 
 @dataclass(frozen=True, slots=True)

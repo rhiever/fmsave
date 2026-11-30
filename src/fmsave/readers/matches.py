@@ -17,7 +17,7 @@ from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from fmsave._errors import UnsupportedGameError
+from fmsave._errors import IncompleteMatchHistoryError, UnsupportedGameError
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import MatchRecordLayout, find_layout
 from fmsave._reader_stats import MatchStats
@@ -566,7 +566,15 @@ def locate_match_records(
     if layout.declared_histories_required and (
         declarations is None or declarations.unknown or nonempty_offsets != decoded_parents
     ):
-        raise UnsupportedGameError(_UNDECLARED_HISTORIES)
+        counts = {"history_lists_found": lists_found, "history_lists_decoded": lists_decoded}
+        if declarations is not None:
+            counts.update(
+                history_nonempty=declarations.nonempty,
+                history_unknown=declarations.unknown,
+                history_parents_missing=len(nonempty_offsets - decoded_parents),
+                history_parents_undeclared=len(decoded_parents - nonempty_offsets),
+            )
+        raise IncompleteMatchHistoryError(_UNDECLARED_HISTORIES, counts)
     return LocatedMatchRecords(
         {position: tuple(records) for position, records in records_by_position.items()},
         lists_found=lists_found,

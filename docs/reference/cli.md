@@ -68,9 +68,9 @@ positional arguments:
                         clubs, managed-clubs, board-requests, player-promises,
                         stages, competitions, nations, fixtures, officials,
                         league-tables, transfer-windows, transfer-offers,
-                        competition-rules, player-match-stats, team-match-
-                        stats, player-season-stats, player-season-history,
-                        stadiums, finances, sponsorships, facilities,
+                        loan-offers, competition-rules, player-match-stats,
+                        team-match-stats, player-season-stats, player-season-
+                        history, stadiums, finances, sponsorships, facilities,
                         affiliates, job-vacancies, staff, staff-lists, injury-
                         types, injuries, training, mentoring, squad-planner,
                         tactics, set-pieces, selections; board-requests (only

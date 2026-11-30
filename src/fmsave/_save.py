@@ -72,7 +72,7 @@ from fmsave.models.suspensions import Suspension
 from fmsave.models.tactics import Selection, SetPieceRoutine, Tactic
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import MentoringGroup, TeamTraining
-from fmsave.models.transfer_offers import TransferOffer
+from fmsave.models.transfer_offers import LoanOffer, TransferOffer
 from fmsave.name_maps import (
     _EMPTY_COMPETITION_NAMES,  # pyright: ignore[reportPrivateUsage]
     _normalized_competition_names,  # pyright: ignore[reportPrivateUsage]
@@ -205,6 +205,7 @@ from fmsave.readers.training import (
 from fmsave.readers.transfer_offers import (
     TRANSFER_SCHEMAS,
     TRANSFER_SECTION,
+    ActiveTransferBids,
     build_managed_transfer_offers,
     read_active_transfer_bids,
 )
@@ -223,6 +224,9 @@ FIXTURES_TABLE_CACHE_KEY = "table:fixtures"
 OFFICIALS_TABLE_CACHE_KEY = "table:officials"
 TRANSFER_WINDOWS_TABLE_CACHE_KEY = "table:transfer_windows"
 TRANSFER_OFFERS_TABLE_CACHE_KEY = "table:transfer_offers"
+LOAN_OFFERS_TABLE_CACHE_KEY = "table:loan_offers"
+TRANSFER_BIDS_CACHE_KEY = "transfer_bids"
+TRANSFER_OFFER_TABLES_CACHE_KEY = "transfer_offer_tables"
 LEAGUE_TABLES_TABLE_CACHE_KEY = "table:league_tables"
 COMPETITION_RULES_TABLE_CACHE_KEY = "table:competition_rules"
 PLAYER_MATCH_STATS_TABLE_CACHE_KEY = "table:player_match_stats"
@@ -260,6 +264,33 @@ _SHARED_PASS_CACHE_KEYS: Mapping[str, str] = {
     _checks.TACTICS_PASS: TACTICS_TABLE_CACHE_KEY,
     _checks.TRAINING_PASS: TRAINING_TABLE_CACHE_KEY,
 }
+
+
+class _TransferOfferTables(NamedTuple):
+    """The permanent and loan offer tables decoded from the same transfer section."""
+
+    transfers: Table[TransferOffer]
+    loans: Table[LoanOffer]
+    transfer_checks: tuple[ReaderCheck, ...] = ()
+    loan_checks: tuple[ReaderCheck, ...] = ()
+
+
+def _offer_people_check(
+    reader: str, gate_name: str, row_count: int, unjoined: tuple[int, ...], staff: set[int]
+) -> ReaderCheck:
+    staff_bids = sum(selector in staff for selector in unjoined)
+    unresolved = len(unjoined) - staff_bids
+    return ReaderCheck(
+        reader,
+        row_count,
+        (GateResult(gate_name, unresolved, None, 0, unresolved == 0, applied=True),),
+        FrozenMapping(
+            {
+                "staff_bids_excluded": staff_bids,
+                "unresolved_person_selectors": unresolved,
+            }
+        ),
+    )
 
 
 class _FinanceTables(NamedTuple):
@@ -1130,26 +1161,67 @@ class Save:
         """
         return self._context.cached(TRANSFER_OFFERS_TABLE_CACHE_KEY, self._read_transfer_offers)
 
+    def loan_offers(self) -> Table[LoanOffer]:
+        """Submitted FM27 player loan bids involving a managed club.
+
+        The table gives the player, the borrowing and lending teams, and the status for bids
+        awaiting a response. It shares a decode with `transfer_offers()`. A career with no
+        matching bids returns an empty table.
+
+        Raises:
+            UnsupportedGameError: The save has no supported transfer section.
+            ReaderCheckError: The transfer list framing or its references disagree.
+
+        Warns:
+            ReaderCheckWarning: A managed bid names a person the reader could not identify.
+        """
+        return self._context.cached(LOAN_OFFERS_TABLE_CACHE_KEY, self._read_loan_offers)
+
     def _read_transfer_offers(self) -> Table[TransferOffer]:
+        if not self._transfer_bids().transfers:
+            return Table((), TransferOffer)
+        tables = self._transfer_offer_tables()
+        self._enforce_checks(tables.transfer_checks)
+        self._store_reader_checks(tables.transfer_checks)
+        return tables.transfers
+
+    def _read_loan_offers(self) -> Table[LoanOffer]:
+        if not self._transfer_bids().loans:
+            return Table((), LoanOffer)
+        tables = self._transfer_offer_tables()
+        self._enforce_checks(tables.loan_checks)
+        self._store_reader_checks(tables.loan_checks)
+        return tables.loans
+
+    def _transfer_offer_tables(self) -> _TransferOfferTables:
+        return self._context.cached(TRANSFER_OFFER_TABLES_CACHE_KEY, self._decode_transfer_offers)
+
+    def _transfer_bids(self) -> ActiveTransferBids:
+        return self._context.cached(TRANSFER_BIDS_CACHE_KEY, self._read_transfer_bids)
+
+    def _read_transfer_bids(self) -> ActiveTransferBids:
         info = self.info
         if (
             info.game != "FM27"
             or info.section_schemas.get(TRANSFER_SECTION) not in TRANSFER_SCHEMAS
         ):
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
+        with self._context.section(TRANSFER_SECTION) as data:
+            return read_active_transfer_bids(data, info.file_name)
+
+    def _decode_transfer_offers(self) -> _TransferOfferTables:
+        bids, loans = self._transfer_bids()
         context = self._context
-        with context.section(TRANSFER_SECTION) as data:
-            bids = read_active_transfer_bids(data, info.file_name)
-        if not bids:
-            return Table((), TransferOffer)
+        info = self.info
         with context.section(GAME_DB_SECTION) as game_db:
             managed_uids = frozenset(row.club_uid for row in self.managed_clubs())
             if not managed_uids:
-                return Table((), TransferOffer)
+                return _TransferOfferTables(Table((), TransferOffer), Table((), LoanOffer))
             records = context.player_records()
-            offers, unjoined = build_managed_transfer_offers(
-                bids, context.club_index(), managed_uids, records, self.players()
+            transfers, loan_offers = build_managed_transfer_offers(
+                bids, loans, context.club_index(), managed_uids, records, self.players()
             )
+            unjoined = set(transfers.unjoined_selectors).union(loan_offers.unjoined_selectors)
             staff_selectors: set[int] = set()
             if unjoined:
                 staff_layout = find_layout(
@@ -1166,26 +1238,28 @@ class Save:
                         staff_layout,
                     )
                 )
-        staff_bids = sum(selector in staff_selectors for selector in unjoined)
-        unresolved = len(unjoined) - staff_bids
-        check = ReaderCheck(
-            _checks.TRANSFER_OFFERS_READER,
-            len(offers),
+        return _TransferOfferTables(
+            Table(transfers.rows, TransferOffer),
+            Table(loan_offers.rows, LoanOffer),
             (
-                GateResult(
-                    "transfer_offer_people_unresolved", unresolved, None, 0, unresolved == 0, True
+                _offer_people_check(
+                    _checks.TRANSFER_OFFERS_READER,
+                    "transfer_offer_people_unresolved",
+                    len(transfers.rows),
+                    transfers.unjoined_selectors,
+                    staff_selectors,
                 ),
             ),
-            FrozenMapping(
-                {
-                    "staff_bids_excluded": staff_bids,
-                    "unresolved_person_selectors": unresolved,
-                }
+            (
+                _offer_people_check(
+                    _checks.LOAN_OFFERS_READER,
+                    "loan_offer_people_unresolved",
+                    len(loan_offers.rows),
+                    loan_offers.unjoined_selectors,
+                    staff_selectors,
+                ),
             ),
         )
-        self._enforce_checks((check,))
-        self._store_reader_checks((check,))
-        return Table(offers, TransferOffer)
 
     def injury_types(self) -> Table[InjuryType]:
         """Every injury the game can hand out that the save names, in stored order.

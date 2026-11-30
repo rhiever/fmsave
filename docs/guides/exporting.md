@@ -185,3 +185,16 @@ Each row gives the player, both clubs, the proposed move date, and the base fee.
 installments, fees tied to league or international appearances, and the seller's share of profit
 on the next sale. All amounts use the save's currency. An empty table means the reader found no
 matching bids.
+
+
+## Submitted FM27 loan bids
+
+Use `Save.loan_offers()` or export loan bids awaiting a response that involve a managed club.
+
+```console
+fmsave export career.fm loan-offers --managed-club --format json
+```
+
+Each row has the player, the borrowing and lending team IDs, and the submitted status. Club
+names and UIDs are populated when the teams resolve to clubs. An empty table means the reader
+found no matching bids.

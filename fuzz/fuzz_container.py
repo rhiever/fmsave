@@ -32,6 +32,7 @@ READER_NAMES = (
     "stadiums",
     "transfer_windows",
     "transfer_offers",
+    "loan_offers",
     "injury_types",
     "injuries",
     "affiliates",

@@ -16,6 +16,7 @@ from tests.fixtures.container import (
     default_sections,
     game_info_body,
     save_summary_body,
+    section_body,
 )
 
 FILE_NAME = "career example.fm"
@@ -120,6 +121,31 @@ def test_validate_json_prints_only_the_report_allowlist(
     assert [reader["status"] for reader in report["readers"]] == ["ok"] * len(READER_ORDER)
     for private_text in PRIVATE_TEXTS:
         assert private_text not in output_text
+
+
+def test_validate_json_reports_only_recognized_section_schemas(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    private_name = "Fictional_Manager_Username"
+    sections = [
+        *default_sections(),
+        SectionFrame("news", section_body(".dat", 42, bytes(32))),
+        SectionFrame(private_name, section_body(".dat", 99, bytes(32))),
+    ]
+    path = build_container_fragment(sections).write(tmp_path / FILE_NAME)
+    with fmsave.open(path) as career_save:
+        assert career_save.info.section_schemas[private_name] == 99
+
+    assert cli.main(["validate", str(path), "--json"]) == cli.EXIT_UNSUPPORTED
+    output = capsys.readouterr().out
+    assert private_name not in output
+    schemas = json.loads(output)["section_schemas"]
+    assert schemas["game_db"] == 4000
+    assert schemas["news"] == 42
+
+    assert cli.main(["info", str(path), "--json"]) == cli.EXIT_OK
+    info_schemas = json.loads(capsys.readouterr().out)["section_schemas"]
+    assert info_schemas[private_name] == 99
 
 
 def test_validate_can_include_staff_candidates(

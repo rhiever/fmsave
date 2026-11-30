@@ -9,7 +9,9 @@ from datetime import date
 import pytest
 
 import fmsave.readers.matches as matches_module
-from fmsave._errors import UnsupportedGameError
+from fmsave._checks import PLAYER_MATCH_STATS_READER, _unsuccessful_validation
+from fmsave._errors import IncompleteMatchHistoryError, UnsupportedGameError
+from fmsave._frozen import FrozenMapping
 from fmsave._layouts import MatchRecordLayout
 from fmsave._layouts.fm26_26_3_2 import MATCH_RECORDS
 from fmsave._layouts.fm27_27_0_0 import MATCH_RECORDS as FM27_MATCH_RECORDS
@@ -280,10 +282,22 @@ def test_declared_mode_fails_closed_when_declarations_and_lists_disagree(damage:
         # Only the unknown declaration itself fails this one: no list follows to disagree.
         declaration = b"\x02"
     data = fm27_prefix() + fm27_predecessor() + declaration
-    with pytest.raises(UnsupportedGameError, match="declaration"):
+    with pytest.raises(UnsupportedGameError, match="declaration") as failure:
         locate_match_records(
             data, synthetic_player_records((ABILITY,)), declared_layout(), date(2032, 5, 1)
         )
+    assert isinstance(failure.value, IncompleteMatchHistoryError)
+    assert isinstance(failure.value.counts, FrozenMapping)
+    report = _unsuccessful_validation(PLAYER_MATCH_STATS_READER, failure.value)
+    assert report.status == "error"
+    assert report.record_count is None
+    assert report.reason is not None
+    assert report.anomalies["history_unknown"] == int(damage.startswith("unknown"))
+    assert report.anomalies["history_nonempty"] == int(damage == "short-list")
+    assert report.anomalies["history_parents_missing"] == int(damage == "short-list")
+    assert report.anomalies["history_parents_undeclared"] == int(
+        damage in {"undeclared-list", "unknown-declaration"}
+    )
 
 
 def test_declared_mode_rejects_a_save_without_players() -> None:

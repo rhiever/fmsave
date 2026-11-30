@@ -32,7 +32,13 @@ from statistics import median_low
 from typing import TYPE_CHECKING, Literal
 
 from fmsave._context import closed_save_error
-from fmsave._errors import ISSUES_URL, FmsaveError, ReaderCheckError, ReaderCheckWarning
+from fmsave._errors import (
+    ISSUES_URL,
+    FmsaveError,
+    IncompleteMatchHistoryError,
+    ReaderCheckError,
+    ReaderCheckWarning,
+)
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import (
     BoundPair,
@@ -43,6 +49,7 @@ from fmsave._layouts import (
     PersonBlockLayout,
     PlayerRecordLayout,
     StaffLayout,
+    StageResultLayout,
     TrainingLayout,
     registered_layouts,
 )
@@ -82,6 +89,7 @@ from fmsave.models.squad_planner import SquadPlannerSlot
 from fmsave.readers._common import INTERACTION_MANAGER_SECTION, MANAGER_MANAGER_SECTION
 from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
 from fmsave.readers.promises import PROMISES_SCHEMA
+from fmsave.readers.season_history import ARCHIVE_SECTION
 from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
 
 if TYPE_CHECKING:
@@ -204,6 +212,7 @@ FIXTURES_READER = "fixtures"
 OFFICIALS_READER = "officials"
 TRANSFER_WINDOWS_READER = "transfer_windows"
 TRANSFER_OFFERS_READER = "transfer_offers"
+LOAN_OFFERS_READER = "loan_offers"
 LEAGUE_TABLES_READER = "league_tables"
 COMPETITION_RULES_READER = "competition_rules"
 PLAYER_MATCH_STATS_READER = "player_match_stats"
@@ -337,6 +346,7 @@ _ADVISORY_GATES = frozenset(
         "issued_after_clock",
         "job_vacancy_dates_ordered",
         "join_date_valid",
+        "loan_offer_people_unresolved",
         "match_reports_framed",
         "match_reports_with_trailing_walks",
         "mentoring_members_at_club",
@@ -2990,7 +3000,7 @@ class ReaderValidation:
     Attributes:
         reader: The reader: "clubs", "players", "contracts", "suspensions", "managed_clubs",
             "stages", "competitions", "fixtures", "league_tables", "transfer_windows",
-            "transfer_offers",
+            "transfer_offers", "loan_offers",
             "competition_rules", "player_match_stats", "player_season_stats",
             "player_season_history", "stadiums",
             "finances", "sponsorships", "affiliates", "job_vacancies", "staff", "staff_lists",
@@ -3049,7 +3059,8 @@ class ValidationReport:
         known_build: Whether fmsave has a layout registered for every reader for this build.
             It describes layout coverage. See `field_statuses` for field verification.
             It is False for an FM27 build that borrows another build's layouts.
-        section_schemas: Schema number of every named section.
+        section_schemas: Schema numbers of sections fmsave recognizes. The full inventory is
+            available through `Save.info.section_schemas`.
         readers: Each reader's outcome, in the order they ran.
         field_statuses: Whether each public field's meaning is "verified" or "unconfirmed".
     """
@@ -3105,6 +3116,16 @@ def _completed_validation(
 
 
 def _unsuccessful_validation(reader_name: str, error: FmsaveError) -> ReaderValidation:
+    if isinstance(error, IncompleteMatchHistoryError):
+        return ReaderValidation(
+            reader_name,
+            "error",
+            None,
+            (),
+            _NO_COVERAGE,
+            error.counts,
+            reason=str(error),
+        )
     if not isinstance(error, ReaderCheckError):
         return ReaderValidation(reader_name, "error", None, (), _NO_COVERAGE, _NO_ANOMALIES)
     carried_checks = error.checks if isinstance(error, GateCheckError) else ()
@@ -3120,6 +3141,27 @@ def _unsuccessful_validation(reader_name: str, error: FmsaveError) -> ReaderVali
             )
     return ReaderValidation(
         reader_name, "failed", None, (), _NO_COVERAGE, _NO_ANOMALIES, reason=error.report_reason
+    )
+
+
+def _reported_section_schemas(section_schemas: Mapping[str, int]) -> FrozenMapping[str, int]:
+    """Allow only section names supplied by fmsave in a shareable report."""
+    recognized = {
+        ARCHIVE_SECTION,
+        INTERACTION_MANAGER_SECTION,
+        MANAGER_MANAGER_SECTION,
+        TRANSFER_SECTION,
+        "memory_pools",
+        "non_pl_hist_ls",
+        "tc_history_dt",
+    }
+    for entry in registered_layouts():
+        if entry.schema is not None:
+            recognized.add(entry.region)
+        if isinstance(entry.layout, StageResultLayout):
+            recognized.update(entry.layout.regions)
+    return FrozenMapping(
+        {name: schema for name, schema in section_schemas.items() if name in recognized}
     )
 
 
@@ -3205,7 +3247,10 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
             reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
         if save_info.section_schemas.get(TRANSFER_SECTION) in TRANSFER_SCHEMAS:
-            reader_tables += ((TRANSFER_OFFERS_READER, career_save.transfer_offers),)
+            reader_tables += (
+                (TRANSFER_OFFERS_READER, career_save.transfer_offers),
+                (LOAN_OFFERS_READER, career_save.loan_offers),
+            )
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:
@@ -3319,6 +3364,13 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_SQUAD_PLANNER_FRAME_FIELDS
             if PlayerRecordLayout in matching_layout_types:
                 fm27_verified |= {"SquadPlannerSlot.player_uids"}
+        if any(
+            validation.reader == LOAN_OFFERS_READER
+            and validation.status == "ok"
+            and (validation.record_count or 0) > 0
+            for validation in validations
+        ):
+            fm27_verified |= {"LoanOffer.status"}
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(
@@ -3356,7 +3408,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         game=save_info.game,
         build=save_info.build,
         known_build=save_info.known_build,
-        section_schemas=FrozenMapping(save_info.section_schemas),
+        section_schemas=_reported_section_schemas(save_info.section_schemas),
         readers=tuple(validations),
         field_statuses=FrozenMapping(
             {

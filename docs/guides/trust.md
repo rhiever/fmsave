@@ -109,6 +109,9 @@ into a [GitHub issue](https://github.com/rhiever/fmsave/issues) when a reader mi
 post the save itself or a link to one. To share it privately, which is the fastest route to a fix,
 email a link to the address on [the maintainer's GitHub profile](https://github.com/rhiever).
 
+The JSON report includes schema numbers for section names fmsave recognizes. For local debugging,
+`fmsave info --json` and `Save.info.section_schemas` show the full section inventory.
+
 To diagnose the web app's Staff tab, run `fmsave validate career.fm --staff-candidates --json`,
 or pass `include_staff_candidates=True` to `validate_save` in Python. This adds a separate scan
 for `Save.staff_candidates()` and reports its status, record count, and column coverage.

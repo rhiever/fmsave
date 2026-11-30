@@ -4,6 +4,21 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Export submitted FM27 player loan bids involving a managed club, with the player, teams, and status.
+
+### Changed
+
+- Label the FM27 promise to play someone in their preferred position and role.
+- Report aggregate counts when the FM27 player match-history reader cannot establish complete histories.
+
+### Fixed
+
+- Omit unrecognized save section names from validation reports. The complete section inventory is still available in `fmsave info --json`.
+
+Thanks to @JR-4B3 for the report. Refs #140, #142.
+
 ## [0.15.0] - 2026-11-30
 
 ### Added

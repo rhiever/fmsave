@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from csv import DictReader
 from datetime import date
+from io import StringIO
 from json import loads
 from pathlib import Path
 from struct import pack, pack_into
@@ -76,7 +78,8 @@ def test_current_bid_is_scoped_to_primary_records() -> None:
         linked=(b"\x00", _bid(0, fee=110_000), b"\x00"),
         scheduled=(pack("<BHHII", 1, 45, 2042, 1, 901),),
     )
-    (bid,) = read_active_transfer_bids(section, "fiction.fm")
+    (bids, _) = read_active_transfer_bids(section, "fiction.fm")
+    (bid,) = bids
     assert (bid.id, bid.person_selector, bid.buyer_team_id, bid.seller_team_id, bid.fee) == (
         1,
         901,
@@ -105,14 +108,15 @@ def test_truncated_primary_record_is_a_layout_failure() -> None:
 def test_empty_primary_list_is_valid() -> None:
     from fmsave.readers.transfer_offers import read_active_transfer_bids
 
-    assert read_active_transfer_bids(_section(), "fiction.fm") == ()
+    assert read_active_transfer_bids(_section(), "fiction.fm") == ((), ())
 
 
 def test_sparse_primary_slots_preserve_offer_ids() -> None:
     from fmsave.readers.transfer_offers import read_active_transfer_bids
 
     section = _section(_bid(0, status=3), b"\x00", b"\x00", _bid(3, selector=452))
-    (bid,) = read_active_transfer_bids(section, "fiction.fm")
+    (bids, _) = read_active_transfer_bids(section, "fiction.fm")
+    (bid,) = bids
     assert (bid.id, bid.person_selector) == (3, 452)
 
 
@@ -123,7 +127,8 @@ def test_terms_with_two_dates_do_not_swallow_the_next_offer() -> None:
     old[133] = 1
     old[134:134] = pack("<BIBHHHH", 2, 125_000, 255, 200, 2042, 200, 2043)
     section = _section(bytes(old), _bid(1, selector=93))
-    (bid,) = read_active_transfer_bids(section, "fiction.fm")
+    (bids, _) = read_active_transfer_bids(section, "fiction.fm")
+    (bid,) = bids
     assert (bid.id, bid.person_selector) == (1, 93)
 
 
@@ -137,7 +142,7 @@ def test_bid_reads_installments_and_both_appearance_fee_types() -> None:
         + pack("<BBIB", 1, 2, 85_960, 17)
     )
     row[-22] = 25
-    bids = read_active_transfer_bids(_section(bytes(row), _bid(1)), "fiction.fm")
+    bids, _ = read_active_transfer_bids(_section(bytes(row), _bid(1)), "fiction.fm")
     bid, plain = bids
     assert [(fee.fee, fee.count, fee.interval_months) for fee in bid.installment_fees] == [
         (170_350, 3, 6)
@@ -156,7 +161,7 @@ def test_bid_reads_installments_and_both_appearance_fee_types() -> None:
 def test_active_offer_statuses_exclude_rejected_and_unknown_outcomes() -> None:
     from fmsave.readers.transfer_offers import read_active_transfer_bids
 
-    bids = read_active_transfer_bids(
+    bids, _ = read_active_transfer_bids(
         _section(_bid(0), _bid(1, status=2), _bid(2, status=5), _bid(3, status=15)),
         "fiction.fm",
     )
@@ -180,7 +185,8 @@ def test_counted_term_extensions_preserve_the_following_offer() -> None:
     loan.extend(b"\x01\x02" + bytes(7))
     loan.extend(pack("<I", 1) + term + bytes(11))
 
-    (bid,) = read_active_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+    (bids, _) = read_active_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+    (bid,) = bids
     assert (bid.id, bid.fee) == (2, 172_350)
 
     pack_into("<I", old, 135, 1_000)
@@ -208,7 +214,8 @@ def test_additional_transfer_row_kinds_preserve_primary_and_linked_framing() -> 
     row9.extend(bytes(12))
 
     section = _section(bytes(row7), bytes(row8), bytes(row9), _bid(3), linked=(bytes(row9),))
-    (bid,) = read_active_transfer_bids(section, "fiction.fm")
+    (bids, _) = read_active_transfer_bids(section, "fiction.fm")
+    (bid,) = bids
     assert (bid.id, bid.fee) == (3, 172_350)
 
     row9[marker_at] = 1
@@ -216,7 +223,29 @@ def test_additional_transfer_row_kinds_preserve_primary_and_linked_framing() -> 
         read_active_transfer_bids(_section(bytes(row7), bytes(row8), bytes(row9)), "fiction.fm")
 
 
-def _career(tmp_path: Path) -> Path:
+def _loan_bid(
+    ordinal: int,
+    *,
+    status: int = 0,
+    selector: int = 101,
+    borrower: int = 71003,
+    lender: int = 71002,
+) -> bytes:
+    row = bytearray(205)
+    row[:3] = b"\x03\x14\x00"
+    pack_into("<I", row, 3, selector)
+    pack_into("<I", row, 8, borrower)
+    pack_into("<I", row, 13, 71001)
+    pack_into("<I", row, 17, 24_630)
+    pack_into("<I", row, 21, ordinal)
+    row[29] = status
+    pack_into("<I", row, 69, lender)
+    return bytes(row)
+
+
+def _career(
+    tmp_path: Path, *, loans: tuple[bytes, ...] = (), linked: tuple[bytes, ...] = ()
+) -> Path:
     clubs = bytearray(pack("<IB", 3, 0))
     for slot, uid in enumerate((6100, 6200, 6300)):
         body = club_body(finance=0, team_id=71001 + slot)
@@ -258,6 +287,8 @@ def _career(tmp_path: Path) -> Path:
         _bid(2, selector=102, buyer=71002, seller=71003),
         _bid(3, selector=106, buyer=71002, seller=71003),
         bytes(contract_bid),
+        *loans,
+        linked=linked,
     )
     return fm27_fragment(
         tmp_path,
@@ -310,3 +341,110 @@ def test_save_joins_managed_player_offer_and_exports_it(
     assert rows[1]["installment_fees"] == [{"fee": 88_700, "count": 3, "interval_months": 10}]
     assert rows[1]["international_appearance_fees"] == [{"fee": 45_060, "appearances": 15}]
     assert rows[1]["next_sale_profit_percent"] == 30
+
+
+def test_save_joins_managed_submitted_loan_offers_and_exports_identity(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fmsave._save as save_module
+
+    path = _career(
+        tmp_path,
+        loans=(
+            _loan_bid(5, borrower=71002, lender=71003),
+            _loan_bid(6, status=2),
+            _loan_bid(7, status=5),
+            _loan_bid(8, borrower=71001, lender=71003),
+            _loan_bid(9, borrower=94521),
+            _loan_bid(10, selector=102),
+            _loan_bid(11, borrower=0xFFFFFFFF),
+            _loan_bid(12, borrower=71002, lender=0xFFFFFFFF),
+        ),
+        linked=(_loan_bid(6),),
+    )
+    actual_read = save_module.read_active_transfer_bids
+    reads = 0
+
+    def counted_read(data: bytes, file_name: str):
+        nonlocal reads
+        reads += 1
+        return actual_read(data, file_name)
+
+    monkeypatch.setattr(save_module, "read_active_transfer_bids", counted_read)
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        with pytest.warns(fmsave.ReaderCheckWarning, match="transfer_offer_people_unresolved=1"):
+            assert [row.id for row in save.transfer_offers()] == [0, 4]
+        with pytest.warns(fmsave.ReaderCheckWarning, match="loan_offer_people_unresolved=1"):
+            loans = save.loan_offers()
+        incoming, outgoing = loans
+        assert loans.record_type is fmsave.LoanOffer
+        assert (incoming.id, incoming.player_uid, incoming.player_name) == (5, 8000, "Alex Example")
+        assert (incoming.borrower_team_id, incoming.lender_team_id) == (71002, 71003)
+        assert (incoming.borrower_club_uid, incoming.lender_club_uid) == (6101, 6201)
+        assert incoming.status.label == fmsave.TransferOfferStatus.SUBMITTED
+        assert incoming.status.raw == 0
+        assert (outgoing.id, outgoing.borrower_team_id, outgoing.lender_club_uid) == (
+            9,
+            94521,
+            6101,
+        )
+        assert outgoing.borrower_club_uid is outgoing.borrower_club_name is None
+        assert save.loan_offers() is loans
+        validation = fmsave.validate_save(save)
+        assert validation.field_statuses["LoanOffer.status"] == "verified"
+        assert fmsave.field_status(fmsave.LoanOffer, "status") == "unconfirmed"
+        report = next(row for row in validation.readers if row.reader == "loan_offers")
+        assert (report.status, report.record_count) == ("ok", 2)
+        assert report.anomalies == {"staff_bids_excluded": 0, "unresolved_person_selectors": 1}
+        assert reads == 1
+
+    assert cli.main(["export", str(path), "loan-offers", "--managed-club", "--format", "json"]) == 0
+    prime, partial = loads(capsys.readouterr().out)
+    assert prime == {
+        "id": 5,
+        "player_uid": 8000,
+        "player_name": "Alex Example",
+        "borrower_team_id": 71002,
+        "borrower_club_uid": 6101,
+        "borrower_club_name": "Northbridge FC",
+        "lender_team_id": 71003,
+        "lender_club_uid": 6201,
+        "lender_club_name": "Stonebridge FC",
+        "status": "submitted",
+        "status_code": 0,
+    }
+    assert partial["borrower_club_name"] is None
+    assert cli.main(["export", str(path), "loan-offers", "--managed-club", "--format", "csv"]) == 0
+    csv_rows = DictReader(StringIO(capsys.readouterr().out))
+    assert csv_rows.fieldnames == list(prime)
+    assert [row["status"] for row in csv_rows] == ["submitted", "submitted"]
+
+
+@pytest.mark.parametrize(
+    ("available", "present_reader", "empty_reader"),
+    [
+        (_loan_bid(0), "loan_offers", "transfer_offers"),
+        (_bid(0), "transfer_offers", "loan_offers"),
+    ],
+    ids=["loan-only", "permanent-only"],
+)
+def test_empty_offer_kind_does_not_need_the_club_table(
+    tmp_path: Path, available: bytes, present_reader: str, empty_reader: str
+) -> None:
+    path = fm27_fragment(
+        tmp_path,
+        extra_sections=(
+            SectionFrame("humans", section_body(".dat", 24, pack("<HI", 1, 0) + bytes(32))),
+            SectionFrame("transfer_man", _section(available)),
+        ),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        with pytest.raises(ReaderCheckError, match="club"):
+            getattr(save, present_reader)()
+        assert len(getattr(save, empty_reader)()) == 0
+        readers = {row.reader: row.status for row in fmsave.validate_save(save).readers}
+        assert (readers[present_reader], readers[empty_reader]) == ("failed", "ok")
