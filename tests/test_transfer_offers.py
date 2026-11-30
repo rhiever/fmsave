@@ -127,6 +127,56 @@ def test_terms_with_two_dates_do_not_swallow_the_next_offer() -> None:
     assert (bid.id, bid.person_selector) == (1, 93)
 
 
+def test_counted_term_extensions_preserve_the_following_offer() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    term = pack("<BIHH", 1, 86_515, 190, 2042)
+    old = bytearray(_bid(0, status=3, plain_terms=True))
+    old[135:139] = pack("<I", 2) + term * 2
+
+    loan = bytearray(196)
+    loan[:3] = b"\x03\x14\x00"
+    pack_into("<I", loan, 21, 1)
+    loan.extend(pack("<I", 1) + term)
+    loan.extend(b"\x01\x02" + bytes(7))
+    loan.extend(pack("<I", 1) + term + bytes(11))
+
+    (bid,) = read_pending_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+    assert (bid.id, bid.fee) == (2, 172_350)
+
+    pack_into("<I", old, 135, 1_000)
+    with pytest.raises(ReaderCheckError, match="extended transfer terms list is truncated"):
+        read_pending_transfer_bids(_section(bytes(old), bytes(loan), _bid(2)), "fiction.fm")
+
+
+def test_additional_transfer_row_kinds_preserve_primary_and_linked_framing() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    row7 = bytearray(118)
+    row7[:3] = b"\x07\x14\x00"
+    row8 = bytearray(120)
+    row8[:3] = b"\x08\x14\x00"
+    pack_into("<I", row8, 21, 1)
+    row9 = bytearray(117)
+    row9[:3] = b"\x09\x14\x00"
+    pack_into("<I", row9, 21, 2)
+    for width in (7, 7, 17, 14, 7):
+        row9.extend(b"\x01" + bytes(width))
+    marker_at = len(row9)
+    row9.append(0)
+    for width in (17, 14):
+        row9.extend(b"\x02" + bytes(2 * width))
+    row9.extend(bytes(12))
+
+    section = _section(bytes(row7), bytes(row8), bytes(row9), _bid(3), linked=(bytes(row9),))
+    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    assert (bid.id, bid.fee) == (3, 172_350)
+
+    row9[marker_at] = 1
+    with pytest.raises(ReaderCheckError, match="transfer row list marker is invalid"):
+        read_pending_transfer_bids(_section(bytes(row7), bytes(row8), bytes(row9)), "fiction.fm")
+
+
 def _career(tmp_path: Path) -> Path:
     clubs = bytearray(pack("<IB", 3, 0))
     for slot, uid in enumerate((6100, 6200, 6300)):

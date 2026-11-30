@@ -44,7 +44,9 @@ _OPTIONAL_TERMS_WIDTHS = (7, 6, 6, 6, 6, 14, 31)
 _DATE_LINK_FIELDS = Struct("<B 4x I I")
 _TRANSFER_KIND = 2
 _LOAN_KIND = 3
-_OTHER_ROW_BYTES = {4: 118, 10: 123}
+_LIST_ROW_KIND = 9
+_OTHER_ROW_BYTES = {4: 118, 7: 118, 8: 120, 10: 123}
+_EXTENDED_TERM_WIDTH = 9
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +82,14 @@ def _counted_items_end(data: bytes, start: int, width: int, file_name: str) -> i
     return end
 
 
+def _extended_terms_end(data: bytes, start: int, file_name: str) -> int:
+    count = _checked_u32(data, start, file_name)
+    end = start + _U32.size + count * _EXTENDED_TERM_WIDTH
+    if end > len(data):
+        raise _layout_error(file_name, "the extended transfer terms list is truncated")
+    return end
+
+
 def _terms_end(data: bytes, flag_at: int, base_end: int, tail_bytes: int, file_name: str) -> int:
     if flag_at >= len(data):
         raise _layout_error(file_name, "the transfer terms flag is missing")
@@ -90,7 +100,20 @@ def _terms_end(data: bytes, flag_at: int, base_end: int, tail_bytes: int, file_n
     cursor = flag_at + len(_OPTIONAL_TERMS_TAG)
     for width in _OPTIONAL_TERMS_WIDTHS:
         cursor = _counted_items_end(data, cursor, width, file_name)
-    return cursor + tail_bytes
+    return _extended_terms_end(data, cursor, file_name) + tail_bytes
+
+
+def _list_row_end(data: bytes, start: int, file_name: str) -> int:
+    cursor = start + 117
+    for width in (7, 7, 17, 14, 7):
+        cursor = _counted_items_end(data, cursor, width, file_name)
+    # Only the zero form is known between these two sets of lists.
+    if cursor >= len(data) or data[cursor] != 0:
+        raise _layout_error(file_name, "the transfer row list marker is invalid")
+    cursor += 1
+    for width in (17, 14):
+        cursor = _counted_items_end(data, cursor, width, file_name)
+    return cursor + 12
 
 
 def _row_end(data: bytes, start: int, file_name: str) -> int:
@@ -98,10 +121,13 @@ def _row_end(data: bytes, start: int, file_name: str) -> int:
         raise _layout_error(file_name, "the transfer row tag is invalid")
     kind = data[start]
     if kind == _TRANSFER_KIND:
-        end = _terms_end(data, start + _TRANSFER_TERMS_FLAG_AT, start + 147, 31, file_name)
+        end = _terms_end(data, start + _TRANSFER_TERMS_FLAG_AT, start + 147, 27, file_name)
     elif kind == _LOAN_KIND:
-        tail = _counted_items_end(data, start + 195, 31, file_name)
-        end = _terms_end(data, tail + 4, tail + 9, 15, file_name)
+        extended_terms_at = _counted_items_end(data, start + 195, 31, file_name)
+        flag_at = _extended_terms_end(data, extended_terms_at, file_name)
+        end = _terms_end(data, flag_at, flag_at + 5, 11, file_name)
+    elif kind == _LIST_ROW_KIND:
+        end = _list_row_end(data, start, file_name)
     else:
         width = _OTHER_ROW_BYTES.get(kind)
         if width is None:
