@@ -8,8 +8,7 @@ friendlies, internationals and matches for a club's other teams.
 A record's `competition_id` belongs to the **stage** id space, the same space `stages()`,
 `fixtures()`, the league tables and `Suspension.competition_id` use, so all of them join.
 
-The position a record stores is a bit mask of this structure's own, and a bit of it means
-nothing anywhere else in the save.
+The position is a bit mask. The labels available for that mask depend on the match layout.
 """
 
 from __future__ import annotations
@@ -25,31 +24,25 @@ from fmsave.models.common import CodedValue
 
 
 class MatchPosition(IntEnum):
-    """The position a player filled in one match, for the mask bits whose meaning is confirmed.
+    """Position labels used by the per-match reader.
 
-    The save stores the position as a 16-bit mask carrying exactly one bit, and a member's
-    value here is that bit's index, not the mask. Fourteen of the sixteen bits carry records on
-    every save measured, so the mask covers a full set of positions; only one of them is named.
-
-    A bit earns a name only where a position label the game itself displayed was matched to that
-    exact bit, and only the goalkeeper bit is. Every record of a player the game labels "GK"
-    carries this bit, and all but one of the records carrying it, over every save measured,
-    belongs to a player the save rates a goalkeeper. No other bit has such a label: the players
-    whose displayed label would separate one bit from its neighbours play several positions, so
-    their label fits more than one bit, and a bit named from a neighbouring bit's meaning would
-    be silently wrong where a raw mask is plainly incomplete.
-
-    What the other bits are is therefore left open, and the raw mask is kept on every record so
-    a caller can group by it. Grouping by the raw mask is sound whatever the bits mean; reading
-    a position into one is not.
-
-    A mask that is zero, carries a bit no label names, or carries more than one bit reads as
-    UNKNOWN with its raw value kept. Fewer than five records per save carry a zero mask and none
-    at all carries two bits.
+    A member's value is its bit index in the match record's 16-bit position mask. FM27 build
+    27.1.1+2511875 with game database schema 4000 labels the goalkeeper and 9 outfield positions.
+    Other supported layouts label the goalkeeper. Zero, combined, and unnamed masks read as
+    UNKNOWN with their raw values kept.
     """
 
     UNKNOWN = -1
     GOALKEEPER = 0
+    DEFENDER_RIGHT = 2
+    DEFENDER_LEFT = 3
+    DEFENDER_CENTRE = 4
+    DEFENSIVE_MIDFIELDER = 7
+    MIDFIELDER_CENTRE = 10
+    ATTACKING_MIDFIELDER_RIGHT = 11
+    ATTACKING_MIDFIELDER_LEFT = 12
+    ATTACKING_MIDFIELDER_CENTRE = 13
+    STRIKER_CENTRE = 14
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +78,8 @@ class PlayerMatchStats:
             keeps the date, the competition and the opponent and nothing else, so every field
             below that can be None is None when this is false. On the saves measured, such a
             record is a match of his team that he did not play in (unconfirmed).
-        position: The position played, as a coded value over the mask the record stores. Only
-            the goalkeeper bit is named; every other mask keeps its raw value and reads as
+        position: The position played, as a coded value over the mask the record stores. See
+            `MatchPosition` for layout coverage. Unnamed masks keep their raw value and read as
             UNKNOWN. None when the save holds no statistics for the match.
         minutes: Minutes played, or None when the save holds no statistics for the match.
         entered_at_minute: The minute the player came on as a substitute. None for starters

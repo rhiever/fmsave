@@ -744,9 +744,7 @@ def test_field_statuses_follow_what_the_evidence_reaches() -> None:
         assert field_status(PlayerMatchStats, unconfirmed_field) == "unconfirmed", unconfirmed_field
 
 
-def test_only_the_bits_a_label_reaches_are_named() -> None:
-    """A bit earns a member only where a displayed label pins it, so the enum is short."""
-    assert [member.name for member in MatchPosition] == ["UNKNOWN", "GOALKEEPER"]
+def test_fm26_layout_names_the_goalkeeper_bit() -> None:
     assert MatchPosition.UNKNOWN == -1
     # A member's value is the bit index, not the mask the record stores.
     assert MatchPosition.GOALKEEPER == 0

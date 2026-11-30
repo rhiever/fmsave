@@ -69,6 +69,9 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 `transfer_offers()`, `loan_offers()`, `competition_rules()`, `player_match_stats()` and
 `team_match_stats()`.
 
+For player match histories, `position_code` keeps the full stored mask. See
+[MatchPosition](enums.md) for the position labels available on each layout.
+
 ```{eval-rst}
 .. autoclass:: fmsave.Stage
 .. autoclass:: fmsave.Competition

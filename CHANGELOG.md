@@ -14,6 +14,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Label the FM27 promise to play someone in their preferred position and role.
 - Name additional FM27 Academy Coaching and Youth Recruitment ratings from their in-game labels.
+- Name 9 outfield positions in player match histories on FM27 27.1.1.
 - Report aggregate counts when the FM27 player match-history reader cannot establish complete histories.
 
 ### Fixed
@@ -22,7 +23,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Read FM27 transfer offers when a bid contains additional entries before its fee terms.
 - Omit unrecognized save section names from validation reports. The complete section inventory is still available in `fmsave info --json`.
 
-Thanks to @JR-4B3, @Marsinator, @sebheusig, and @spencergilbert for the reports. Refs #128, #138, #140, #142, #147, #148.
+Thanks to @JR-4B3, @Marsinator, @sebheusig, and @spencergilbert for the reports. Refs #128, #138, #140, #142, #147, #148, #149.
 
 ## [0.15.0] - 2026-11-30
 

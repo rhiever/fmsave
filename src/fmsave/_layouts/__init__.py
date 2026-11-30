@@ -787,9 +787,7 @@ class MatchRecordLayout:
     end at the next window. Both the counted-list header and its complete body must fit.
 
     `position_bits` names the bits of the u16 at `position_mask_offset`, as `(bit index, enum
-    member name)` pairs. The mask belongs to this structure alone and shares its meanings with
-    no other: a bit named here says nothing about the same bit anywhere else. Every bit the
-    pairs leave out stays unnamed and keeps its raw mask.
+    member name)` pairs for this layout. A bit omitted from these pairs keeps its raw mask.
 
     `maximum_minutes`, `maximum_rating` and `maximum_goals` bound what fmsave's own sanity flag
     accepts as a sound body, and `rating_scale` is what the stored rating is divided by.
