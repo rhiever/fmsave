@@ -165,3 +165,15 @@ current membership, then export those players' historical rows, including their 
 A valid empty history returns an empty table. A missing or malformed archive or history index
 raises `ReaderCheckError`. Large histories can require substantial memory because the table
 keeps every decoded row.
+
+## Submitted FM27 transfer bids
+
+Export permanent player transfer bids involving the managed club while the bid awaits a response.
+
+```console
+fmsave export career.fm transfer-offers --managed-club --format json
+```
+
+The table gives the player, both clubs, the proposed move date, and the base fee. It also
+includes payments due after a specified number of league appearances. All amounts use the
+save's currency. An empty table means the reader found no bids in this stage.

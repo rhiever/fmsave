@@ -64,6 +64,7 @@ from fmsave.models.suspensions import Suspension
 from fmsave.models.tactics import Selection, SetPieceRoutine, Tactic
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import MentoringGroup, TeamTraining
+from fmsave.models.transfer_offers import TransferOffer
 from fmsave.scouting import SCOUTING_POSITIONS, ScoutedPlayer
 from fmsave.table import Table
 
@@ -796,6 +797,11 @@ def _nation_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
     return nations.where(nation_id=scope.nation_id)
 
 
+def _transfer_offer_rows(career_save: fmsave.Save, _scope: _ExportScope) -> Iterable[object]:
+    """The submitted player bids involving the managed club."""
+    return career_save.transfer_offers()
+
+
 def _transfer_window_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     """Every window the save holds. A window belongs to no club, competition or nation fmsave
     can read, so the table takes no scope of its own.
@@ -1072,6 +1078,9 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
         LeagueTable, _EVERY_SCOPE, _league_table_rows, empty_note=_NO_LEAGUE_TABLES_NOTE
     ),
     "transfer-windows": _ExportTable(TransferWindow, _EVERY_ROW_ONLY, _transfer_window_rows),
+    "transfer-offers": _ExportTable(
+        TransferOffer, frozenset({_MANAGED_CLUB_SCOPE}), _transfer_offer_rows
+    ),
     "competition-rules": _ExportTable(
         CompetitionRules, _COMPETITION_SCOPES, _competition_rules_rows, note=_COMPETITION_RULES_NOTE
     ),

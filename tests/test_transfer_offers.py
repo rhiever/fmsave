@@ -1,0 +1,206 @@
+"""Fictional transfer sections exercise offer framing independently of a real save."""
+
+from __future__ import annotations
+
+from datetime import date
+from json import loads
+from pathlib import Path
+from struct import pack, pack_into
+
+import pytest
+
+import fmsave
+from fmsave import ReaderCheckError, cli
+from tests.fixtures.career import player_bytes
+from tests.fixtures.container import SectionFrame, section_body
+from tests.fixtures.game_db import name_pools_bytes
+from tests.test_fm27_club_table import club_body
+from tests.test_fm27_experimental import fm27_fragment
+from tests.test_fm27_persons import shifted_block
+
+
+def _bid(
+    ordinal: int,
+    *,
+    status: int = 0,
+    selector: int = 731,
+    buyer: int = 41,
+    seller: int = 62,
+    fee: int = 172_350,
+    plain_terms: bool = False,
+    league_appearance_fee: tuple[int, int] | None = None,
+) -> bytes:
+    row = bytearray(166 if plain_terms or league_appearance_fee is not None else 147)
+    row[:3] = b"\x02\x14\x00"
+    pack_into("<I", row, 3, selector)
+    pack_into("<I", row, 8, buyer)
+    pack_into("<I", row, 13, buyer)
+    pack_into("<I", row, 17, fee)
+    pack_into("<I", row, 21, ordinal)
+    row[29] = status
+    pack_into("<I", row, 69, seller)
+    pack_into("<HH", row, 60, 245, 2032)
+    pack_into("<HH", row, 75, 190, 2032)
+    if plain_terms or league_appearance_fee is not None:
+        row[126:128] = b"\x01\x02"
+    if league_appearance_fee is not None:
+        fee_amount, appearances = league_appearance_fee
+        row[129] = 1
+        row[130:130] = pack("<BIB", 2, fee_amount, appearances)
+    return bytes(row)
+
+
+def _section(
+    *primary: bytes,
+    linked: tuple[bytes, ...] = (),
+    scheduled: tuple[bytes, ...] = (),
+) -> bytes:
+    header = b"\x03\x01tad.\x24\x00\x00"
+    return (
+        header
+        + pack("<I", len(primary))
+        + b"".join(primary)
+        + pack("<I", len(linked))
+        + b"".join(linked)
+        + pack("<I", len(scheduled))
+        + b"".join(scheduled)
+    )
+
+
+def test_current_bid_is_scoped_to_primary_records() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    section = _section(
+        _bid(0, status=3),
+        _bid(1, plain_terms=True, selector=901, buyer=51, seller=42, fee=382_750),
+        linked=(b"\x00", _bid(0, fee=110_000), b"\x00"),
+        scheduled=(pack("<BHHII", 1, 45, 2042, 1, 901),),
+    )
+    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    assert (bid.id, bid.person_selector, bid.buyer_team_id, bid.seller_team_id, bid.fee) == (
+        1,
+        901,
+        51,
+        42,
+        382_750,
+    )
+
+
+def test_bad_primary_ordinal_cannot_be_replaced_by_linked_terms() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    section = _section(_bid(0, status=3), _bid(4), linked=(_bid(1),))
+    with pytest.raises(ReaderCheckError, match="transfer"):
+        read_pending_transfer_bids(section, "fiction.fm")
+
+
+def test_truncated_primary_record_is_a_layout_failure() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    section = _section(_bid(0)[:126])
+    with pytest.raises(ReaderCheckError, match="transfer"):
+        read_pending_transfer_bids(section, "fiction.fm")
+
+
+def test_empty_primary_list_is_valid() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    assert read_pending_transfer_bids(_section(), "fiction.fm") == ()
+
+
+def test_sparse_primary_slots_preserve_offer_ids() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    section = _section(_bid(0, status=3), b"\x00", b"\x00", _bid(3, selector=452))
+    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    assert (bid.id, bid.person_selector) == (3, 452)
+
+
+def test_terms_with_two_dates_do_not_swallow_the_next_offer() -> None:
+    from fmsave.readers.transfer_offers import read_pending_transfer_bids
+
+    old = bytearray(_bid(0, status=3, plain_terms=True))
+    old[133] = 1
+    old[134:134] = pack("<BIBHHHH", 2, 125_000, 255, 200, 2042, 200, 2043)
+    section = _section(bytes(old), _bid(1, selector=93))
+    (bid,) = read_pending_transfer_bids(section, "fiction.fm")
+    assert (bid.id, bid.person_selector) == (1, 93)
+
+
+def _career(tmp_path: Path) -> Path:
+    clubs = bytearray(pack("<IB", 3, 0))
+    for slot, uid in enumerate((6100, 6200, 6300)):
+        body = club_body(finance=0, team_id=71001 + slot)
+        if slot == 2:
+            body = body.replace(b"Northbridge", b"Stonebridge")
+        clubs.extend(body)
+        clubs.extend(pack("<III", slot, uid, uid))
+    player = player_bytes(
+        pindex=100,
+        uid=8000,
+        team_id=71003,
+        current_ability=120,
+        potential_ability=150,
+        transfer_value_raw=500_000,
+        height_cm=180,
+        trailing=shifted_block(relations=False, birth_year=2004),
+    )
+    staff_header = pack("<IIIB", 105, 8130, 8130, 1) + bytes(32)
+    payload = (
+        name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256) + player + staff_header
+    )
+    offers = _section(
+        _bid(
+            0,
+            selector=101,
+            buyer=71002,
+            seller=71003,
+            fee=382_750,
+            league_appearance_fee=(37_040, 11),
+        ),
+        _bid(1, selector=101, buyer=71001, seller=71003),
+        _bid(2, selector=102, buyer=71002, seller=71003),
+        _bid(3, selector=106, buyer=71002, seller=71003),
+    )
+    return fm27_fragment(
+        tmp_path,
+        game_db=bytes(payload),
+        managed_club=("Northbridge", 6101),
+        extra_sections=(
+            SectionFrame("humans", section_body(".dat", 24, pack("<HI", 1, 0) + bytes(32))),
+            SectionFrame("transfer_man", offers),
+        ),
+    )
+
+
+def test_save_joins_managed_player_offer_and_exports_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _career(tmp_path)
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert save.info.game_date == date(2032, 7, 8)
+        offers = save.transfer_offers()
+        (offer,) = offers
+        assert (offer.player_uid, offer.player_name) == (8000, "Alex Example")
+        assert (offer.buyer_club_uid, offer.seller_club_uid) == (6101, 6201)
+        assert offer.fee == 382_750
+        assert [(payment.fee, payment.appearances) for payment in offer.appearance_fees] == [
+            (37_040, 11)
+        ]
+        assert offer.submitted_on == date(2032, 7, 8)
+        assert offer.transfer_date == date(2032, 9, 1)
+        report = next(
+            row for row in fmsave.validate_save(save).readers if row.reader == "transfer_offers"
+        )
+        assert report.status == "ok"
+        assert report.anomalies == {"unresolved_person_selectors": 1, "staff_bids_excluded": 1}
+    assert (
+        cli.main(["export", str(path), "transfer-offers", "--managed-club", "--format", "json"])
+        == 0
+    )
+    rows = loads(capsys.readouterr().out)
+    assert [
+        (row["player_name"], row["fee"], row["status"], row["status_code"]) for row in rows
+    ] == [("Alex Example", 382_750, "submitted", 0)]

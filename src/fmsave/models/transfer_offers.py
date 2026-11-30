@@ -1,0 +1,89 @@
+"""Submitted transfer bids between clubs."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import IntEnum
+
+from fmsave._status import register_field_statuses
+from fmsave.models.common import CodedValue
+
+
+class TransferOfferStatus(IntEnum):
+    """The status of a club-to-club bid submitted to the other club."""
+
+    UNKNOWN = -1
+    SUBMITTED = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TransferAppearanceFee:
+    """A payment triggered by the player's league appearances for the buyer.
+
+    Attributes:
+        fee: The payment amount in the save's base currency (unconfirmed).
+        appearances: The number of league appearances that triggers the payment (unconfirmed).
+    """
+
+    fee: int
+    appearances: int
+
+
+@dataclass(frozen=True, slots=True)
+class TransferOffer:
+    """A submitted player transfer bid involving a managed club.
+
+    Attributes:
+        id: The offer's slot in this save's transfer list (unconfirmed).
+        player_uid: The player record's join key (unconfirmed).
+        player_name: The player's display name when available (unconfirmed).
+        buyer_team_id: The buying team as stored by the offer (unconfirmed).
+        buyer_club_uid: The club of the buying team, if resolved (unconfirmed).
+        buyer_club_name: The buying club's name, if resolved (unconfirmed).
+        seller_team_id: The selling team as stored by the offer (unconfirmed).
+        seller_club_uid: The club of the selling team, if resolved (unconfirmed).
+        seller_club_name: The selling club's name, if resolved (unconfirmed).
+        fee: The stored base bid amount, in the save's base currency (unconfirmed).
+        appearance_fees: Payments triggered by league appearances (unconfirmed).
+        submitted_on: The date the bid was submitted, if readable (unconfirmed).
+        transfer_date: The proposed date of the move, if readable (unconfirmed).
+        status: The bid's submitted state and raw code (unconfirmed).
+    """
+
+    id: int
+    player_uid: int
+    player_name: str | None
+    buyer_team_id: int
+    buyer_club_uid: int | None
+    buyer_club_name: str | None
+    seller_team_id: int
+    seller_club_uid: int | None
+    seller_club_name: str | None
+    fee: int
+    appearance_fees: tuple[TransferAppearanceFee, ...]
+    submitted_on: date | None
+    transfer_date: date | None
+    status: CodedValue[TransferOfferStatus]
+
+
+register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))
+register_field_statuses(
+    TransferOffer,
+    unconfirmed=(
+        "id",
+        "player_uid",
+        "player_name",
+        "buyer_team_id",
+        "buyer_club_uid",
+        "buyer_club_name",
+        "seller_team_id",
+        "seller_club_uid",
+        "seller_club_name",
+        "fee",
+        "appearance_fees",
+        "submitted_on",
+        "transfer_date",
+        "status",
+    ),
+)

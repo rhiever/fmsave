@@ -79,6 +79,7 @@ from fmsave._reader_stats import (
 from fmsave._status import registered_statuses
 from fmsave.readers._common import INTERACTION_MANAGER_SECTION
 from fmsave.readers.promises import PROMISES_SCHEMA
+from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
 
 if TYPE_CHECKING:
     from fmsave._save import Save
@@ -192,6 +193,7 @@ COMPETITIONS_READER = "competitions"
 FIXTURES_READER = "fixtures"
 OFFICIALS_READER = "officials"
 TRANSFER_WINDOWS_READER = "transfer_windows"
+TRANSFER_OFFERS_READER = "transfer_offers"
 LEAGUE_TABLES_READER = "league_tables"
 COMPETITION_RULES_READER = "competition_rules"
 PLAYER_MATCH_STATS_READER = "player_match_stats"
@@ -2976,6 +2978,7 @@ class ReaderValidation:
     Attributes:
         reader: The reader: "clubs", "players", "contracts", "suspensions", "managed_clubs",
             "stages", "competitions", "fixtures", "league_tables", "transfer_windows",
+            "transfer_offers",
             "competition_rules", "player_match_stats", "player_season_stats",
             "player_season_history", "stadiums",
             "finances", "sponsorships", "affiliates", "job_vacancies", "staff", "staff_lists",
@@ -3187,6 +3190,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
         if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
             reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
+        if save_info.section_schemas.get(TRANSFER_SECTION) in TRANSFER_SCHEMAS:
+            reader_tables += ((TRANSFER_OFFERS_READER, career_save.transfer_offers),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:

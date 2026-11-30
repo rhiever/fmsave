@@ -30,6 +30,7 @@ TABLE_RECORD_TYPES = (
     fmsave.Official,
     fmsave.LeagueTable,
     fmsave.TransferWindow,
+    fmsave.TransferOffer,
     fmsave.CompetitionRules,
     fmsave.PlayerMatchStats,
     fmsave.TeamMatchStats,

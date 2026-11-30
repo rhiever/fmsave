@@ -78,6 +78,8 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 .. autoclass:: fmsave.LeagueTableMatch
 .. autoclass:: fmsave.LeagueTableRow
 .. autoclass:: fmsave.TransferWindow
+.. autoclass:: fmsave.TransferOffer
+.. autoclass:: fmsave.TransferAppearanceFee
 .. autoclass:: fmsave.CompetitionRules
 .. autoclass:: fmsave.RulesRound
 .. autoclass:: fmsave.PlayerMatchStats
