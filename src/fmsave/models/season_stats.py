@@ -63,6 +63,9 @@ class PlayerSeasonStats:
     leading to goals, clean sheets, goals allowed and save percentage. FM26 and FM27
     use the same fields for these statistics.
 
+    Player profiles and squad statistics in FM26 and FM27 confirmed player of the match
+    awards and the counts of saves held, parried, and tipped.
+
     Attributes:
         player_uid: Uid of the player.
         player_name: Denormalised name of player_uid.

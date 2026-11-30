@@ -23,6 +23,16 @@ from tests.fixtures.container import (
 from tests.fixtures.nations import nation_table_bytes
 
 BUILD = "27.0.0+2486695"
+FM27_FINANCE_FIELDS = frozenset(
+    {
+        "FinanceMonth.expenditure_excluding_transfers",
+        "FinanceMonth.income_excluding_transfers",
+        "FinanceMonth.net_transfers",
+        "FinanceMonth.total_expenditure",
+        "FinanceMonth.total_income",
+        "FinanceMonth.wage_bill",
+    }
+)
 
 
 def fm27_fragment(
@@ -140,6 +150,7 @@ def test_fm27_nations_try_an_unregistered_schema(tmp_path: Path) -> None:
     assert report.field_statuses["Contract.wage"] == "unconfirmed"
     assert report.field_statuses["ContractBonus.value"] == "unconfirmed"
     assert report.field_statuses["Player.age"] == "unconfirmed"
+    assert {report.field_statuses[field] for field in FM27_FINANCE_FIELDS} == {"unconfirmed"}
 
 
 @pytest.mark.parametrize("build", [BUILD, UNREGISTERED_BUILD])
@@ -326,6 +337,7 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     }
     if build == BUILD:
         verified.update({"Fixture.referee_id", "Official.referee_id"})
+    verified.update(FM27_FINANCE_FIELDS)
     assert {name for name, status in field_statuses.items() if status == "verified"} == verified
     assert set(field_statuses.values()) == {"verified", "unconfirmed"}
     assert fmsave.field_status(fmsave.Staff, "age") == "unconfirmed"

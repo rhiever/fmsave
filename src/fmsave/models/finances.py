@@ -63,15 +63,17 @@ class FinanceMonth:
         transfer_budget_remaining: What is left of the transfer budget.
         wage_budget_weekly: The wage budget, per week; a club's screen showed this times 52.
         wage_payroll_weekly: The wages being paid, per week; likewise times 52 on the screen.
-        income_excluding_transfers: The month's income other than transfer fees.
-        net_transfers: The month's transfer flow, expressed as a positive number for a net spend.
-        wage_bill: The month's combined wage-related expenditure. On FM27 this included
-            player salaries, staff salaries, bonuses, loyalty bonuses, non-soccer costs,
-            and director emoluments.
+        income_excluding_transfers: The month's income other than transfer fees (unconfirmed).
+        net_transfers: The month's transfer flow, expressed as a positive number for a net
+            spend (unconfirmed).
+        wage_bill: The month's combined wage-related expenditure (unconfirmed). On FM27 this
+            included player salaries, staff salaries, bonuses, loyalty bonuses, non-soccer
+            costs, and director emoluments.
         net: The month's income less its expenditure.
-        expenditure_excluding_transfers: The month's expenditure other than transfer fees.
-        total_income: The month's total income.
-        total_expenditure: The month's total expenditure.
+        expenditure_excluding_transfers: The month's expenditure other than transfer fees
+            (unconfirmed).
+        total_income: The month's total income (unconfirmed).
+        total_expenditure: The month's total expenditure (unconfirmed).
     """
 
     club_uid: int
@@ -144,15 +146,19 @@ register_field_statuses(
         "transfer_budget_remaining",
         "wage_budget_weekly",
         "wage_payroll_weekly",
+        "net",
+    ),
+    unconfirmed=(
+        "club_uid",
+        "club_name",
+        "transfer_budget_allocated",
         "income_excluding_transfers",
         "net_transfers",
         "wage_bill",
-        "net",
         "expenditure_excluding_transfers",
         "total_income",
         "total_expenditure",
     ),
-    unconfirmed=("club_uid", "club_name", "transfer_budget_allocated"),
 )
 register_field_statuses(
     Sponsorship,

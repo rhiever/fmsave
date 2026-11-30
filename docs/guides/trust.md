@@ -148,6 +148,11 @@ player names, club names, ages, birth dates, heights, contract start and end dat
 attributes verified. It also verifies weekly contract wages, clause kinds and amounts, and
 competition and award bonus amounts. Global field-status labels describe FM26.
 
+The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
+when the club database schema matches the finance layout. It marks player of the match awards
+and saves held, parried, and tipped verified when the player database schema matches and the
+season statistics reader validates its section.
+
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks
 staff UIDs for those coaches verified when the staff schema also matches.

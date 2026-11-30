@@ -109,20 +109,21 @@ def test_a_month_row_carries_the_money_the_save_stores(career_save_path: Path) -
     assert months[1].net_transfers == -30_000
 
 
-@pytest.mark.parametrize(
-    ("field_name", "status"),
-    (
-        ("income_excluding_transfers", "verified"),
-        ("net_transfers", "verified"),
-        ("wage_bill", "verified"),
-        ("expenditure_excluding_transfers", "verified"),
-        ("total_income", "verified"),
-        ("total_expenditure", "verified"),
-        ("transfer_budget_allocated", "unconfirmed"),
-    ),
-)
-def test_finance_field_statuses_match_the_game_screens(field_name: str, status: str) -> None:
-    assert fmsave.field_status(FinanceMonth, field_name) == status
+def test_fm26_finance_statuses_do_not_use_fm27_evidence(career_save_path: Path) -> None:
+    with fmsave.open(career_save_path) as save:
+        report = fmsave.validate_save(save)
+    assert report.game == "FM26"
+    for field_name in (
+        "income_excluding_transfers",
+        "net_transfers",
+        "wage_bill",
+        "expenditure_excluding_transfers",
+        "total_income",
+        "total_expenditure",
+        "transfer_budget_allocated",
+    ):
+        assert fmsave.field_status(FinanceMonth, field_name) == "unconfirmed"
+        assert report.field_statuses[f"FinanceMonth.{field_name}"] == "unconfirmed"
 
 
 def test_the_finance_stats_count_the_rows_and_their_arithmetic(career_save_path: Path) -> None:

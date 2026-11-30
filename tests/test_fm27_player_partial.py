@@ -16,7 +16,7 @@ from fmsave._layouts import GateBounds
 from fmsave._reader_stats import PlayerStats
 from fmsave.export import record_to_dict
 from tests.fixtures.career import player_bytes
-from tests.fixtures.container import packed_date
+from tests.fixtures.container import SectionFrame, packed_date
 from tests.fixtures.game_db import name_pools_bytes, suspension_entry_bytes
 from tests.test_fm27_club_table import club_body
 from tests.test_fm27_experimental import BUILD, UNREGISTERED_BUILD, fm27_fragment
@@ -24,7 +24,13 @@ from tests.test_fm27_persons import shifted_block
 
 
 def fm27_player_path(
-    tmp_path: Path, *, birth_year: int = 2004, build: str = BUILD, with_ban: bool = False
+    tmp_path: Path,
+    *,
+    birth_year: int = 2004,
+    build: str = BUILD,
+    with_ban: bool = False,
+    game_db_schema: int = 4000,
+    extra_sections: tuple[SectionFrame, ...] = (),
 ) -> Path:
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
     person = shifted_block(relations=False, birth_year=birth_year)
@@ -44,7 +50,13 @@ def fm27_player_path(
         trailing=person + ban,
     )
     data = name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256) + player
-    return fm27_fragment(tmp_path, game_db=data, build=build)
+    return fm27_fragment(
+        tmp_path,
+        game_db=data,
+        build=build,
+        game_db_schema=game_db_schema,
+        extra_sections=extra_sections,
+    )
 
 
 def fm27_player_save(

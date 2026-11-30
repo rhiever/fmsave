@@ -37,6 +37,7 @@ from fmsave._frozen import FrozenMapping
 from fmsave._layouts import (
     BoundPair,
     ContractLayout,
+    FinanceChainLayout,
     GateBounds,
     PersonBlockLayout,
     PlayerRecordLayout,
@@ -139,6 +140,24 @@ _FM27_PLAYER_VERIFIED_FIELDS = frozenset(
         "Player.club_name",
         "Player.height_cm",
         "Player.name",
+    }
+)
+_FM27_FINANCE_VERIFIED_FIELDS = frozenset(
+    {
+        "FinanceMonth.expenditure_excluding_transfers",
+        "FinanceMonth.income_excluding_transfers",
+        "FinanceMonth.net_transfers",
+        "FinanceMonth.total_expenditure",
+        "FinanceMonth.total_income",
+        "FinanceMonth.wage_bill",
+    }
+)
+_FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.player_of_the_match",
+        "PlayerSeasonStats.saves_held",
+        "PlayerSeasonStats.saves_parried",
+        "PlayerSeasonStats.saves_tipped",
     }
 )
 # The fixture and lookup use the same reference on the registered FM27 calendar.
@@ -3255,6 +3274,13 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_STAFF_VERIFIED_FIELDS
         if {PlayerRecordLayout, PersonBlockLayout, ContractLayout} <= matching_layout_types:
             fm27_verified |= _FM27_PLAYER_VERIFIED_FIELDS
+        if FinanceChainLayout in matching_layout_types:
+            fm27_verified |= _FM27_FINANCE_VERIFIED_FIELDS
+        # The season statistics reader checks its unlisted frame's schema as it reads.
+        if {PlayerRecordLayout, PersonBlockLayout} <= matching_layout_types and any(
+            report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
+        ):
+            fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(
