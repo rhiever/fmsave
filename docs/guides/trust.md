@@ -145,6 +145,10 @@ reason without including save data, the report includes that reason. On register
 and contract end date are verified. The 21 staff ratings added in 0.10.0 are also
 verified against the in-game rating labels. Global field-status labels describe FM26.
 
+The FM27 validation report marks team coach assignments and their checked categories verified
+when the training schema matches a layout that supports coach assignments. The report marks
+staff UIDs for those coaches verified when the staff schema also matches.
+
 fmsave sets no fixed size limit on a save, for FM26 or FM27, so a large database opens however
 big it grows. To refuse a damaged or crafted file before memory is spent, a part of a save
 past 64 MiB may decompress to at most 64 times its compressed size, and a whole save to at

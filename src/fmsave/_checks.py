@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Literal
 from fmsave._context import closed_save_error
 from fmsave._errors import ISSUES_URL, FmsaveError, ReaderCheckError, ReaderCheckWarning
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import BoundPair, GateBounds, StaffLayout, registered_layouts
+from fmsave._layouts import BoundPair, GateBounds, StaffLayout, TrainingLayout, registered_layouts
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -3198,19 +3198,27 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 ),
                 "rejected_rule_candidates": raw_span.rejected_rule_candidates,
             }
+    fm27_staff_schema_matches = save_info.game == "FM27" and any(
+        entry.build.startswith("27.")
+        and entry.schema == save_info.section_schemas.get("game_db")
+        and isinstance(entry.layout, StaffLayout)
+        for entry in registered_layouts()
+    )
     fm27_verified: frozenset[str] = (
-        _FM27_VERIFIED_FIELDS
-        if save_info.game == "FM27"
-        and any(
-            entry.build.startswith("27.")
-            and entry.schema == save_info.section_schemas.get("game_db")
-            and isinstance(entry.layout, StaffLayout)
-            for entry in registered_layouts()
-        )
-        else frozenset()
+        _FM27_VERIFIED_FIELDS if fm27_staff_schema_matches else frozenset()
     )
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
+    if save_info.game == "FM27" and any(
+        entry.build.startswith("27.")
+        and entry.schema == save_info.section_schemas.get("training_man")
+        and isinstance(entry.layout, TrainingLayout)
+        and entry.layout.coach_assignments_supported
+        for entry in registered_layouts()
+    ):
+        fm27_verified |= {"TeamTraining.coach_assignments", "CoachAssignment.categories"}
+        if fm27_staff_schema_matches:
+            fm27_verified |= {"CoachAssignment.staff_uid"}
     return ValidationReport(
         fmsave_version=__version__,
         python_version=platform.python_version(),

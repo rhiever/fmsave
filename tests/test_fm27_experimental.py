@@ -307,6 +307,43 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     assert statuses["players"] != "ok"
 
 
+@pytest.mark.parametrize(
+    ("training_schema", "game_db_schema", "assignment_status", "uid_status"),
+    (
+        (32, 4000, "verified", "verified"),
+        (32, 3999, "verified", "unconfirmed"),
+        (31, 4000, "unconfirmed", "unconfirmed"),
+        (None, 4000, "unconfirmed", "unconfirmed"),
+    ),
+)
+def test_fm27_coach_assignment_verification_requires_matching_schemas(
+    tmp_path: Path,
+    training_schema: int | None,
+    game_db_schema: int,
+    assignment_status: str,
+    uid_status: str,
+) -> None:
+    sections = (
+        ()
+        if training_schema is None
+        else (SectionFrame("training_man", section_body(".dat", training_schema, bytes(32))),)
+    )
+    path = fm27_fragment(
+        tmp_path,
+        build=UNREGISTERED_BUILD,
+        game_db_schema=game_db_schema,
+        extra_sections=sections,
+    )
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        field_statuses = fmsave.validate_save(save).field_statuses
+    assert field_statuses["TeamTraining.coach_assignments"] == assignment_status
+    assert field_statuses["CoachAssignment.categories"] == assignment_status
+    assert field_statuses["CoachAssignment.staff_uid"] == uid_status
+    assert field_statuses["CoachAssignment.person_selector"] == "unconfirmed"
+
+
 def fm27_fragment_declaring(
     tmp_path: Path, sizes: dict[str, int], *extra: str, padding: dict[str, int] | None = None
 ) -> Path:

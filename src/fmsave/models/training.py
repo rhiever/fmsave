@@ -38,6 +38,9 @@ class CoachingCategory(IntEnum):
     DEFENDING_TACTICAL = 2
     DEFENDING_TECHNICAL = 3
     POSSESSION_TACTICAL = 4
+    POSSESSION_TECHNICAL = 5
+    ATTACKING_TACTICAL = 6
+    ATTACKING_TECHNICAL = 7
     SET_PIECES = 8
 
 
@@ -48,8 +51,8 @@ class CoachAssignment:
     Attributes:
         staff_uid: Save-local staff UID, or None if the person's header is unresolved (unconfirmed).
         person_selector: The coach's reference in the training entry (unconfirmed).
-        categories: Checked categories, empty when the coach has none. Entries with unknown
-            labels retain their flag indexes in raw (unconfirmed).
+        categories: Checked categories, empty when the coach has none. Raw codes are the
+            category flag indexes (unconfirmed).
     """
 
     staff_uid: int | None
@@ -160,9 +163,10 @@ class TeamTraining:
             saves measured hold twice as many entries as the Schedules screen lists, the same
             schedules over under two runs of ids, so count the distinct `(folder, name)` pairs
             rather than the entries to compare with a screen (unconfirmed).
-        coach_assignments: The coaches listed for this team and their checked categories,
-            in stored order. None when the assignments cannot be decoded, including on FM26;
-            an empty tuple means the team has no listed coaches (unconfirmed).
+        coach_assignments: The stored staff entries for this team and their checked categories,
+            in stored order. May include unassigned staff absent from the in-game screen.
+            None when the assignments cannot be decoded, including on FM26. An empty tuple
+            means the team has no stored entries (unconfirmed).
     """
 
     team_id: int

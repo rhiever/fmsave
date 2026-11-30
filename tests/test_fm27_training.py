@@ -426,7 +426,7 @@ def test_training_export_keeps_coach_assignments_by_team(
 
     rows = json.loads(output.read_text())
     assert [row["team_id"] for row in rows] == [NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B]
-    categories = ["defending_tactical", "possession_tactical", "unknown"]
+    categories = ["defending_tactical", "possession_tactical", "possession_technical"]
     codes = [2, 4, 5]
     if not enabled:
         del categories[1]
@@ -455,9 +455,9 @@ def test_training_export_keeps_coach_assignments_by_team(
                 "defending_tactical",
                 "defending_technical",
                 "possession_tactical",
-                "unknown",
-                "unknown",
-                "unknown",
+                "possession_technical",
+                "attacking_tactical",
+                "attacking_technical",
                 "set_pieces",
             ],
             "categories_code": list(range(9)),
