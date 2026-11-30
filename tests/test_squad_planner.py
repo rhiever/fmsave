@@ -11,6 +11,7 @@ import pytest
 import fmsave
 from fmsave import cli
 from tests.fixtures.career import (
+    NORTHBRIDGE_UID,
     PLAYER_A_PINDEX,
     PLAYER_A_UID,
     PLAYER_B_PINDEX,
@@ -42,6 +43,7 @@ LEAD = (
     + bytes.fromhex("00000000 0500 01 02000000 01020004")
 )
 FOOTER = bytes(26) + b"\x33\x00\x01" + bytes(62) + SCOUTING_PLACEHOLDER * 2 + SCOUTING
+STANDALONE_SCOUTING = FOOTER + bytes(20) + b"\x07" + packed_date(21, 2030)
 OWNER_HEADER = struct.pack("<IIIB", OWNER - 1, OWNER_UID, OWNER_UID, 9)
 
 
@@ -64,15 +66,19 @@ def planner_path(
     count: int = 1,
     selector: int = OWNER,
     game_db: bytes = OWNER_HEADER,
+    game_db_schema: int = 4000,
     build: str = BUILD,
     schema: int = 24,
+    managed_club: tuple[str, int] | None = ("Northbridge FC", 5001),
 ) -> Path:
     payload = struct.pack("<HI", count, selector) + bytes(8) + data
     return fm27_fragment(
         tmp_path,
         game_db=game_db,
+        game_db_schema=game_db_schema,
         extra_sections=(SectionFrame("humans", section_body(".dat", schema, payload)),),
         build=build,
+        managed_club=managed_club if managed_club is not None else ("Unemployed", 0xFFFFFFFF),
     )
 
 
@@ -163,6 +169,51 @@ def test_no_human_means_no_planner_rows(tmp_path: Path) -> None:
     path = planner_path(tmp_path, b"", count=0, game_db=b"")
     with open_fm27(path) as save:
         assert len(save.squad_planner()) == 0
+
+
+def test_matching_fm27_unmanaged_human_can_lack_a_planner(tmp_path: Path) -> None:
+    path = planner_path(
+        tmp_path,
+        STANDALONE_SCOUTING * 2,
+        game_db=career_game_db()[8:] + OWNER_HEADER,
+        managed_club=None,
+    )
+    with open_fm27(path, strict=True) as save:
+        assert len(save.managed_clubs()) == 0
+        assert len(save.squad_planner()) == 0
+        report = fmsave.validate_save(save)
+    planner = next(reader for reader in report.readers if reader.reader == "squad_planner")
+    assert (planner.status, planner.record_count) == ("ok", 0)
+
+
+@pytest.mark.parametrize(
+    ("managed_club", "suffix", "schema"),
+    [
+        (("Northbridge", NORTHBRIDGE_UID), b"", 24),
+        (None, FIRST, 24),
+        (None, b"", 25),
+    ],
+    ids=("managed_club", "unframed_groups", "borrowed_schema"),
+)
+def test_scouting_records_alone_do_not_hide_other_planner_failures(
+    tmp_path: Path, managed_club: tuple[str, int] | None, suffix: bytes, schema: int
+) -> None:
+    path = planner_path(
+        tmp_path,
+        STANDALONE_SCOUTING * 2 + suffix,
+        game_db=career_game_db()[8:] + OWNER_HEADER,
+        managed_club=managed_club,
+        schema=schema,
+    )
+    warning = (
+        pytest.warns(fmsave.UnknownBuildWarning, match="save schema 25")
+        if schema == 25
+        else nullcontext()
+    )
+    with open_fm27(path) as save, warning:
+        assert len(save.managed_clubs()) == int(managed_club is not None)
+        with pytest.raises(fmsave.ReaderCheckError, match="no squad planner lead was found"):
+            save.squad_planner()
 
 
 def test_fm26_planner_layout_is_unsupported(tmp_path: Path) -> None:
@@ -285,33 +336,49 @@ def test_planner_cli_exports_numbered_rows(
 
 
 @pytest.mark.parametrize(
-    ("build", "schema", "expected_status"),
+    ("build", "schema", "game_db_schema", "frame_status", "uid_status"),
     [
-        (BUILD, 24, "verified"),
-        (UNREGISTERED_BUILD, 24, "verified"),
-        (UNREGISTERED_BUILD, 25, "unconfirmed"),
+        (BUILD, 24, 4000, "verified", "verified"),
+        (UNREGISTERED_BUILD, 24, 4000, "verified", "verified"),
+        (UNREGISTERED_BUILD, 25, 4000, "unconfirmed", "unconfirmed"),
+        (UNREGISTERED_BUILD, 24, 4001, "verified", "unconfirmed"),
     ],
-    ids=("exact-layout", "same-schema-borrow", "cross-schema-borrow"),
+    ids=("exact-layout", "same-schema-borrow", "borrowed-humans-schema", "borrowed-player-schema"),
 )
-def test_validation_verifies_populated_planner_only_with_matching_schema(
-    tmp_path: Path, build: str, schema: int, expected_status: str
+def test_validation_uses_the_source_schema_for_each_planner_field(
+    tmp_path: Path,
+    build: str,
+    schema: int,
+    game_db_schema: int,
+    frame_status: str,
+    uid_status: str,
 ) -> None:
     data = LEAD + group(slots(PLAYER_A_PINDEX + 1)) + group() * 3 + FOOTER
     path = planner_path(
-        tmp_path, data, game_db=career_game_db()[8:] + OWNER_HEADER, build=build, schema=schema
+        tmp_path,
+        data,
+        game_db=career_game_db()[8:] + OWNER_HEADER,
+        game_db_schema=game_db_schema,
+        build=build,
+        schema=schema,
     )
     warning = (
-        pytest.warns(fmsave.UnknownBuildWarning, match="save schema 25")
-        if schema == 25
+        pytest.warns(fmsave.UnknownBuildWarning, match="save schema (25|4001)")
+        if (schema, game_db_schema) != (24, 4000)
         else nullcontext()
     )
     with open_fm27(path) as save, warning:
         report = fmsave.validate_save(save)
+        assert save.squad_planner()[0].player_uids == (PLAYER_A_UID,)
 
     planner = next(reader for reader in report.readers if reader.reader == "squad_planner")
     assert (planner.status, planner.record_count) == ("ok", 81)
-    for field in ("season_offset", "slot", "player_uids"):
-        assert report.field_statuses[f"SquadPlannerSlot.{field}"] == expected_status
+    for field, status in (
+        ("season_offset", frame_status),
+        ("slot", frame_status),
+        ("player_uids", uid_status),
+    ):
+        assert report.field_statuses[f"SquadPlannerSlot.{field}"] == status
         assert fmsave.field_status(fmsave.SquadPlannerSlot, field) == "unconfirmed"
 
 

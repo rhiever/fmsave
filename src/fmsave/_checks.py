@@ -169,8 +169,8 @@ _FM27_REFEREE_VERIFIED_FIELDS = frozenset({"Fixture.referee_id", "Official.refer
 _FM27_ACADEMY_VERIFIED_FIELDS = frozenset(
     {"ClubFacilities.academy_coaching", "ClubFacilities.youth_recruitment"}
 )
-_FM27_SQUAD_PLANNER_VERIFIED_FIELDS = frozenset(
-    {"SquadPlannerSlot.season_offset", "SquadPlannerSlot.slot", "SquadPlannerSlot.player_uids"}
+_FM27_SQUAD_PLANNER_FRAME_FIELDS = frozenset(
+    {"SquadPlannerSlot.season_offset", "SquadPlannerSlot.slot"}
 )
 
 
@@ -3314,7 +3314,9 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             )
             for validation in validations
         ):
-            fm27_verified |= _FM27_SQUAD_PLANNER_VERIFIED_FIELDS
+            fm27_verified |= _FM27_SQUAD_PLANNER_FRAME_FIELDS
+            if PlayerRecordLayout in matching_layout_types:
+                fm27_verified |= {"SquadPlannerSlot.player_uids"}
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(

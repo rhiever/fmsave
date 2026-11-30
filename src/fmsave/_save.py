@@ -2320,7 +2320,8 @@ class Save:
 
         Available on FM27 with a single human manager. The table
         has 27 slots per season, including empty slots, and preserves depth order.
-        A save with no human manager returns an empty table.
+        A save with no human manager returns an empty table. A recognized save without a
+        planner returns an empty table when the single human manager has no club.
 
         Raises:
             UnsupportedGameError: No planner layout is available, or the manager count is unsupported.
@@ -2362,6 +2363,7 @@ class Save:
                 match.layout,
                 humans_layout.scouting_budget_marker,
                 info.file_name,
+                allow_absent=match.source_schema == humans_schema,
             )
         staff_layout = find_layout(
             StaffLayout, GAME_DB_SECTION, info.section_schemas.get(GAME_DB_SECTION), info.build
@@ -2370,6 +2372,13 @@ class Save:
             if locate_human_header(game_db, selector, staff_layout, require_unique=True) is None:
                 raise layout_mismatch(
                     info.file_name, "the squad planner owner has no unique human person record"
+                )
+            if not groups and self.managed_clubs():
+                raise layout_mismatch(
+                    info.file_name,
+                    "no squad planner lead was found",
+                    HUMANS_SECTION,
+                    share_detail=True,
                 )
             records = context.player_records() if any(any(slots) for slots in groups) else None
         rows = build_squad_planner(groups, records)
