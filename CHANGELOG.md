@@ -28,8 +28,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Preserve valid FM27 sponsorships in a counted club list when a row has unsupported amounts. The affected row is skipped and strict validation still reports the rejected list.
 - Read FM27 affiliate groups while a board search for an affiliate is in progress.
 - Return an empty FM27 squad planner when a recognized save has a single human manager without a club or planner.
+- Read FM27 player match histories that include an additional dated record type.
 
-Thanks to @JR-4B3 for the report and the feature request. Refs #137, #138, #139, #140, #141, #142.
+Thanks to @JR-4B3 for the report and the feature request and @spencergilbert for the report and for help testing. Refs #137, #138, #139, #140, #141, #142, #145.
 
 ## [0.14.10] - 2026-11-29
 

@@ -258,6 +258,7 @@ MATCH_CACHE = replace(
     medical_row_lead_byte=3,
     nullable_suffix_first_marker=b"\x01\x04",
     nullable_suffix_first_date_offset=38,
+    dated_child_widths=(*_FM26_MATCH_CACHE.dated_child_widths, (35, 21)),
 )
 # Populated histories use the FM26 record shape. They are read only while every player's
 # declaration is located and the nonempty ones are exactly the lists decoded.

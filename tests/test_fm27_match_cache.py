@@ -12,6 +12,7 @@ import fmsave.readers.matches as matches_module
 from fmsave._errors import UnsupportedGameError
 from fmsave._layouts import MatchRecordLayout
 from fmsave._layouts.fm26_26_3_2 import MATCH_RECORDS
+from fmsave._layouts.fm27_27_0_0 import MATCH_RECORDS as FM27_MATCH_RECORDS
 from fmsave.readers.match_cache import MatchCacheWalker
 from fmsave.readers.matches import locate_match_records
 from tests.fixtures.game_db import match_list_bytes, match_record_bytes
@@ -65,7 +66,9 @@ def fm27_prefix(*, typed_second: bool = False) -> bytes:
     )
 
 
-def fm27_predecessor(*, medical: bool = False, typed_suffix: bool = False) -> bytes:
+def fm27_predecessor(
+    *, medical: bool = False, typed_suffix: bool = False, dated_child: bytes | None = None
+) -> bytes:
     row = bytearray(b"\x78" * 33)
     row[0] = 3
     row[3] = 0
@@ -75,7 +78,8 @@ def fm27_predecessor(*, medical: bool = False, typed_suffix: bool = False) -> by
     suffix[38:42] = VALID_DATE
     suffix[42] = 0
     suffix_part = bytes(suffix) + bytes(4) if typed_suffix else bytes(5)
-    return b"\x01" + medical_part + b"\x00" + suffix_part
+    dated_part = b"\x00" if dated_child is None else b"\x01" + dated_child + b"\xff\x00"
+    return b"\x01" + medical_part + dated_part + suffix_part
 
 
 @pytest.mark.parametrize(
@@ -225,6 +229,36 @@ def test_declared_mode_reads_a_proven_empty_save_as_no_rows() -> None:
     assert not located
     assert located.history_declarations is not None
     assert located.history_declarations.null == 1
+
+
+@pytest.mark.parametrize(
+    "kind,truncated",
+    [(35, False), (35, True), (36, False)],
+    ids=("supported-type", "truncated", "unknown-type"),
+)
+def test_fm27_history_after_dated_child(kind: int, truncated: bool) -> None:
+    child = bytes(9) + VALID_DATE + bytes((5, kind)) + b"\x61" * 6
+    if truncated:
+        child = child[:-1]
+    first = (
+        fm27_prefix() + fm27_predecessor(typed_suffix=True, dated_child=child) + b"\x00" + bytes(64)
+    )
+    second = (
+        fm27_prefix() + fm27_predecessor() + match_list_bytes(played_record(goals=2), team_id=100)
+    )
+    data = first + second
+    players = synthetic_player_records((ABILITY, len(first) + ABILITY))
+    clock = date(2032, 5, 1)
+    if kind != 35 or truncated:
+        with pytest.raises(UnsupportedGameError, match="declaration"):
+            locate_match_records(data, players, FM27_MATCH_RECORDS, clock)
+        return
+
+    located = locate_match_records(data, players, FM27_MATCH_RECORDS, clock)
+    assert located.history_declarations is not None
+    assert located.history_declarations.null == located.history_declarations.nonempty == 1
+    assert located.lists_found == located.lists_decoded == 1
+    assert [row.goals for row in located[1]] == [2]
 
 
 @pytest.mark.parametrize(
