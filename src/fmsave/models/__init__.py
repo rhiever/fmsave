@@ -1,6 +1,7 @@
 """Public record types."""
 
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
 from fmsave.models.clubs import Club, ClubGender, Team
 from fmsave.models.common import CodedValue, ContractEndSource, TransferValueState
 from fmsave.models.competitions import Competition, CompetitionRound, Stage
@@ -13,7 +14,12 @@ from fmsave.models.contracts import (
     ContractType,
     SquadStatus,
 )
-from fmsave.models.facilities import ClubFacilities, CorporateFacilities
+from fmsave.models.facilities import (
+    AcademyCoaching,
+    ClubFacilities,
+    CorporateFacilities,
+    YouthRecruitment,
+)
 from fmsave.models.finances import FinanceMonth, Sponsorship, SponsorType
 from fmsave.models.fixtures import Fixture
 from fmsave.models.injuries import (
@@ -46,6 +52,7 @@ from fmsave.models.players import (
     Reputation,
     Trait,
 )
+from fmsave.models.promises import PlayerPromise, PromiseKind
 from fmsave.models.rules import (
     CompetitionRules,
     RulesBlockKind,
@@ -79,6 +86,8 @@ from fmsave.models.tactics import (
 )
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import (
+    CoachAssignment,
+    CoachingCategory,
     MentoringGroup,
     TeamTraining,
     TrainingDay,
@@ -86,16 +95,28 @@ from fmsave.models.training import (
     TrainingSession,
     TrainingWeek,
 )
+from fmsave.models.transfer_offers import (
+    TransferAppearanceFee,
+    TransferInstallmentFee,
+    TransferOffer,
+    TransferOfferStatus,
+)
 
 __all__ = [
     "Ability",
+    "AcademyCoaching",
     "AffiliateGroup",
     "Attributes",
+    "BoardRequest",
+    "BoardRequestKind",
+    "BoardRequestStatus",
     "Clause",
     "ClauseKind",
     "Club",
     "ClubFacilities",
     "ClubGender",
+    "CoachAssignment",
+    "CoachingCategory",
     "CodedValue",
     "Competition",
     "CompetitionRound",
@@ -129,10 +150,12 @@ __all__ = [
     "Personality",
     "Player",
     "PlayerMatchStats",
+    "PlayerPromise",
     "PlayerSeasonHistory",
     "PlayerSeasonStats",
     "PlayerSuspension",
     "Positions",
+    "PromiseKind",
     "Reputation",
     "RulesBlockKind",
     "RulesRound",
@@ -170,6 +193,11 @@ __all__ = [
     "TrainingSession",
     "TrainingWeek",
     "Trait",
+    "TransferAppearanceFee",
+    "TransferInstallmentFee",
+    "TransferOffer",
+    "TransferOfferStatus",
     "TransferValueState",
     "TransferWindow",
+    "YouthRecruitment",
 ]

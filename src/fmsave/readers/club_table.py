@@ -20,6 +20,7 @@ class ClubTableRecord:
     footer_start: int
     unique_id: int
     team_counts_start: int
+    youth_ratings: tuple[int, int] | None = None
 
 
 def _steps(data: bytes, position: int, steps: tuple[RecordStep, ...], maximum: int) -> int | None:
@@ -37,6 +38,25 @@ def _steps(data: bytes, position: int, steps: tuple[RecordStep, ...], maximum: i
         if position > len(data):
             return None
     return position
+
+
+def _walk_full_finance(
+    data: bytes, cursor: int, layout: ClubTableLayout
+) -> tuple[int | None, tuple[int, int] | None]:
+    """Walk the full block and read both ratings when the layout identifies them."""
+    steps = layout.full_finance
+    maximum = layout.max_entries
+    if layout.youth_ratings is None:
+        return _steps(data, cursor, steps, maximum), None
+    step_index, ratings_offset = layout.youth_ratings
+    block_start = _steps(data, cursor, steps[:step_index], maximum)
+    if block_start is None:
+        return None, None
+    end = _steps(data, block_start, steps[step_index:], maximum)
+    ratings_at = block_start + ratings_offset
+    if end is None or ratings_at + 2 > end:
+        return None, None
+    return end, (data[ratings_at], data[ratings_at + 1])
 
 
 def club_record(data: bytes, body: int, layout: ClubTableLayout) -> ClubTableRecord | None:
@@ -63,10 +83,11 @@ def club_record(data: bytes, body: int, layout: ClubTableLayout) -> ClubTableRec
         return None
     finance = data[cursor]
     cursor += 1
+    youth_ratings = None
     if finance == layout.base_finance_tag:
         cursor += layout.base_finance_bytes
     elif finance == layout.full_finance_tag:
-        cursor = _steps(data, cursor, layout.full_finance, layout.max_entries)
+        cursor, youth_ratings = _walk_full_finance(data, cursor, layout)
     elif finance != layout.empty_finance_tag:
         return None
     if cursor is None or cursor > len(data):
@@ -76,7 +97,7 @@ def club_record(data: bytes, body: int, layout: ClubTableLayout) -> ClubTableRec
     if cursor is None or cursor + _FOOTER.size > len(data):
         return None
     uid = _FOOTER.unpack_from(data, cursor)[1]
-    return ClubTableRecord(body, cursor, uid, team_counts_start)
+    return ClubTableRecord(body, cursor, uid, team_counts_start, youth_ratings)
 
 
 def walk_club_table(

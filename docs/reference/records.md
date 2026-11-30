@@ -78,6 +78,9 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 .. autoclass:: fmsave.LeagueTableMatch
 .. autoclass:: fmsave.LeagueTableRow
 .. autoclass:: fmsave.TransferWindow
+.. autoclass:: fmsave.TransferOffer
+.. autoclass:: fmsave.TransferAppearanceFee
+.. autoclass:: fmsave.TransferInstallmentFee
 .. autoclass:: fmsave.CompetitionRules
 .. autoclass:: fmsave.RulesRound
 .. autoclass:: fmsave.PlayerMatchStats
@@ -129,6 +132,7 @@ only for the club the save's human manager runs.
 .. autoclass:: fmsave.SetPieceRoutine
 .. autoclass:: fmsave.Selection
 .. autoclass:: fmsave.TeamTraining
+.. autoclass:: fmsave.CoachAssignment
 .. autoclass:: fmsave.TrainingSchedule
 .. autoclass:: fmsave.TrainingWeek
 .. autoclass:: fmsave.TrainingDay
@@ -145,4 +149,24 @@ The field meanings are unconfirmed.
 
 ```{eval-rst}
 .. autoclass:: fmsave.SquadPlannerSlot
+```
+
+## Player promises
+
+`player_promises()` returns the stored promises made by the human manager at the
+club returned by `managed_clubs()`. The FM27 reader returns the player UID, promise kind,
+creation date, and deadline. The progress label and position or role are unavailable.
+
+```{eval-rst}
+.. autoclass:: fmsave.PlayerPromise
+```
+
+## Board requests
+
+`board_requests()` returns pending requests and scheduled work for the managed club in FM27.
+Pending rows carry the request date. In-progress rows carry a start date and expected completion
+date. Coaches Allowed requests can also identify the team they concern.
+
+```{eval-rst}
+.. autoclass:: fmsave.BoardRequest
 ```

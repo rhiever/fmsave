@@ -4,6 +4,36 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-30
+
+### Added
+
+- Export the stored squad morale number for FM27 players.
+- Export FM27 coach assignments per team in training, with staff UIDs, labels for all nine categories, and their raw codes.
+- Export FM27 player promises for managed clubs with player IDs, kind codes, and due dates.
+- Export pending and in-progress FM27 board requests for the managed club with request kinds and dates.
+- Export active FM27 player transfer bids involving a managed club, with both clubs, the proposed date, and fees including installments and appearance payments.
+- Add Academy Coaching and Youth Recruitment to existing FM27 facilities export rows when the save stores those ratings. Raw codes remain available when the label is unknown.
+
+### Changed
+
+- FM27 validation marks player names, club names, ages, birth dates, heights, contract dates, and 7 player attributes verified against in-game screens. Refs #62.
+- FM27 validation marks weekly wages, clause kinds and amounts, and both competition and award bonus amounts verified.
+- Verify monthly income, expenditure, transfer flow, and wage bill against the FM27 club finances screen.
+- Verify player of the match awards and goalkeeper save counts against FM27 player profiles.
+- FM27 validation marks squad planner seasons, slots, and player order verified when a matching layout resolves a ranked player.
+- Register FM27 27.1.1 layouts for club tables, finances, sponsorships, team coaching, and match reports.
+
+### Fixed
+
+- Label Shorts, Training Kit, Shirt Sleeve, and Kit Manufacturer on FM27 sponsorship exports.
+- Preserve valid FM27 sponsorships in a counted club list when a row has unsupported amounts. The affected row is skipped and strict validation still reports the rejected list.
+- Read FM27 affiliate groups while a board search for an affiliate is in progress.
+- Return an empty FM27 squad planner when a recognized save has a single human manager without a club or planner.
+- Read FM27 player match histories that include an additional dated record type.
+
+Thanks to @JR-4B3 for the report and the feature request and @spencergilbert for the report and for help testing. Refs #137, #138, #139, #140, #141, #142, #145.
+
 ## [0.14.10] - 2026-11-29
 
 ### Added

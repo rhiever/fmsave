@@ -34,7 +34,18 @@ from typing import TYPE_CHECKING, Literal
 from fmsave._context import closed_save_error
 from fmsave._errors import ISSUES_URL, FmsaveError, ReaderCheckError, ReaderCheckWarning
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import BoundPair, GateBounds, StaffLayout, registered_layouts
+from fmsave._layouts import (
+    BoundPair,
+    ClubTableLayout,
+    ContractLayout,
+    FinanceChainLayout,
+    GateBounds,
+    PersonBlockLayout,
+    PlayerRecordLayout,
+    StaffLayout,
+    TrainingLayout,
+    registered_layouts,
+)
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -67,13 +78,18 @@ from fmsave._reader_stats import (
     TransferWindowStats,
 )
 from fmsave._status import registered_statuses
+from fmsave.models.squad_planner import SquadPlannerSlot
+from fmsave.readers._common import INTERACTION_MANAGER_SECTION, MANAGER_MANAGER_SECTION
+from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
+from fmsave.readers.promises import PROMISES_SCHEMA
+from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
 
 if TYPE_CHECKING:
     from fmsave._save import Save
 
 
 # FM27 meanings checked against game screens. The global registry describes FM26.
-_FM27_VERIFIED_FIELDS = frozenset(
+_FM27_STAFF_VERIFIED_FIELDS = frozenset(
     {
         "Staff.age",
         "Staff.birth_date",
@@ -104,8 +120,59 @@ _FM27_VERIFIED_FIELDS = frozenset(
         "StaffAttributes.working_with_youngsters",
     }
 )
+_FM27_PLAYER_VERIFIED_FIELDS = frozenset(
+    {
+        "Attributes.acceleration",
+        "Attributes.concentration",
+        "Attributes.dribbling",
+        "Attributes.handling",
+        "Attributes.passing",
+        "Attributes.reflexes",
+        "Attributes.vision",
+        "Clause.kind",
+        "Clause.value",
+        "Contract.award_bonuses",
+        "Contract.clauses",
+        "Contract.competition_bonuses",
+        "Contract.end",
+        "Contract.player_name",
+        "Contract.start",
+        "Contract.wage",
+        "ContractBonus.value",
+        "Player.age",
+        "Player.birth_date",
+        "Player.club_name",
+        "Player.height_cm",
+        "Player.name",
+        "Player.raw_morale",
+    }
+)
+_FM27_FINANCE_VERIFIED_FIELDS = frozenset(
+    {
+        "FinanceMonth.expenditure_excluding_transfers",
+        "FinanceMonth.income_excluding_transfers",
+        "FinanceMonth.net_transfers",
+        "FinanceMonth.total_expenditure",
+        "FinanceMonth.total_income",
+        "FinanceMonth.wage_bill",
+    }
+)
+_FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.player_of_the_match",
+        "PlayerSeasonStats.saves_held",
+        "PlayerSeasonStats.saves_parried",
+        "PlayerSeasonStats.saves_tipped",
+    }
+)
 # The fixture and lookup use the same reference on the registered FM27 calendar.
 _FM27_REFEREE_VERIFIED_FIELDS = frozenset({"Fixture.referee_id", "Official.referee_id"})
+_FM27_ACADEMY_VERIFIED_FIELDS = frozenset(
+    {"ClubFacilities.academy_coaching", "ClubFacilities.youth_recruitment"}
+)
+_FM27_SQUAD_PLANNER_FRAME_FIELDS = frozenset(
+    {"SquadPlannerSlot.season_offset", "SquadPlannerSlot.slot"}
+)
 
 
 # Internal switch: when False, failed checks are still evaluated and reported, but neither
@@ -136,6 +203,7 @@ COMPETITIONS_READER = "competitions"
 FIXTURES_READER = "fixtures"
 OFFICIALS_READER = "officials"
 TRANSFER_WINDOWS_READER = "transfer_windows"
+TRANSFER_OFFERS_READER = "transfer_offers"
 LEAGUE_TABLES_READER = "league_tables"
 COMPETITION_RULES_READER = "competition_rules"
 PLAYER_MATCH_STATS_READER = "player_match_stats"
@@ -158,6 +226,8 @@ TACTICS_READER = "tactics"
 SET_PIECES_READER = "set_pieces"
 SELECTIONS_READER = "selections"
 SQUAD_PLANNER_READER = "squad_planner"
+BOARD_REQUESTS_READER = "board_requests"
+PLAYER_PROMISES_READER = "player_promises"
 TRAINING_READER = "training"
 MENTORING_READER = "mentoring"
 
@@ -327,6 +397,7 @@ _ADVISORY_GATES = frozenset(
         "team_resolved",
         "training_blocks_match_club_teams",
         "training_week_steps",
+        "transfer_offer_people_unresolved",
         "transfer_windows_minimum",
         "with_natural_position",
         "world_not_above_current",
@@ -2919,6 +2990,7 @@ class ReaderValidation:
     Attributes:
         reader: The reader: "clubs", "players", "contracts", "suspensions", "managed_clubs",
             "stages", "competitions", "fixtures", "league_tables", "transfer_windows",
+            "transfer_offers",
             "competition_rules", "player_match_stats", "player_season_stats",
             "player_season_history", "stadiums",
             "finances", "sponsorships", "affiliates", "job_vacancies", "staff", "staff_lists",
@@ -3058,7 +3130,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
     player stats, stadiums, finances, sponsorships, affiliates, job vacancies, staff, staff
     lists, injury types, injury history, training, mentoring, tactics, set pieces, selections,
-    club facilities, on FM27 the squad planner, and on a save with a match report store,
+    club facilities, on FM27 the squad planner, player promises, and board requests when available,
+    and on a save with a match report store,
     the team match stats. The order puts each reader after the ones whose work it reuses, so a shared
     decode that fails is reported where it failed: stadiums follow the fixtures whose calendar
     they read, injury types precede the injury history that names its types, and the two
@@ -3127,12 +3200,19 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     )
     if save_info.game == "FM27":
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
+        if save_info.section_schemas.get(MANAGER_MANAGER_SECTION) == BOARD_REQUESTS_SCHEMA:
+            reader_tables += ((BOARD_REQUESTS_READER, career_save.board_requests),)
+        if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
+            reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
+        if save_info.section_schemas.get(TRANSFER_SECTION) in TRANSFER_SCHEMAS:
+            reader_tables += ((TRANSFER_OFFERS_READER, career_save.transfer_offers),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:
         reader_tables += ((STAFF_CANDIDATES_READER, career_save.staff_candidates),)
     validations: list[ReaderValidation] = []
     failed_passes: dict[str, FmsaveError] = {}
+    planner_has_resolved_rank = False
     # Validation already reports the checks, so suppress their warnings during the run.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ReaderCheckWarning)
@@ -3163,6 +3243,12 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                     failed_passes[shared_pass] = error
                 validations.append(_unsuccessful_validation(reader_name, error))
                 continue
+            if reader_name == SQUAD_PLANNER_READER:
+                planner_has_resolved_rank = any(
+                    isinstance(row, SquadPlannerSlot)
+                    and any(uid is not None for uid in row.player_uids)
+                    for row in table
+                )
             reader_check = career_save._reader_check(reader_name)  # pyright: ignore[reportPrivateUsage]
             validations.append(
                 _completed_validation(reader_name, len(table), table.coverage, reader_check)
@@ -3198,19 +3284,71 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 ),
                 "rejected_rule_candidates": raw_span.rejected_rule_candidates,
             }
-    fm27_verified: frozenset[str] = (
-        _FM27_VERIFIED_FIELDS
-        if save_info.game == "FM27"
+    fm27_verified: frozenset[str] = frozenset()
+    fm27_staff_schema_matches = False
+    if save_info.game == "FM27":
+        game_db_schema = save_info.section_schemas.get("game_db")
+        matching_layout_types = {
+            type(entry.layout)
+            for entry in registered_layouts()
+            if entry.region == "game_db"
+            and entry.build.startswith("27.")
+            and entry.schema == game_db_schema
+        }
+        fm27_staff_schema_matches = StaffLayout in matching_layout_types
+        if fm27_staff_schema_matches:
+            fm27_verified |= _FM27_STAFF_VERIFIED_FIELDS
+        if {PlayerRecordLayout, PersonBlockLayout, ContractLayout} <= matching_layout_types:
+            fm27_verified |= _FM27_PLAYER_VERIFIED_FIELDS
+        if FinanceChainLayout in matching_layout_types:
+            fm27_verified |= _FM27_FINANCE_VERIFIED_FIELDS
+        # The season statistics reader checks its unlisted frame's schema as it reads.
+        if {PlayerRecordLayout, PersonBlockLayout} <= matching_layout_types and any(
+            report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
+        ):
+            fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
+        if planner_has_resolved_rank and any(
+            validation.reader == SQUAD_PLANNER_READER
+            and validation.status == "ok"
+            and (
+                validation.layout is None
+                or validation.layout.schema == validation.layout.save_schema
+            )
+            for validation in validations
+        ):
+            fm27_verified |= _FM27_SQUAD_PLANNER_FRAME_FIELDS
+            if PlayerRecordLayout in matching_layout_types:
+                fm27_verified |= {"SquadPlannerSlot.player_uids"}
+    if save_info.known_build:
+        fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
+    if save_info.game == "FM27" and any(
+        entry.build.startswith("27.")
+        and entry.schema == save_info.section_schemas.get("training_man")
+        and isinstance(entry.layout, TrainingLayout)
+        and entry.layout.coach_assignments_supported
+        for entry in registered_layouts()
+    ):
+        fm27_verified |= {"TeamTraining.coach_assignments", "CoachAssignment.categories"}
+        if fm27_staff_schema_matches:
+            fm27_verified |= {"CoachAssignment.staff_uid"}
+    if (
+        save_info.game == "FM27"
         and any(
             entry.build.startswith("27.")
             and entry.schema == save_info.section_schemas.get("game_db")
-            and isinstance(entry.layout, StaffLayout)
+            and isinstance(entry.layout, ClubTableLayout)
+            and entry.layout.youth_ratings is not None
             for entry in registered_layouts()
         )
-        else frozenset()
-    )
-    if save_info.known_build:
-        fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
+        and any(
+            validation.reader == FACILITIES_READER
+            and validation.status == "ok"
+            and validation.coverage.get("academy_coaching_code", 0) > 0
+            and validation.coverage.get("youth_recruitment_code", 0) > 0
+            for validation in validations
+        )
+    ):
+        fm27_verified |= _FM27_ACADEMY_VERIFIED_FIELDS
     return ValidationReport(
         fmsave_version=__version__,
         python_version=platform.python_version(),

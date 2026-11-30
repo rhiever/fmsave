@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import struct
 
-from fmsave._errors import CorruptSaveError, UnsupportedGameError
+from fmsave._errors import CorruptSaveError, ReaderCheckError, UnsupportedGameError
 from fmsave._layouts import LayoutMatch, SquadPlannerLayout, find_layout
 from fmsave._scan import decode_date
 from fmsave.models.squad_planner import SquadPlannerSlot
@@ -15,6 +15,9 @@ _GROUPS = 4
 _EXPOSED_GROUPS = 3
 _SLOTS = 27
 _SELECTOR_BYTES = 4
+_DATE_BYTES = 4
+_FOOTER_OFFSET = 26
+_SCOUTING_OFFSET = 91
 _SCOUTING_DATE_PLACEHOLDER = b"\x01\x00\x6c\x07"
 
 type PlannerSelectors = tuple[tuple[tuple[int, ...], ...], ...]
@@ -50,7 +53,7 @@ def _qualified_lead(humans: bytes, marker_at: int, layout: SquadPlannerLayout) -
 
 def _planner_start(
     humans: bytes, search_start: int, layout: SquadPlannerLayout, file_name: str
-) -> int:
+) -> int | None:
     start: int | None = None
     marker_at = humans.find(layout.lead_marker, search_start + 14)
     while marker_at >= 0:
@@ -61,11 +64,34 @@ def _planner_start(
                 )
             start = marker_at + 31
         marker_at = humans.find(layout.lead_marker, marker_at + 1)
-    if start is None:
-        raise layout_mismatch(
-            file_name, "no squad planner lead was found", HUMANS_SECTION, share_detail=True
-        )
     return start
+
+
+def _has_only_standalone_scouting_records(
+    humans: bytes, search_start: int, layout: SquadPlannerLayout, scouting_marker: bytes
+) -> bool:
+    """Recognize the two scouting records that remain when the planner block is absent."""
+    if not scouting_marker.endswith(layout.lead_marker):
+        return False
+    marker_in_scouting = len(scouting_marker) - len(layout.lead_marker)
+    marker_at = humans.find(layout.lead_marker, search_start)
+    records = 0
+    while marker_at >= 0:
+        scouting_at = marker_at - marker_in_scouting
+        footer_at = scouting_at - (_SCOUTING_OFFSET - _FOOTER_OFFSET)
+        date_at = marker_at + 29
+        if (
+            footer_at < search_start
+            or not humans.startswith(layout.footer_marker, footer_at)
+            or not humans.startswith(scouting_marker, scouting_at)
+            or not humans.startswith(b"\x07", marker_at + 28)
+            or date_at + _DATE_BYTES > len(humans)
+            or decode_date(humans, date_at) is None
+        ):
+            return False
+        records += 1
+        marker_at = humans.find(layout.lead_marker, marker_at + 1)
+    return records == 2
 
 
 def read_planner_selectors(
@@ -74,9 +100,50 @@ def read_planner_selectors(
     layout: SquadPlannerLayout,
     scouting_marker: bytes,
     file_name: str,
+    *,
+    allow_absent: bool = False,
 ) -> PlannerSelectors:
-    """Walk every counted set. Keep the first set of each of the first three groups."""
+    """Walk all sets, or return no groups for the recognized planner-free shape."""
     offset = _planner_start(humans, search_start, layout, file_name)
+    if offset is None:
+        if (
+            allow_absent
+            and _has_only_standalone_scouting_records(humans, search_start, layout, scouting_marker)
+            and not _has_framed_planner(humans, search_start, layout, scouting_marker, file_name)
+        ):
+            return ()
+        raise layout_mismatch(
+            file_name, "no squad planner lead was found", HUMANS_SECTION, share_detail=True
+        )
+    return _read_planner_groups(humans, offset, layout, scouting_marker, file_name)
+
+
+def _has_framed_planner(
+    humans: bytes,
+    search_start: int,
+    layout: SquadPlannerLayout,
+    scouting_marker: bytes,
+    file_name: str,
+) -> bool:
+    """Detect a complete planner that lacks a recognized lead."""
+    marker_at = humans.find(layout.group_marker, search_start)
+    while marker_at >= 0:
+        try:
+            _read_planner_groups(humans, marker_at, layout, scouting_marker, file_name)
+        except (CorruptSaveError, ReaderCheckError):
+            marker_at = humans.find(layout.group_marker, marker_at + 1)
+        else:
+            return True
+    return False
+
+
+def _read_planner_groups(
+    humans: bytes,
+    offset: int,
+    layout: SquadPlannerLayout,
+    scouting_marker: bytes,
+    file_name: str,
+) -> PlannerSelectors:
     groups: list[tuple[tuple[int, ...], ...]] = []
     label = section_label(file_name, HUMANS_SECTION)
     for group in range(_GROUPS):
@@ -108,9 +175,9 @@ def read_planner_selectors(
             if keep:
                 groups.append(tuple(slots))
     # The following settings anchor the walk's end after all four groups.
-    if not humans.startswith(layout.footer_marker, offset + 26) or not humans.startswith(
-        scouting_marker, offset + 91
-    ):
+    if not humans.startswith(
+        layout.footer_marker, offset + _FOOTER_OFFSET
+    ) or not humans.startswith(scouting_marker, offset + _SCOUTING_OFFSET):
         raise layout_mismatch(file_name, "the squad planner footer is missing", HUMANS_SECTION)
     return tuple(groups)
 

@@ -38,6 +38,7 @@ from fmsave._errors import (
 from fmsave._package import __version__
 from fmsave.checks import ValidationReport, validate_save
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
@@ -53,6 +54,7 @@ from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
 from fmsave.models.players import Player
+from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
 from fmsave.models.season_history import PlayerSeasonHistory
 from fmsave.models.season_stats import PlayerSeasonStats
@@ -63,6 +65,7 @@ from fmsave.models.suspensions import Suspension
 from fmsave.models.tactics import Selection, SetPieceRoutine, Tactic
 from fmsave.models.team_match_stats import TeamMatchStats
 from fmsave.models.training import MentoringGroup, TeamTraining
+from fmsave.models.transfer_offers import TransferOffer
 from fmsave.scouting import SCOUTING_POSITIONS, ScoutedPlayer
 from fmsave.table import Table
 
@@ -682,6 +685,22 @@ def _player_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
     return players if keeps_player is None else filter(keeps_player, players)
 
 
+def _board_request_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    requests = career_save.board_requests()
+    if scope.club_uids is None:
+        return requests
+    keeps_club = _club_uid_filter(career_save, scope)
+    return (row for row in requests if keeps_club(row.club_uid))
+
+
+def _player_promise_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    promises = career_save.player_promises()
+    if scope.club_uids is None:
+        return promises
+    keeps_club = _club_uid_filter(career_save, scope)
+    return (row for row in promises if keeps_club(row.club_uid))
+
+
 def _contract_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     contracts = career_save.contracts()
     keeps_player = _player_filter(scope)
@@ -785,6 +804,11 @@ def _nation_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
     if scope.nation_id is None:
         return nations
     return nations.where(nation_id=scope.nation_id)
+
+
+def _transfer_offer_rows(career_save: fmsave.Save, _scope: _ExportScope) -> Iterable[object]:
+    """The active player bids involving the managed club."""
+    return career_save.transfer_offers()
 
 
 def _transfer_window_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
@@ -1051,6 +1075,12 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     "suspensions": _ExportTable(Suspension, _CLUB_AND_NATION_SCOPES, _suspension_rows),
     "clubs": _ExportTable(Club, _CLUB_AND_NATION_SCOPES, _club_rows),
     "managed-clubs": _ExportTable(ManagedClub, _CLUB_SCOPES, _managed_club_rows),
+    "board-requests": _ExportTable(
+        BoardRequest, _CLUB_SCOPES, _board_request_rows, note=_MANAGED_CLUB_ONLY_NOTE
+    ),
+    "player-promises": _ExportTable(
+        PlayerPromise, _CLUB_SCOPES, _player_promise_rows, note=_MANAGED_CLUB_ONLY_NOTE
+    ),
     "stages": _ExportTable(Stage, _COMPETITION_SCOPES, _stage_rows),
     "competitions": _ExportTable(Competition, _COMPETITION_SCOPES, _competition_rows),
     "nations": _ExportTable(Nation, frozenset({_NATION_SCOPE, _EVERY_ROW_SCOPE}), _nation_rows),
@@ -1060,6 +1090,9 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
         LeagueTable, _EVERY_SCOPE, _league_table_rows, empty_note=_NO_LEAGUE_TABLES_NOTE
     ),
     "transfer-windows": _ExportTable(TransferWindow, _EVERY_ROW_ONLY, _transfer_window_rows),
+    "transfer-offers": _ExportTable(
+        TransferOffer, frozenset({_MANAGED_CLUB_SCOPE}), _transfer_offer_rows
+    ),
     "competition-rules": _ExportTable(
         CompetitionRules, _COMPETITION_SCOPES, _competition_rules_rows, note=_COMPETITION_RULES_NOTE
     ),

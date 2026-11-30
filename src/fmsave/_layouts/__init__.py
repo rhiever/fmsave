@@ -358,8 +358,9 @@ class SponsorChainLayout:
     `balance_offset` is where the club's current balance, a signed 32-bit word, sits in that
     suffix; None on a build where no screen has pinned it.
 
-    `recover_reversed_dates` allows the unaffected rows of an owned list to be read if
-    its only failures are rows whose decoded dates are in reverse order.
+    `recover_reversed_dates` allows partial reads of an owned list with reversed dates.
+    `recover_neighbors_of_unsupported_amounts` allows rows surrounding the supported
+    amount anomaly to be read when the counted club table confirms the list boundary.
     """
 
     prefix_marker: bytes
@@ -392,6 +393,7 @@ class SponsorChainLayout:
     kind_names: tuple[tuple[int, str], ...] = ()
     balance_offset: int | None = None
     recover_reversed_dates: bool = False
+    recover_neighbors_of_unsupported_amounts: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,6 +535,7 @@ class PlayerRecordLayout:
     attribute_field_order: tuple[str, ...]
     edited_ability_maximum: int | None = None
     edited_attribute_maximum: int | None = None
+    morale_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1217,7 +1220,10 @@ class RecordStep:
 
 @dataclass(frozen=True, slots=True)
 class ClubTableLayout:
-    """The counted club table and the steps bounding its variable-length records."""
+    """The counted club table and the steps bounding its variable-length records.
+
+    `youth_ratings` gives the full finance step index and its offset to the two rating bytes.
+    """
 
     header_bytes: int
     count_range: tuple[int, int]
@@ -1234,6 +1240,7 @@ class ClubTableLayout:
     full_finance: tuple[RecordStep, ...]
     after_finance: tuple[RecordStep, ...]
     max_entries: int
+    youth_ratings: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1620,6 +1627,9 @@ class AffiliateGroupLayout:
     to back from `groups_offset`: each is a u32 member count and that many u32 public club
     indexes, in the space `ClubIndex.uid_by_club_index` is keyed on and with no offset of one.
 
+    FM27 has a counted search list at `search_count_offset` before the group count. The group
+    offsets are measured with an empty search list.
+
     The walk consumes exactly the stored count and must end on the section's last byte.
     `group_size_range` is an inclusive corruption cap and nothing more: it is far wider than
     the largest group any save measured holds, and its only job is to stop a count read from
@@ -1629,6 +1639,7 @@ class AffiliateGroupLayout:
     count_offset: int
     groups_offset: int
     group_size_range: tuple[int, int]
+    search_count_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1909,10 +1920,11 @@ class TrainingLayout:
 
     **A team block** is a u32 team id, the byte `block_lead_byte`, a u32 count of
     `block_entry_bytes` entries, each of which the walk requires to start with
-    `block_entry_lead_byte` although nothing else in it is decoded, a u32 count of weekly
-    records, those records, `block_tail_bytes` of tail (not decoded), a u32 count of mentoring
+    `block_entry_lead_byte`, a u32 count of weekly records, those records,
+    `block_tail_bytes` of tail (not decoded), a u32 count of mentoring
     groups, those groups, `block_trailer_bytes` of trailer, and the byte
     `block_terminator` -- except after the last block, which is followed by unrelated data.
+    With `coach_assignments_supported`, the entries carry coach selectors and category flags.
     The trailer is not decoded. FM27 27.0.0 leaves it zero, and 27.0.1 writes a word there on a
     block with mentoring groups; the walk steps over it and counts the blocks where it is not zero.
     The walk reads a block only while the stored team id is a team of the managed club it has
@@ -1998,6 +2010,7 @@ class TrainingLayout:
     mentoring_groups_supported: bool = True
     session_labels_supported: bool = False
     session_code_names: tuple[tuple[int, str], ...] = ()
+    coach_assignments_supported: bool = False
 
     @property
     def week_trailer_bytes(self) -> int:
@@ -2622,9 +2635,9 @@ class _BuildModule(Protocol):
 
 
 def _build_modules() -> tuple[_BuildModule, ...]:
-    from fmsave._layouts import fm26_26_1_0, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0
+    from fmsave._layouts import fm26_26_1_0, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1
 
-    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0)
+    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1)
 
 
 def registered_layouts() -> tuple[LayoutEntry, ...]:

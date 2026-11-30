@@ -11,18 +11,25 @@ import pytest
 import fmsave
 from fmsave._layouts import ClubTableLayout, find_layout
 from fmsave.readers.club_table import walk_club_table
+from fmsave.readers.finances import (
+    _inspect_sponsor_chain,  # pyright: ignore[reportPrivateUsage]
+    find_finance_layouts,
+)
 from tests.fixtures.career import career_finance_rows
 from tests.fixtures.container import SectionFrame, length_prefixed, packed_date, section_body
 from tests.fixtures.finances import (
     chain_gap_bytes,
+    club_finance_bytes,
     finance_chain_bytes,
     sponsor_chain_bytes,
     sponsor_row_bytes,
 )
+from tests.fixtures.game_db import club_record_bytes, game_db_body
 from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.0.0+2486695"
 PATCH_BUILD = "27.1.0+2505117"
+LATEST_BUILD = "27.1.1+2511875"
 UNKNOWN_BUILD = "27.2.0+3000001"
 FINANCE_EXTENSION = b"\x02" + packed_date(1, 1900)
 BALANCE = -123_456
@@ -34,6 +41,7 @@ def club_body(
     extended: bool = False,
     team_id: int = 71001,
     finance_details: bytes = bytes(4 + 72 + 67 + 1),
+    youth_ratings: tuple[int, int] | None = None,
 ) -> bytes:
     prefix = bytes((12 if extended else 0,))
     prefix += struct.pack("<4I", 3, 0xFFFFFFFF, 3, 3) + struct.pack("<I", 77) + bytes(6)
@@ -42,7 +50,10 @@ def club_body(
     if finance == 0:
         money = bytes(45) + sponsor_chain_bytes(())
     elif finance == 1:
-        money = bytes(66) + (bytes(235) + bytes(2)) * 4 + bytes(67) + bytes(1)
+        first_lists = bytes(2) if youth_ratings is None else b"\x01" + bytes(8) + b"\x00"
+        money = bytes(66) + bytes(235) + first_lists + (bytes(235) + bytes(2)) * 3
+        ratings = bytes(youth_ratings) if youth_ratings is not None else bytes(2)
+        money += bytes(24) + ratings + bytes(41) + bytes(1)
         money += finance_details
     else:
         money = sponsor_chain_bytes(())
@@ -75,7 +86,13 @@ def test_fm27_counted_club_records_consume_their_own_footer(finance: int, extend
     )
 
 
-def _club_table(finance_extension: bytes, finance_types: tuple[int, ...] = (0, 1, 2)) -> bytes:
+def _club_table(
+    finance_extension: bytes,
+    finance_types: tuple[int, ...] = (0, 1, 2),
+    *,
+    youth_ratings: tuple[int, int] | None = None,
+    sponsors: tuple[bytes, ...] | None = None,
+) -> bytes:
     sponsor = sponsor_row_bytes(
         sponsor_type=1,
         start=packed_date(200, 2031),
@@ -91,12 +108,17 @@ def _club_table(finance_extension: bytes, finance_types: tuple[int, ...] = (0, 1
     finance_details = (
         finance_chain_bytes(career_finance_rows())
         + chain_gap_bytes(balance=BALANCE, finance_extension=finance_extension)
-        + sponsor_chain_bytes((sponsor,))
+        + sponsor_chain_bytes((sponsor,) if sponsors is None else sponsors)
     )
     data = struct.pack("<IB", len(finance_types), 0)
     for ordinal, finance in enumerate(finance_types):
         uid = 6100 + ordinal * 100
-        data += club_body(finance=finance, team_id=71001 + ordinal, finance_details=finance_details)
+        data += club_body(
+            finance=finance,
+            team_id=71001 + ordinal,
+            finance_details=finance_details,
+            youth_ratings=youth_ratings,
+        )
         data += struct.pack("<III", ordinal, uid, uid)
     return data
 
@@ -106,6 +128,7 @@ def _club_table(finance_extension: bytes, finance_types: tuple[int, ...] = (0, 1
     [
         (BUILD, b"", False, False),
         (PATCH_BUILD, FINANCE_EXTENSION, False, False),
+        (LATEST_BUILD, FINANCE_EXTENSION, False, True),
         (UNKNOWN_BUILD, b"", False, False),
         (UNKNOWN_BUILD, FINANCE_EXTENSION, True, False),
         (UNKNOWN_BUILD, FINANCE_EXTENSION, True, True),
@@ -146,6 +169,156 @@ def test_fm27_club_table_and_finance_readers_share_the_validated_layout(
     assert len(fallback_warnings) == int(fallback)
     if fallback:
         assert PATCH_BUILD in fallback_warnings[0]
+
+
+@pytest.mark.parametrize(
+    ("build", "extension", "ratings", "coaching", "recruitment"),
+    [
+        (BUILD, b"", (11, 15), "adequate", "good"),
+        (UNKNOWN_BUILD, FINANCE_EXTENSION, (8, 30), "unknown", "unknown"),
+    ],
+)
+def test_fm27_facilities_exports_youth_ratings_from_the_walked_club(
+    tmp_path: Path,
+    build: str,
+    extension: bytes,
+    ratings: tuple[int, int],
+    coaching: str,
+    recruitment: str,
+) -> None:
+    humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
+    path = fm27_fragment(
+        tmp_path,
+        build=build,
+        game_db=_club_table(extension, youth_ratings=ratings),
+        managed_club=("Northbridge", 6101),
+        extra_sections=(humans,),
+    )
+    with pytest.warns(UserWarning, match="FM27"), fmsave.open(path) as save:
+        (row,) = save.facilities().to_dicts(json_ready=True)
+    assert row["club_uid"] == 6101
+    assert row["academy_coaching"] == coaching
+    assert row["academy_coaching_code"] == ratings[0]
+    assert row["youth_recruitment"] == recruitment
+    assert row["youth_recruitment_code"] == ratings[1]
+
+
+@pytest.mark.parametrize(
+    ("schema", "extension", "finance_types", "expected"),
+    [
+        (4000, b"", (0, 1, 2), "verified"),
+        (4000, FINANCE_EXTENSION, (0, 1, 2), "verified"),
+        (4001, b"", (0, 1, 2), "unconfirmed"),
+        (4000, b"", (0, 2), "unconfirmed"),
+    ],
+)
+def test_fm27_validation_requires_a_matching_schema_and_a_facilities_decode(
+    tmp_path: Path, schema: int, extension: bytes, finance_types: tuple[int, ...], expected: str
+) -> None:
+    humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
+    path = fm27_fragment(
+        tmp_path,
+        build=UNKNOWN_BUILD,
+        game_db_schema=schema,
+        game_db=_club_table(extension, finance_types, youth_ratings=(11, 15)),
+        extra_sections=(humans,),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning), fmsave.open(path) as save:
+        report = fmsave.validate_save(save)
+    facilities = next(reader for reader in report.readers if reader.reader == "facilities")
+    assert facilities.status == "ok"
+    assert facilities.record_count == int(1 in finance_types)
+    assert facilities.coverage.get("academy_coaching_code", 0) == int(1 in finance_types)
+    assert report.field_statuses["ClubFacilities.academy_coaching"] == expected
+    assert report.field_statuses["ClubFacilities.youth_recruitment"] == expected
+
+
+def _sponsor_with_amounts(total: int, annual: int) -> bytes:
+    return sponsor_row_bytes(
+        sponsor_type=1,
+        start=packed_date(182, 2031),
+        end=packed_date(181, 2034),
+        flag10=1,
+        total=total,
+        u15=0,
+        b17=0,
+        enum18=0,
+        b19=0,
+        annual=annual,
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "extension", "case", "saved_totals"),
+    [
+        (BUILD, b"", "counted", [90_000, 120_000]),
+        (PATCH_BUILD, FINANCE_EXTENSION, "counted", [90_000, 120_000]),
+        (BUILD, b"", "unframed", []),
+        (BUILD, b"", "one_high_bit", []),
+        (BUILD, b"", "bad_tag", []),
+    ],
+)
+def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
+    tmp_path: Path, build: str, extension: bytes, case: str, saved_totals: list[int]
+) -> None:
+    high_total, high_annual = 2**32 - 3_000_000, 2**32 - 1_000_000
+    bad = _sponsor_with_amounts(high_total, 1_000_000 if case == "one_high_bit" else high_annual)
+    after = _sponsor_with_amounts(120_000, 40_000)
+    if case == "bad_tag":
+        after = b"\x03" + after[1:]
+    sponsor_rows = (_sponsor_with_amounts(90_000, 30_000), bad, after)
+    if case == "unframed":
+        game_db = game_db_body(
+            [
+                club_record_bytes(
+                    club_index=1,
+                    uid=6101,
+                    nation_id=3,
+                    fa_nation_id=3,
+                    city_id=77,
+                    name="Northbridge FC",
+                    short_name="Northbridge",
+                    team_ids=(71002,),
+                    trailing_bytes=club_finance_bytes(
+                        rows=career_finance_rows(), sponsors=sponsor_rows
+                    ),
+                )
+            ],
+            [],
+            gap_bytes=256,
+        )
+    else:
+        game_db = _club_table(extension, sponsors=sponsor_rows)
+    humans = SectionFrame("humans", section_body(".dat", 24, bytes(40)))
+    path = fm27_fragment(tmp_path, build=build, game_db=game_db, extra_sections=(humans,))
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        with pytest.warns(fmsave.ReaderCheckWarning, match="sponsor_lists_rejected"):
+            sponsors = save.sponsorships()
+        assert [sponsor.total_value for sponsor in sponsors] == saved_totals
+        assert len(save.finances()) == len(career_finance_rows())
+        report = next(r for r in fmsave.validate_save(save).readers if r.reader == "sponsorships")
+        assert report.status == "failed"
+        assert report.record_count == len(saved_totals)
+        assert report.anomalies["sponsor_lists_rejected"] == 1
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):
+        save.sponsorships()
+
+
+def test_sponsor_recovery_requires_the_exact_declared_count_offset() -> None:
+    bad_row = _sponsor_with_amounts(2**32 - 3_000_000, 2**32 - 1_000_000)
+    data = chain_gap_bytes() + sponsor_chain_bytes((bad_row,))
+    layouts = find_finance_layouts(4000, BUILD)
+    result = _inspect_sponsor_chain(
+        data, 0, len(data), layouts.sponsors, counted_sponsor_count_at=140
+    )
+    assert result is not None
+    assert result.first_row == 140
+    assert not result.valid
+    assert not result.unsupported_amount_rows
 
 
 @pytest.mark.parametrize(("build", "corrupt_footer"), [(UNKNOWN_BUILD, True), (BUILD, False)])

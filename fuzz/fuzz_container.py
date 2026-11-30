@@ -22,6 +22,8 @@ READER_NAMES = (
     "contracts",
     "suspensions",
     "managed_clubs",
+    "board_requests",
+    "player_promises",
     "stages",
     "competitions",
     "nations",
@@ -29,6 +31,7 @@ READER_NAMES = (
     "officials",
     "stadiums",
     "transfer_windows",
+    "transfer_offers",
     "injury_types",
     "injuries",
     "affiliates",
@@ -66,10 +69,15 @@ def seed_inputs() -> list[bytes]:
         career_fragment(duplicate_club_name=True).content,
         career_fragment(manager_between_jobs=True).content,
     ]
+    from tests.test_board_requests import club_block, request, requests_path
     from tests.test_fm27_span_integration import span_fragment
+    from tests.test_player_promises import interaction_body, promise_row, promises_path
 
     with tempfile.TemporaryDirectory() as directory:
-        seeds.append(span_fragment(Path(directory)).read_bytes())
+        root = Path(directory)
+        seeds.append(span_fragment(root).read_bytes())
+        seeds.append(requests_path(root, club_block(request(3014))).read_bytes())
+        seeds.append(promises_path(root, interaction_body(promise_row())).read_bytes())
     return seeds
 
 

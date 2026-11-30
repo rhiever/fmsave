@@ -109,6 +109,23 @@ def test_a_month_row_carries_the_money_the_save_stores(career_save_path: Path) -
     assert months[1].net_transfers == -30_000
 
 
+def test_fm26_finance_statuses_do_not_use_fm27_evidence(career_save_path: Path) -> None:
+    with fmsave.open(career_save_path) as save:
+        report = fmsave.validate_save(save)
+    assert report.game == "FM26"
+    for field_name in (
+        "income_excluding_transfers",
+        "net_transfers",
+        "wage_bill",
+        "expenditure_excluding_transfers",
+        "total_income",
+        "total_expenditure",
+        "transfer_budget_allocated",
+    ):
+        assert fmsave.field_status(FinanceMonth, field_name) == "unconfirmed"
+        assert report.field_statuses[f"FinanceMonth.{field_name}"] == "unconfirmed"
+
+
 def test_the_finance_stats_count_the_rows_and_their_arithmetic(career_save_path: Path) -> None:
     with fmsave.open(career_save_path) as career_save:
         stats = career_finance_stats(career_save)
@@ -1254,15 +1271,19 @@ def test_fm27_finance_failure_preserves_sponsorship_diagnostics(
 
 
 FM27_BUILD = "27.0.0+2486695"
-# The kinds one FM27 club's sponsorship screen displayed a type against.
+# The kinds named by the FM27 sponsorship screen.
 FM27_NAMED_KINDS = (
-    (1, SponsorType.MAIN_KIT),
-    (3, SponsorType.STADIUM),
-    (4, SponsorType.GENERAL),
-    (8, SponsorType.AWAY_KIT),
-    (9, SponsorType.ADDITIONAL_KIT_SPONSOR),
-    (11, SponsorType.BACK_OF_SHIRT),
-    (23, SponsorType.STADIUM),
+    (1, "MAIN_KIT"),
+    (3, "STADIUM"),
+    (4, "GENERAL"),
+    (8, "AWAY_KIT"),
+    (9, "ADDITIONAL_KIT_SPONSOR"),
+    (11, "BACK_OF_SHIRT"),
+    (12, "SHORTS"),
+    (13, "TRAINING_KIT"),
+    (19, "SHIRT_SLEEVE"),
+    (22, "KIT_MANUFACTURER"),
+    (23, "STADIUM"),
 )
 UNNAMED_KIND = 6
 
@@ -1283,9 +1304,9 @@ def sponsors_of_kinds(kinds: Sequence[int], build: str) -> tuple[Sponsorship, ..
 def test_fm27_sponsor_kinds_carry_the_type_their_screen_displayed() -> None:
     kinds = [code for code, _label in FM27_NAMED_KINDS] + [UNNAMED_KIND]
     sponsors = sponsors_of_kinds(kinds, FM27_BUILD)
-    assert [(sponsor.kind.raw, sponsor.kind.label) for sponsor in sponsors] == [
+    assert [(sponsor.kind.raw, sponsor.kind.label.name) for sponsor in sponsors] == [
         *FM27_NAMED_KINDS,
-        (UNNAMED_KIND, SponsorType.UNKNOWN),
+        (UNNAMED_KIND, "UNKNOWN"),
     ]
 
 
@@ -1298,7 +1319,9 @@ def test_fm26_sponsor_kinds_use_only_labels_verified_for_fm26() -> None:
         (12, "SHORTS"),
         (22, "KIT_MANUFACTURER"),
         (3, "UNKNOWN"),
+        (13, "UNKNOWN"),
         (16, "UNKNOWN"),
+        (19, "UNKNOWN"),
     ]
     sponsors = sponsors_of_kinds([code for code, _label in expected], BUILD_STRING)
     assert [(sponsor.kind.raw, sponsor.kind.label.name) for sponsor in sponsors] == expected

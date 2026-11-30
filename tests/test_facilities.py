@@ -85,6 +85,13 @@ def test_facilities_lists_every_club_with_a_series_in_club_index_order(
     assert facilities[1].corporate_facilities == CodedValue(
         label=CorporateFacilities.AVERAGE, raw=ATHLETIC_FACILITY_BYTE
     )
+    assert all(club.academy_coaching is None for club in facilities)
+    assert all(club.youth_recruitment is None for club in facilities)
+
+
+def test_youth_ratings_are_unconfirmed_in_the_fm26_field_registry() -> None:
+    assert fmsave.field_status(ClubFacilities, "academy_coaching") == "unconfirmed"
+    assert fmsave.field_status(ClubFacilities, "youth_recruitment") == "unconfirmed"
 
 
 def one_club_game_db(facility_byte: int) -> bytes:

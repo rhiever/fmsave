@@ -133,6 +133,18 @@ count does not apply or the denominator is zero.
 you manage.
 Selecting another club returns no rows.
 
+Export pending and in-progress FM27 board requests for your club.
+
+```console
+fmsave export career.fm board-requests --managed-club --format json
+```
+
+Export FM27 promise kinds and deadlines for your club.
+
+```console
+fmsave export career.fm player-promises --managed-club --format json
+```
+
 Use `fmsave export career.fm squad-planner --all --format json` to keep each numbered
 slot's player UIDs in depth order, including `null` for unresolved references.
 
@@ -159,3 +171,17 @@ current membership, then export those players' historical rows, including their 
 A valid empty history returns an empty table. A missing or malformed archive or history index
 raises `ReaderCheckError`. Large histories can require substantial memory because the table
 keeps every decoded row.
+
+## Active FM27 transfer bids
+
+Export permanent player transfer bids involving the managed club while they await a response or
+are in the contract phase.
+
+```console
+fmsave export career.fm transfer-offers --managed-club --format json
+```
+
+Each row gives the player, both clubs, the proposed move date, and the base fee. It can also show
+installments, fees tied to league or international appearances, and the seller's share of profit
+on the next sale. All amounts use the save's currency. An empty table means the reader found no
+matching bids.

@@ -5,9 +5,12 @@ from __future__ import annotations
 import dataclasses
 import io
 import struct
+from pathlib import Path
 
 import pytest
 
+import fmsave
+from fmsave import PlayerSeasonStats, field_status
 from fmsave._errors import ReaderCheckError
 from fmsave._layouts import SeasonStatsLayout
 from fmsave._layouts.fm26_26_3_2 import SEASON_STATS as FM26_LAYOUT
@@ -18,9 +21,13 @@ from fmsave.readers.season_stats import (
     decode_season_line,
     walk_season_stats,
 )
-from tests.fixtures.season_stats import ExampleRecord, season_stats_body, stat_line
+from tests.fixtures.container import SectionFrame, section_body, zstd
+from tests.fixtures.season_stats import SECTION_SCHEMA, ExampleRecord, season_stats_body, stat_line
+from tests.test_fm27_experimental import UNREGISTERED_BUILD
+from tests.test_fm27_player_partial import fm27_player_path
 
 OMITTED = ("goals_outside_box", "pressures_attempted", "pressures_completed")
+VERIFIED_FIELDS = ("player_of_the_match", "saves_held", "saves_parried", "saves_tipped")
 
 
 def extended_layout() -> SeasonStatsLayout:
@@ -80,6 +87,61 @@ def test_extended_lines_omit_only_explicitly_unsupported_metrics() -> None:
         assert row.pressures_completed_per_90 is None
         assert row.pass_completion_percent == pytest.approx(70 / 87 * 100)
         assert record_to_dict(row, json_ready=True)["pressures_attempted"] is None
+
+
+def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Path) -> None:
+    with fmsave.open(career_save_path) as save:
+        report = fmsave.validate_save(save)
+    assert report.game == "FM26"
+    for field_name in VERIFIED_FIELDS:
+        assert field_status(PlayerSeasonStats, field_name) == "verified"
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "verified"
+    assert field_status(PlayerSeasonStats, "shots_on_target_faced") == "unconfirmed"
+    assert report.field_statuses["PlayerSeasonStats.shots_on_target_faced"] == "unconfirmed"
+
+
+@pytest.mark.parametrize(
+    ("game_db_schema", "season_schema", "reader_status", "row_count", "field_status_expected"),
+    (
+        (4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (4001, SECTION_SCHEMA, "ok", 2, "unconfirmed"),
+        (4000, SECTION_SCHEMA + 1, "failed", None, "unconfirmed"),
+    ),
+)
+def test_fm27_season_stat_statuses_require_matching_schemas(
+    tmp_path: Path,
+    game_db_schema: int,
+    season_schema: int,
+    reader_status: str,
+    row_count: int | None,
+    field_status_expected: str,
+) -> None:
+    season_body = bytearray(extended_body(key=101))
+    struct.pack_into("<H", season_body, 6, season_schema)
+    span = SectionFrame(
+        "non_pl_hist_ls",
+        section_body(".dat", 5, bytes(16)),
+        unlisted_frames_after=(zstd.compress(bytes(season_body)),),
+    )
+    path = fm27_player_path(
+        tmp_path,
+        build=UNREGISTERED_BUILD,
+        game_db_schema=game_db_schema,
+        extra_sections=(span,),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        report = fmsave.validate_save(save)
+    assert report.game == "FM27"
+    (season_stats,) = [
+        reader for reader in report.readers if reader.reader == "player_season_stats"
+    ]
+    assert season_stats.status == reader_status
+    assert season_stats.record_count == row_count
+    for field_name in VERIFIED_FIELDS:
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == field_status_expected
+    assert report.field_statuses["PlayerSeasonStats.shots_on_target_faced"] == "unconfirmed"
 
 
 def test_fm26_keeps_its_pressures_and_withholds_goals_outside_box() -> None:

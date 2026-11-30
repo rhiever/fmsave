@@ -18,7 +18,12 @@ from collections.abc import Sequence
 from fmsave._layouts import FacilityByteLayout, find_layout
 from fmsave._reader_stats import FacilityStats
 from fmsave.models.common import CodedValue
-from fmsave.models.facilities import ClubFacilities, CorporateFacilities
+from fmsave.models.facilities import (
+    AcademyCoaching,
+    ClubFacilities,
+    CorporateFacilities,
+    YouthRecruitment,
+)
 from fmsave.readers._common import GAME_DB_SECTION
 from fmsave.readers.clubs import ClubIndex, ClubRecordSpan
 from fmsave.readers.finances import FinanceLayouts, locate_finance_chain, searched_record
@@ -37,7 +42,7 @@ def read_club_facilities(
     layout: FacilityByteLayout,
     managed_club_exists: bool,
 ) -> tuple[tuple[ClubFacilities, ...], FacilityStats]:
-    """Every club's facilities rating, in club index order, with what the pass counted.
+    """Facilities ratings in club index order, with what the pass counted.
 
     A club whose record holds no finance chain yields no row, so a save whose clubs keep none
     yields an empty table. A club whose record ends before the rating would sit is counted as
@@ -79,11 +84,18 @@ def read_club_facilities(
             in_range += 1
         elif value == 0 and _unset_block(game_db, rating_offset, unset_margin, span.record_end):
             unset += 1
+        academy = recruitment = None
+        if span.youth_ratings is not None:
+            academy_code, recruitment_code = span.youth_ratings
+            academy = CodedValue.from_raw(AcademyCoaching, academy_code)
+            recruitment = CodedValue.from_raw(YouthRecruitment, recruitment_code)
         rows.append(
             ClubFacilities(
                 club_uid=club.uid,
                 club_name=club.name,
                 corporate_facilities=CodedValue.from_raw(CorporateFacilities, value),
+                academy_coaching=academy,
+                youth_recruitment=recruitment,
             )
         )
     return (

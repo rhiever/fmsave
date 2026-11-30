@@ -63,6 +63,9 @@ class PlayerSeasonStats:
     leading to goals, clean sheets, goals allowed and save percentage. FM26 and FM27
     use the same fields for these statistics.
 
+    Player profiles and squad statistics in FM26 and FM27 confirmed player of the match
+    awards and the counts of saves held, parried, and tipped.
+
     Attributes:
         player_uid: Uid of the player.
         player_name: Denormalised name of player_uid.
@@ -80,13 +83,14 @@ class PlayerSeasonStats:
         minutes: Minutes played.
         rated_appearances: Appearances the game gave a rating.
         average_rating: Average match rating, or None when no appearance was rated.
-        player_of_the_match: Player of the match awards (unconfirmed).
+        player_of_the_match: Player of the match awards.
         goals: Goals.
         assists: Assists.
         expected_goals: Expected goals (xG).
         non_penalty_expected_goals: Expected goals from shots other than penalties (npxG)
             (unconfirmed).
-        expected_assists: Expected assists (xA).
+        expected_assists: Expected assists (xA) as stored. The FM27 profile can show a
+            difference of 0.01.
         shots: Shots.
         shots_on_target: Shots on target.
         shots_outside_box: Shots from outside the box.
@@ -133,9 +137,9 @@ class PlayerSeasonStats:
         mistakes_leading_to_goal: Mistakes leading to a goal.
         clean_sheets: Clean sheets. Usually 0 for an outfield player.
         goals_allowed: Goals conceded as goalkeeper. Usually 0 for an outfield player.
-        saves_held: Saves held; None for an outfield player (unconfirmed).
-        saves_parried: Saves parried; None for an outfield player (unconfirmed).
-        saves_tipped: Saves tipped; None for an outfield player (unconfirmed).
+        saves_held: Saves held. None for an outfield player.
+        saves_parried: Saves parried. None for an outfield player.
+        saves_tipped: Saves tipped. None for an outfield player.
         shots_on_target_faced: Shots on target faced as goalkeeper; None for an outfield player
             (unconfirmed).
         expected_goals_prevented: Expected goals prevented (xGP); negative when a goalkeeper
@@ -517,6 +521,7 @@ register_field_statuses(
         "minutes",
         "rated_appearances",
         "average_rating",
+        "player_of_the_match",
         "goals",
         "assists",
         "expected_goals",
@@ -555,6 +560,9 @@ register_field_statuses(
         "mistakes_leading_to_goal",
         "clean_sheets",
         "goals_allowed",
+        "saves_held",
+        "saves_parried",
+        "saves_tipped",
         "save_percent",
         "goals_allowed_per_90",
         "pass_completion_percent",
@@ -591,7 +599,6 @@ register_field_statuses(
     ),
     unconfirmed=(
         "team_slot",
-        "player_of_the_match",
         "goals_outside_box",
         "free_kick_shots",
         "open_play_crosses_attempted",
@@ -600,9 +607,6 @@ register_field_statuses(
         "key_tackles",
         "blocks",
         "shots_blocked",
-        "saves_held",
-        "saves_parried",
-        "saves_tipped",
         "shots_on_target_faced",
         "expected_goals_prevented",
         "non_penalty_expected_goals",

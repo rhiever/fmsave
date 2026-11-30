@@ -58,16 +58,19 @@ class ClubLayouts:
 
 def find_club_layouts(game_db_schema: int | None, build: str) -> ClubLayouts:
     """Look up the club layouts for a `game_db` schema, falling back to the build."""
+    table = find_layout(ClubTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
     fallback_table = (
         fm27_27_1_0.CLUB_TABLE
-        if build.startswith("27.") and build != fm27_27_1_0.BUILD and build not in known_builds()
+        if build.startswith("27.")
+        and table is not fm27_27_1_0.CLUB_TABLE
+        and build not in known_builds()
         else None
     )
     return ClubLayouts(
         records=find_layout(ClubRecordLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         team_lists=find_layout(TeamListLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         statuses=find_layout(ClubStatusLayout, GAME_DB_SECTION, game_db_schema, build).layout,
-        table=find_layout(ClubTableLayout, GAME_DB_SECTION, game_db_schema, build).layout,
+        table=table,
         fallback_table=fallback_table,
     )
 
@@ -98,6 +101,8 @@ class ClubRecordSpan:
         team_list_end: Offset of the affiliated-team count byte, just past the club's own team
             ids; None when no team list parsed.
         table_bound: Whether the counted table established this record's exact bounds.
+        youth_ratings: Academy coaching and youth recruitment codes when the table walked them.
+        sponsor_count_at: The primary sponsor list count located by the counted table.
     """
 
     club_uid: int
@@ -105,6 +110,8 @@ class ClubRecordSpan:
     record_end: int
     team_list_end: int | None
     table_bound: bool = False
+    youth_ratings: tuple[int, int] | None = None
+    sponsor_count_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -189,6 +196,7 @@ class _ClubRecord:
     short_name: str
     closing_header_at: int | None = None
     team_counts_start: int | None = None
+    youth_ratings: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,6 +341,8 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
             record_end=record_end,
             team_list_end=team_list.affiliate_count_offset,
             table_bound=record.closing_header_at is not None,
+            youth_ratings=record.youth_ratings,
+            sponsor_count_at=record.team_counts_start,
         )
         for record, record_end, team_list in zip(records, record_ends, team_lists, strict=True)
     )
@@ -528,6 +538,7 @@ def _bind_club_table(
                 record_start=row.body_start if ordinal == 0 else start,
                 closing_header_at=row.footer_start,
                 team_counts_start=row.team_counts_start,
+                youth_ratings=row.youth_ratings,
             )
         )
     return bounded, omitted, len(rows), teamless_without_main_nation, table_layout

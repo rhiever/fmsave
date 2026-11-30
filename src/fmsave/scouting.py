@@ -125,7 +125,7 @@ def _scouted_players(players: Iterable[Player], position: str) -> Iterator[Scout
     code = _position_code(position)
     for player in players:
         yield ScoutedPlayer(
-            *(getattr(player, name) for name in _PLAYER_FIELDS), scouting_position=code
+            scouting_position=code, **{name: getattr(player, name) for name in _PLAYER_FIELDS}
         )
 
 

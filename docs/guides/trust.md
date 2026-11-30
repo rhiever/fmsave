@@ -137,13 +137,34 @@ still pass their metadata checks for the save to open. Schema-free regions such 
 calendar use their stored markers. FM27 readers use FM27 layouts. Other game editions need
 their own layouts.
 
-FM27 returns decoded rows with warnings by default. Invalid sponsorship lists are skipped and
-the warning explains the gap in coverage. The validation report lists failed readers and shows FM27 field statuses. For borrowed match
+FM27 returns decoded rows with warnings by default. A sponsorship list with an unreadable row
+still fails strict validation. When the counted club table confirms the list boundary, the reader
+can keep valid sponsorships around a row with unsupported amounts. The validation report lists
+failed readers and shows FM27 field statuses. For borrowed match
 report layouts it also records the layout build and schema. When a reader can report a failure
 reason without including save data, the report includes that reason. On registered builds, it marks the fixture and official
 `referee_id` fields verified. Staff age, birth date,
 and contract end date are verified. The 21 staff ratings added in 0.10.0 are also
-verified against the in-game rating labels. Global field-status labels describe FM26.
+verified against the in-game rating labels. With a matching player database schema, the report marks
+player names, club names, ages, birth dates, heights, contract start and end dates, and 7 player
+attributes verified. It also verifies weekly contract wages, clause kinds and amounts, and
+competition and award bonus amounts. The report marks `Player.raw_morale` verified on matching
+FM27 schemas, based on changes to the squad screen's Morale indicator in FM27 27.1.1. When the
+squad planner reader uses a matching `humans` schema and resolves a ranked player, the report
+marks the planner's season and slot verified. It also marks the player UIDs in depth order
+verified when the player database schema matches. Global field-status labels describe FM26.
+
+FM27 multiplayer saves can open. The squad planner reader needs a single human manager
+because it cannot yet associate each planner with its manager in a multiplayer save.
+
+The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
+when the club database schema matches the finance layout. It marks player of the match awards
+and saves held, parried, and tipped verified when the player database schema matches and the
+season statistics reader validates its section.
+
+The FM27 validation report marks team coach assignments and their checked categories verified
+when the training schema matches a layout that supports coach assignments. The report marks
+staff UIDs for those coaches verified when the staff schema also matches.
 
 fmsave sets no fixed size limit on a save, for FM26 or FM27, so a large database opens however
 big it grows. To refuse a damaged or crafted file before memory is spent, a part of a save

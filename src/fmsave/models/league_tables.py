@@ -62,11 +62,10 @@ class MatchOutcome(StrEnum):
 class LeagueTableSplit:
     """One of a row's four partial records: home, away, first half or second half.
 
-    Every field is unconfirmed. The save's own arithmetic holds on all four (played equals won
-    plus drawn plus lost, and home and away add up to the total, as do the two halves), which
-    is what the block acceptance checks require, but no in-game screen has yet been read back
-    against them, so none of the seven is verified. On FM27 some cup group stages count
-    matches in played that are none of won, drawn or lost.
+    Home and away results and goal counts matched FM27's combined league table for 5 clubs in
+    the same division. The field statuses apply to this shared record type, which also describes
+    both season halves. On FM27 some cup group stages count matches in played that are
+    none of won, drawn, or lost.
 
     Attributes:
         played: Matches played in this split (unconfirmed).

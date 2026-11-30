@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import struct
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from tests.fixtures.club_sections import feeder_body
 
 GAME_DB_SCHEMA = 4000
 FEEDER_SCHEMA = 5
+FM27_BUILD = "27.0.0+2486695"
 MEBIBYTE = 1024 * 1024
 FULL_SIZE_GAME_DB_BYTES = 100 * MEBIBYTE
 SMALL_GAME_DB_BYTES = 1 * MEBIBYTE
@@ -129,6 +131,54 @@ def test_a_clubs_partners_are_its_groups_members_without_itself(career_path: Pat
 def test_a_body_the_walk_cannot_consume_exactly_names_its_section(body: bytes) -> None:
     with pytest.raises(ReaderCheckError, match="'feeder_man'"):
         walk_affiliate_groups(body, LAYOUT, FILE_NAME)
+
+
+# A fictional search with two dates, covering the FM27 prefix before the groups.
+_SEARCH = struct.pack("<HIHHHH12s", 3, 567, 42, 2032, 53, 2032, b"fictional")
+
+
+def feeder_with_searches(searches: bytes, count: int) -> bytes:
+    section = feeder_body(CAREER_GROUPS)
+    return section[:8] + struct.pack("<I", count) + searches + section[12:]
+
+
+@pytest.mark.parametrize("search_count", [0, 1, 2])
+def test_fm27_walk_consumes_search_records_before_affiliate_groups(search_count: int) -> None:
+    layout = find_affiliate_layout(FEEDER_SCHEMA, FM27_BUILD)
+    feeder = feeder_with_searches(_SEARCH * search_count, search_count)
+
+    assert walk_affiliate_groups(feeder, layout, FILE_NAME) == CAREER_GROUPS
+
+
+@pytest.mark.parametrize(
+    ("searches", "count", "reason"),
+    [
+        pytest.param(_SEARCH, 200, "does not fit", id="search count exceeds section bounds"),
+        pytest.param(_SEARCH[:-1], 1, "group 0 claims", id="truncated search"),
+        pytest.param(b"\x04" + _SEARCH[1:], 1, "unsupported record", id="unknown search type"),
+        pytest.param(
+            _SEARCH[:8] + b"\x00\x00" + _SEARCH[10:],
+            1,
+            "unsupported record",
+            id="invalid search date",
+        ),
+        pytest.param(_SEARCH + b"\x00", 1, "group 0 claims", id="unframed groups after search"),
+    ],
+)
+def test_fm27_walk_rejects_unframed_search_or_groups(
+    searches: bytes, count: int, reason: str
+) -> None:
+    layout = find_affiliate_layout(FEEDER_SCHEMA, FM27_BUILD)
+
+    with pytest.raises(ReaderCheckError, match=reason):
+        walk_affiliate_groups(feeder_with_searches(searches, count), layout, FILE_NAME)
+
+
+def test_fm26_walk_keeps_its_original_group_framing() -> None:
+    feeder = feeder_with_searches(_SEARCH, 1)
+
+    with pytest.raises(ReaderCheckError, match="'feeder_man'"):
+        walk_affiliate_groups(feeder, LAYOUT, FILE_NAME)
 
 
 def test_a_header_read_one_byte_late_names_its_section() -> None:

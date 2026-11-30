@@ -23,6 +23,16 @@ from tests.fixtures.container import (
 from tests.fixtures.nations import nation_table_bytes
 
 BUILD = "27.0.0+2486695"
+FM27_FINANCE_FIELDS = frozenset(
+    {
+        "FinanceMonth.expenditure_excluding_transfers",
+        "FinanceMonth.income_excluding_transfers",
+        "FinanceMonth.net_transfers",
+        "FinanceMonth.total_expenditure",
+        "FinanceMonth.total_income",
+        "FinanceMonth.wage_bill",
+    }
+)
 
 
 def fm27_fragment(
@@ -135,6 +145,13 @@ def test_fm27_nations_try_an_unregistered_schema(tmp_path: Path) -> None:
         with pytest.warns(fmsave.UnknownBuildWarning, match="save schema 4001"):
             report = fmsave.validate_save(save)
     assert report.field_statuses["Staff.age"] == "unconfirmed"
+    assert report.field_statuses["Attributes.reflexes"] == "unconfirmed"
+    assert report.field_statuses["Contract.start"] == "unconfirmed"
+    assert report.field_statuses["Contract.wage"] == "unconfirmed"
+    assert report.field_statuses["ContractBonus.value"] == "unconfirmed"
+    assert report.field_statuses["Player.age"] == "unconfirmed"
+    assert report.field_statuses["Player.raw_morale"] == "unconfirmed"
+    assert {report.field_statuses[field] for field in FM27_FINANCE_FIELDS} == {"unconfirmed"}
 
 
 @pytest.mark.parametrize("build", [BUILD, UNREGISTERED_BUILD])
@@ -269,6 +286,29 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     field_statuses = report.to_json_dict()["field_statuses"]
     assert isinstance(field_statuses, dict)
     verified = {
+        "Attributes.acceleration",
+        "Attributes.concentration",
+        "Attributes.dribbling",
+        "Attributes.handling",
+        "Attributes.passing",
+        "Attributes.reflexes",
+        "Attributes.vision",
+        "Clause.kind",
+        "Clause.value",
+        "Contract.award_bonuses",
+        "Contract.clauses",
+        "Contract.competition_bonuses",
+        "Contract.end",
+        "Contract.player_name",
+        "Contract.start",
+        "Contract.wage",
+        "ContractBonus.value",
+        "Player.age",
+        "Player.birth_date",
+        "Player.club_name",
+        "Player.height_cm",
+        "Player.name",
+        "Player.raw_morale",
         "Staff.age",
         "Staff.birth_date",
         "Staff.contract_end",
@@ -299,12 +339,54 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     }
     if build == BUILD:
         verified.update({"Fixture.referee_id", "Official.referee_id"})
+    verified.update(FM27_FINANCE_FIELDS)
     assert {name for name, status in field_statuses.items() if status == "verified"} == verified
     assert set(field_statuses.values()) == {"verified", "unconfirmed"}
     assert fmsave.field_status(fmsave.Staff, "age") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Player, "age") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Contract, "start") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Contract, "wage") == "unconfirmed"
+    assert fmsave.field_status(fmsave.ContractBonus, "value") == "unconfirmed"
     statuses = {reader.reader: reader.status for reader in report.readers}
     assert statuses["nations"] == "ok"
     assert statuses["players"] != "ok"
+
+
+@pytest.mark.parametrize(
+    ("training_schema", "game_db_schema", "assignment_status", "uid_status"),
+    (
+        (32, 4000, "verified", "verified"),
+        (32, 3999, "verified", "unconfirmed"),
+        (31, 4000, "unconfirmed", "unconfirmed"),
+        (None, 4000, "unconfirmed", "unconfirmed"),
+    ),
+)
+def test_fm27_coach_assignment_verification_requires_matching_schemas(
+    tmp_path: Path,
+    training_schema: int | None,
+    game_db_schema: int,
+    assignment_status: str,
+    uid_status: str,
+) -> None:
+    sections = (
+        ()
+        if training_schema is None
+        else (SectionFrame("training_man", section_body(".dat", training_schema, bytes(32))),)
+    )
+    path = fm27_fragment(
+        tmp_path,
+        build=UNREGISTERED_BUILD,
+        game_db_schema=game_db_schema,
+        extra_sections=sections,
+    )
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        field_statuses = fmsave.validate_save(save).field_statuses
+    assert field_statuses["TeamTraining.coach_assignments"] == assignment_status
+    assert field_statuses["CoachAssignment.categories"] == assignment_status
+    assert field_statuses["CoachAssignment.staff_uid"] == uid_status
+    assert field_statuses["CoachAssignment.person_selector"] == "unconfirmed"
 
 
 def fm27_fragment_declaring(

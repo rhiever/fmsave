@@ -37,6 +37,8 @@ from fmsave._scan import decode_date, find_marker, read_length_prefixed_string
 from fmsave.models.common import CodedValue
 from fmsave.models.players import Player
 from fmsave.models.training import (
+    CoachAssignment,
+    CoachingCategory,
     MentoringGroup,
     TeamTraining,
     TrainingDay,
@@ -50,6 +52,9 @@ from fmsave.readers.player_scan import PlayerRecords
 from fmsave.table import Table
 
 _UINT32 = struct.Struct("<I")
+_COACH_ENTRY = struct.Struct("<BI9B")
+
+type _CoachEntry = tuple[int, tuple[int, ...]]
 
 
 def find_training_layout(schema: int | None, build: str) -> TrainingLayout:
@@ -68,6 +73,7 @@ class RawTrainingBlock:
     team_id: int
     weeks: tuple[TrainingWeek, ...]
     groups: tuple[tuple[int, str, tuple[int, ...]], ...]
+    coach_entries: tuple[_CoachEntry, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +285,16 @@ def _block_starts_here(
     return team_id
 
 
+def _read_coach_entries(entries: memoryview) -> tuple[_CoachEntry, ...] | None:
+    """Read the optional assignment list when every selector and flag has the expected shape."""
+    coaches: dict[int, tuple[int, ...]] = {}
+    for _, selector, *flags in _COACH_ENTRY.iter_unpack(entries):
+        if selector in (0, 0xFFFFFFFF) or selector in coaches or max(flags) > 1:
+            return None
+        coaches[selector] = tuple(index for index, checked in enumerate(flags) if checked)
+    return tuple(coaches.items())
+
+
 def walk_training_blocks(
     section: bytes, club_team_ids: frozenset[int], layout: TrainingLayout, file_name: str
 ) -> tuple[tuple[RawTrainingBlock, ...], TrainingWalkCounts]:
@@ -368,7 +384,12 @@ def walk_training_blocks(
         position, trailer_set = _skip_block_trailer(section, position, layout, file_name)
         nonzero_trailers += trailer_set
         seen_team_ids.add(team_id)
-        blocks.append(RawTrainingBlock(team_id, tuple(weeks), tuple(groups)))
+        coaches = (
+            _read_coach_entries(memoryview(section)[entries_offset:weeks_count_offset])
+            if layout.coach_assignments_supported and layout.block_entry_bytes == _COACH_ENTRY.size
+            else None
+        )
+        blocks.append(RawTrainingBlock(team_id, tuple(weeks), tuple(groups), coaches))
         blocks_end = position
         week_count += len(weeks)
         undated_weeks += sum(1 for week in weeks if week.week_start is None)
@@ -488,6 +509,8 @@ def build_training_tables(
     players: Table[Player],
     managed_club_uid: int,
     counts: TrainingWalkCounts,
+    *,
+    coach_uids: Mapping[int, int] | None = None,
 ) -> tuple[tuple[TeamTraining, ...], tuple[MentoringGroup, ...], TrainingStats]:
     """One row per block and one per mentoring group, with their club and player joins.
 
@@ -504,6 +527,7 @@ def build_training_tables(
     player_uids = player_records.uids
     managed_club = club_by_uid.get(managed_club_uid)
     team_rows: list[TeamTraining] = []
+    uid_by_selector: Mapping[int, int] = {} if coach_uids is None else coach_uids
     group_rows: list[MentoringGroup] = []
     member_count = 0
     resolved_count = 0
@@ -513,8 +537,20 @@ def build_training_tables(
         club_uid, team_slot = listed_club if listed_club is not None else (None, None)
         club = None if club_uid is None else club_by_uid.get(club_uid)
         club_name = None if club is None else club.name
+        assignments = None
+        if block.coach_entries is not None:
+            assignments = tuple(
+                CoachAssignment(
+                    uid_by_selector.get(selector),
+                    selector,
+                    tuple(CodedValue.from_raw(CoachingCategory, code) for code in codes),
+                )
+                for selector, codes in block.coach_entries
+            )
         team_rows.append(
-            TeamTraining(block.team_id, club_uid, club_name, team_slot, block.weeks, library)
+            TeamTraining(
+                block.team_id, club_uid, club_name, team_slot, block.weeks, library, assignments
+            )
         )
         for group_number, label, selectors in block.groups:
             member_uids: list[int | None] = []

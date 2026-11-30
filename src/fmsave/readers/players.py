@@ -326,6 +326,8 @@ class PlayerDecoder:
         raw_match_sharpness: int = tail_values[tail_layout.match_sharpness_index]
         raw_condition: int = tail_values[tail_layout.condition_index]
         height_cm: int = tail_values[tail_layout.height_index]
+        morale_offset = layout.morale_offset
+        raw_morale = None if morale_offset is None else game_db[record_offset + morale_offset]
 
         transfer_value, transfer_value_state = _transfer_value(
             transfer_value_raw, layout.transfer_value_placeholder
@@ -445,6 +447,7 @@ class PlayerDecoder:
             loan_end,
             contract,
             suspensions,
+            raw_morale=raw_morale,
         )
         return player, contract
 

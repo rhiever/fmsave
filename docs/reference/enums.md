@@ -27,6 +27,12 @@ label, and the status types that say whether a field's meaning is verified.
 ## Enums
 
 ```{eval-rst}
+.. autoclass:: fmsave.AcademyCoaching
+   :members:
+.. autoclass:: fmsave.BoardRequestKind
+   :members:
+.. autoclass:: fmsave.BoardRequestStatus
+   :members:
 .. autoclass:: fmsave.ClauseKind
    :members:
 .. autoclass:: fmsave.ClubGender
@@ -53,6 +59,8 @@ label, and the status types that say whether a field's meaning is verified.
    :members:
 .. autoclass:: fmsave.Mentality
    :members:
+.. autoclass:: fmsave.PromiseKind
+   :members:
 .. autoclass:: fmsave.RulesBlockKind
    :members:
 .. autoclass:: fmsave.SeasonStatsKind
@@ -70,8 +78,14 @@ label, and the status types that say whether a field's meaning is verified.
    :members:
 .. autoclass:: fmsave.Trait
    :members:
+.. autoclass:: fmsave.CoachingCategory
+   :members:
 .. autoclass:: fmsave.TrainingSession
    :members:
+.. autoclass:: fmsave.TransferOfferStatus
+   :members:
 .. autoclass:: fmsave.TransferValueState
+   :members:
+.. autoclass:: fmsave.YouthRecruitment
    :members:
 ```
