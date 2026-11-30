@@ -481,6 +481,14 @@
         'unknown_rating_raw',
         'entered_at_minute',
       ]),
+      'PlayerPromise': list([
+        'club_uid',
+        'player_uid',
+        'kind',
+        'kind_code',
+        'made_on',
+        'deadline',
+      ]),
       'PlayerSeasonHistory': list([
         'player_uid',
         'player_name',

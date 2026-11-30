@@ -21,6 +21,7 @@ TABLE_RECORD_TYPES = (
     fmsave.Suspension,
     fmsave.Club,
     fmsave.ManagedClub,
+    fmsave.PlayerPromise,
     fmsave.Stage,
     fmsave.Competition,
     fmsave.Nation,

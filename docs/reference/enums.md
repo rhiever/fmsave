@@ -53,6 +53,8 @@ label, and the status types that say whether a field's meaning is verified.
    :members:
 .. autoclass:: fmsave.Mentality
    :members:
+.. autoclass:: fmsave.PromiseKind
+   :members:
 .. autoclass:: fmsave.RulesBlockKind
    :members:
 .. autoclass:: fmsave.SeasonStatsKind
