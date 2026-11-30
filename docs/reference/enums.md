@@ -29,6 +29,10 @@ label, and the status types that say whether a field's meaning is verified.
 ```{eval-rst}
 .. autoclass:: fmsave.AcademyCoaching
    :members:
+.. autoclass:: fmsave.BoardRequestKind
+   :members:
+.. autoclass:: fmsave.BoardRequestStatus
+   :members:
 .. autoclass:: fmsave.ClauseKind
    :members:
 .. autoclass:: fmsave.ClubGender

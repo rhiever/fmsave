@@ -133,6 +133,12 @@ count does not apply or the denominator is zero.
 you manage.
 Selecting another club returns no rows.
 
+Export pending and in-progress FM27 board requests for your club.
+
+```console
+fmsave export career.fm board-requests --managed-club --format json
+```
+
 Export FM27 promise kinds and deadlines for your club.
 
 ```console

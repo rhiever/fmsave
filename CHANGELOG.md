@@ -8,6 +8,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Export FM27 coach assignments per team in training, with staff UIDs, labels for all nine categories, and their raw codes.
 - Export FM27 player promises for managed clubs with player IDs, kind codes, and due dates.
+- Export pending and in-progress FM27 board requests for the managed club with request kinds and dates.
 - Export active FM27 player transfer bids involving a managed club, with both clubs, the proposed date, and fees including installments and appearance payments.
 - Add Academy Coaching and Youth Recruitment to existing FM27 facilities export rows when the save stores those ratings. Raw codes remain available when the label is unknown.
 
@@ -24,7 +25,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Label Shorts, Training Kit, Shirt Sleeve, and Kit Manufacturer on FM27 sponsorship exports.
 - Preserve valid FM27 sponsorships in a counted club list when a row has unsupported amounts. The affected row is skipped and strict validation still reports the rejected list.
 
-Thanks to @JR-4B3 for the report and the feature request. Refs #137, #138, #140, #142.
+Thanks to @JR-4B3 for the report and the feature request. Refs #137, #138, #140, #141, #142.
 
 ## [0.14.10] - 2026-11-29
 

@@ -79,7 +79,8 @@ from fmsave._reader_stats import (
 )
 from fmsave._status import registered_statuses
 from fmsave.models.squad_planner import SquadPlannerSlot
-from fmsave.readers._common import INTERACTION_MANAGER_SECTION
+from fmsave.readers._common import INTERACTION_MANAGER_SECTION, MANAGER_MANAGER_SECTION
+from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
 from fmsave.readers.promises import PROMISES_SCHEMA
 from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
 
@@ -224,6 +225,7 @@ TACTICS_READER = "tactics"
 SET_PIECES_READER = "set_pieces"
 SELECTIONS_READER = "selections"
 SQUAD_PLANNER_READER = "squad_planner"
+BOARD_REQUESTS_READER = "board_requests"
 PLAYER_PROMISES_READER = "player_promises"
 TRAINING_READER = "training"
 MENTORING_READER = "mentoring"
@@ -3126,7 +3128,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
     player stats, stadiums, finances, sponsorships, affiliates, job vacancies, staff, staff
     lists, injury types, injury history, training, mentoring, tactics, set pieces, selections,
-    club facilities, on FM27 the squad planner and player promises when available,
+    club facilities, on FM27 the squad planner, player promises, and board requests when available,
     and on a save with a match report store,
     the team match stats. The order puts each reader after the ones whose work it reuses, so a shared
     decode that fails is reported where it failed: stadiums follow the fixtures whose calendar
@@ -3196,6 +3198,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     )
     if save_info.game == "FM27":
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
+        if save_info.section_schemas.get(MANAGER_MANAGER_SECTION) == BOARD_REQUESTS_SCHEMA:
+            reader_tables += ((BOARD_REQUESTS_READER, career_save.board_requests),)
         if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
             reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
         if save_info.section_schemas.get(TRANSFER_SECTION) in TRANSFER_SCHEMAS:

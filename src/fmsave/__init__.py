@@ -27,6 +27,7 @@ from fmsave.checks import (
     validate_save,
 )
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
 from fmsave.models.clubs import Club, ClubGender, Team
 from fmsave.models.common import CodedValue, ContractEndSource, TransferValueState
 from fmsave.models.competitions import Competition, CompetitionRound, Stage
@@ -140,6 +141,9 @@ __all__ = [
     "AffiliateGroup",
     "AmbiguousNameError",
     "Attributes",
+    "BoardRequest",
+    "BoardRequestKind",
+    "BoardRequestStatus",
     "Clause",
     "ClauseKind",
     "Club",

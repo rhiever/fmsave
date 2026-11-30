@@ -8,6 +8,16 @@
         'club_uids',
         'club_names',
       ]),
+      'BoardRequest': list([
+        'club_uid',
+        'kind',
+        'kind_code',
+        'status',
+        'target_team_id',
+        'requested_on',
+        'started_on',
+        'expected_completion_on',
+      ]),
       'Club': list([
         'uid',
         'name',

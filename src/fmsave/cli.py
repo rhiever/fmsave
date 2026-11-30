@@ -38,6 +38,7 @@ from fmsave._errors import (
 from fmsave._package import __version__
 from fmsave.checks import ValidationReport, validate_save
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
@@ -684,6 +685,14 @@ def _player_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
     return players if keeps_player is None else filter(keeps_player, players)
 
 
+def _board_request_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    requests = career_save.board_requests()
+    if scope.club_uids is None:
+        return requests
+    keeps_club = _club_uid_filter(career_save, scope)
+    return (row for row in requests if keeps_club(row.club_uid))
+
+
 def _player_promise_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     promises = career_save.player_promises()
     if scope.club_uids is None:
@@ -1066,6 +1075,9 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     "suspensions": _ExportTable(Suspension, _CLUB_AND_NATION_SCOPES, _suspension_rows),
     "clubs": _ExportTable(Club, _CLUB_AND_NATION_SCOPES, _club_rows),
     "managed-clubs": _ExportTable(ManagedClub, _CLUB_SCOPES, _managed_club_rows),
+    "board-requests": _ExportTable(
+        BoardRequest, _CLUB_SCOPES, _board_request_rows, note=_MANAGED_CLUB_ONLY_NOTE
+    ),
     "player-promises": _ExportTable(
         PlayerPromise, _CLUB_SCOPES, _player_promise_rows, note=_MANAGED_CLUB_ONLY_NOTE
     ),

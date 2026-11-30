@@ -45,6 +45,7 @@ from fmsave._layouts import (
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
 from fmsave._version import read_save_info
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
@@ -83,6 +84,7 @@ from fmsave.readers._common import (
     INJURY_MANAGER_SECTION,
     INTERACTION_MANAGER_SECTION,
     JOB_CENTRE_SECTION,
+    MANAGER_MANAGER_SECTION,
     MATCH_REPORTS_SECTION,
     MISSING_REFERENCE,
     SAVE_SUMMARY_SECTION,
@@ -96,6 +98,7 @@ from fmsave.readers.affiliates import (
     find_affiliate_layout,
     walk_affiliate_groups,
 )
+from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA, read_board_requests
 from fmsave.readers.clubs import ClubIndex
 from fmsave.readers.facilities import find_facility_layout, read_club_facilities
 from fmsave.readers.finances import find_finance_layouts, read_club_finances
@@ -595,6 +598,50 @@ class Save:
         """
         context = self._context
         return context.cached(MANAGED_CLUBS_TABLE_CACHE_KEY, self._read_managed_clubs)
+
+    def board_requests(self) -> Table[BoardRequest]:
+        """Pending requests and scheduled board work at the first human manager's club.
+
+        Available on FM27 with a supported manager section. The table is empty when the
+        manager has no club or the club has no live board requests.
+
+        Raises:
+            UnsupportedGameError: The game or manager section is unsupported.
+            ReaderCheckError: The manager, club, or request list cannot be located.
+            CorruptSaveError: A required section is damaged.
+            SaveClosedError: The save is closed.
+            SaveChangedError: The file changed on disk after it was opened.
+        """
+        return self._context.cached("table:board_requests", self._read_board_requests)
+
+    def _read_board_requests(self) -> Table[BoardRequest]:
+        context = self._context
+        info = self._info
+        schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
+        if info.game != "FM27" or schema != BOARD_REQUESTS_SCHEMA:
+            raise UnsupportedGameError(
+                f"board requests have no supported layout for {info.game} build {info.build} "
+                f"and manager schema {schema}"
+            )
+        managed = self.managed_clubs()
+        if not managed:
+            return Table((), BoardRequest)
+        clock = info.game_date
+        club_uid = managed[0].club_uid
+        index = context.club_index()
+        selector = next((i for i, uid in index.uid_by_club_index.items() if uid == club_uid), None)
+        teams = index.club_by_uid[club_uid].teams
+        senior = next((team.team_id for team in teams if team.slot == 0), None)
+        if clock is None or selector is None or senior is None:
+            raise layout_mismatch(
+                info.file_name, "the board request club cannot be located", MANAGER_MANAGER_SECTION
+            )
+        team_ids = {team.team_id for team in teams}
+        with context.section(MANAGER_MANAGER_SECTION) as data:
+            rows = read_board_requests(
+                data, club_uid, selector, senior, team_ids, clock, info.file_name
+            )
+        return Table(rows, BoardRequest)
 
     def player_promises(self) -> Table[PlayerPromise]:
         """Saved promises to players from the first human manager at their current club.

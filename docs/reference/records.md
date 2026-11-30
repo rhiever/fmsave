@@ -159,5 +159,14 @@ creation date, and deadline. The progress label and position or role are unavail
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerPromise
-.. autoclass:: fmsave.PromiseKind
+```
+
+## Board requests
+
+`board_requests()` returns pending requests and scheduled work for the managed club in FM27.
+Pending rows carry the request date. In-progress rows carry a start date and expected completion
+date. Coaches Allowed requests can also identify the team they concern.
+
+```{eval-rst}
+.. autoclass:: fmsave.BoardRequest
 ```
