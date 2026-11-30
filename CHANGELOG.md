@@ -11,6 +11,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Changed
 
 - FM27 validation marks player names, club names, ages, birth dates, heights, contract dates, and 7 player attributes verified against in-game screens. Refs #62.
+- Verify monthly income, expenditure, transfer flow, and wage bill against the FM27 club finances screen.
+- Verify player of the match awards and goalkeeper save counts against FM27 player profiles.
+
+### Fixed
+
+- Label Shorts, Training Kit, Shirt Sleeve, and Kit Manufacturer on FM27 sponsorship exports.
 
 ## [0.14.10] - 2026-11-29
 

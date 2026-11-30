@@ -257,7 +257,7 @@ MATCH_RECORDS = replace(
 )
 
 # Keep stored boundary dates unchanged; this build can end a row 1 day before it starts.
-# Kinds one club's sponsorship screen displayed a type against; 3 and 23 both showed Stadium.
+# Sponsorship screens showed Stadium for both 3 and 23.
 # The balance word matched the finances screen's Overall Balance on two careers.
 SPONSOR_CHAINS = replace(
     FM26_SPONSOR_CHAINS,
@@ -272,6 +272,10 @@ SPONSOR_CHAINS = replace(
         (8, "AWAY_KIT"),
         (9, "ADDITIONAL_KIT_SPONSOR"),
         (11, "BACK_OF_SHIRT"),
+        (12, "SHORTS"),
+        (13, "TRAINING_KIT"),
+        (19, "SHIRT_SLEEVE"),
+        (22, "KIT_MANUFACTURER"),
         (23, "STADIUM"),
     ),
 )

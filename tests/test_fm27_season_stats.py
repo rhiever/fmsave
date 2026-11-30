@@ -8,6 +8,7 @@ import struct
 
 import pytest
 
+from fmsave import PlayerSeasonStats, field_status
 from fmsave._errors import ReaderCheckError
 from fmsave._layouts import SeasonStatsLayout
 from fmsave._layouts.fm26_26_3_2 import SEASON_STATS as FM26_LAYOUT
@@ -80,6 +81,20 @@ def test_extended_lines_omit_only_explicitly_unsupported_metrics() -> None:
         assert row.pressures_completed_per_90 is None
         assert row.pass_completion_percent == pytest.approx(70 / 87 * 100)
         assert record_to_dict(row, json_ready=True)["pressures_attempted"] is None
+
+
+@pytest.mark.parametrize(
+    ("field_name", "status"),
+    (
+        ("player_of_the_match", "verified"),
+        ("saves_held", "verified"),
+        ("saves_parried", "verified"),
+        ("saves_tipped", "verified"),
+        ("shots_on_target_faced", "unconfirmed"),
+    ),
+)
+def test_season_stat_statuses_follow_the_fm27_profile(field_name: str, status: str) -> None:
+    assert field_status(PlayerSeasonStats, field_name) == status
 
 
 def test_fm26_keeps_its_pressures_and_withholds_goals_outside_box() -> None:

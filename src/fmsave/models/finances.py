@@ -38,6 +38,8 @@ class SponsorType(IntEnum):
     ADDITIONAL_KIT_SPONSOR = 9
     BACK_OF_SHIRT = 11
     SHORTS = 12
+    TRAINING_KIT = 13
+    SHIRT_SLEEVE = 19
     KIT_MANUFACTURER = 22
 
 
@@ -61,15 +63,15 @@ class FinanceMonth:
         transfer_budget_remaining: What is left of the transfer budget.
         wage_budget_weekly: The wage budget, per week; a club's screen showed this times 52.
         wage_payroll_weekly: The wages being paid, per week; likewise times 52 on the screen.
-        income_excluding_transfers: The month's income other than transfer fees
-            (unconfirmed).
-        net_transfers: The month's transfer flow, **positive for a net spend** (unconfirmed).
-        wage_bill: The month's wage expenditure (unconfirmed).
+        income_excluding_transfers: The month's income other than transfer fees.
+        net_transfers: The month's transfer flow, expressed as a positive number for a net spend.
+        wage_bill: The month's combined wage-related expenditure. On FM27 this included
+            player salaries, staff salaries, bonuses, loyalty bonuses, non-soccer costs,
+            and director emoluments.
         net: The month's income less its expenditure.
-        expenditure_excluding_transfers: The month's expenditure other than transfer fees
-            (unconfirmed).
-        total_income: The month's total income (unconfirmed).
-        total_expenditure: The month's total expenditure (unconfirmed).
+        expenditure_excluding_transfers: The month's expenditure other than transfer fees.
+        total_income: The month's total income.
+        total_expenditure: The month's total expenditure.
     """
 
     club_uid: int
@@ -109,7 +111,8 @@ class Sponsorship:
             zero nor a non-zero value says whether the contract is still running; compare
             `end` with the save's date for that. A running contract is not always counted
             in the screen's sponsorship income either: on one FM27 club an unexpired kind 6
-            row was left out of it.
+            row was left out of it. The screen can also show booked sponsorship income through
+            the current date in its total.
         unknown: Numeric fields with no known meaning (unconfirmed).
         dates_reordered: True when the reader reversed the stored dates of an ended FM27
             contract based on its financial term. In this case, `end` is the stored start
@@ -141,21 +144,15 @@ register_field_statuses(
         "transfer_budget_remaining",
         "wage_budget_weekly",
         "wage_payroll_weekly",
-        "net",
-    ),
-    # The rest are read from known offsets whose meaning no displayed figure has pinned yet,
-    # `transfer_budget_allocated` being the one a screen has ruled a meaning out for.
-    unconfirmed=(
-        "club_uid",
-        "club_name",
-        "transfer_budget_allocated",
         "income_excluding_transfers",
         "net_transfers",
         "wage_bill",
+        "net",
         "expenditure_excluding_transfers",
         "total_income",
         "total_expenditure",
     ),
+    unconfirmed=("club_uid", "club_name", "transfer_budget_allocated"),
 )
 register_field_statuses(
     Sponsorship,
