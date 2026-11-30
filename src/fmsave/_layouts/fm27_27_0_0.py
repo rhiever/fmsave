@@ -184,7 +184,7 @@ SEASON_STATS = replace(
     FM26_SEASON_STATS,
     line_marker=b"\x01\x07",
     line_bytes=155,
-    unsupported_fields=("goals_outside_box", "pressures_attempted", "pressures_completed"),
+    unsupported_fields=("goals_outside_box",),
     require_unique_keys=True,
 )
 

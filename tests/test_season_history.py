@@ -71,6 +71,8 @@ def test_history_decodes_metadata_transfers_and_reuses_rates() -> None:
             rated_appearances=2,
             rating_sum=146,
             expected_goals=1.25,
+            pressures_attempted=36,
+            pressures_completed=14,
         ),
         history_unit(team=70003, year=2029, kind=2, starts=1, minutes=90, assists=2),
     ]
@@ -83,6 +85,8 @@ def test_history_decodes_metadata_transfers_and_reuses_rates() -> None:
     assert isinstance(row, fmsave.PlayerSeasonHistory)
     assert row.competition_reference == 43
     assert (row.average_rating, row.expected_goals, row.goals_per_90) == (7.3, 1.25, 1.5)
+    assert (row.pressures_attempted, row.pressures_completed) == (36, 14)
+    assert (row.pressures_attempted_per_90, row.pressures_completed_per_90) == (18.0, 7.0)
     assert (row.player_name, row.club_uid, row.saves_held) == ("Alex Example", None, None)
     assert counts.rows == 2
     assert counts.unresolved_teams == 2

@@ -54,6 +54,7 @@ from fmsave._layouts import (
     TrainingLayout,
     registered_layouts,
 )
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_PRESSURES_VERIFIED_BUILD
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -172,6 +173,14 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
         "PlayerSeasonStats.saves_held",
         "PlayerSeasonStats.saves_parried",
         "PlayerSeasonStats.saves_tipped",
+    }
+)
+_FM27_PRESSURES_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.pressures_attempted",
+        "PlayerSeasonStats.pressures_attempted_per_90",
+        "PlayerSeasonStats.pressures_completed",
+        "PlayerSeasonStats.pressures_completed_per_90",
     }
 )
 # The fixture and lookup use the same reference on the registered FM27 calendar.
@@ -3353,6 +3362,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
         ):
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
+            if save_info.build == FM27_PRESSURES_VERIFIED_BUILD:
+                fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
         if planner_has_resolved_rank and any(
             validation.reader == SQUAD_PLANNER_READER
             and validation.status == "ok"

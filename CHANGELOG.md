@@ -18,9 +18,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Fixed
 
+- Export pressure attempts and completions in FM27 current-season statistics.
+- Read FM27 transfer offers when a bid contains additional entries before its fee terms.
 - Omit unrecognized save section names from validation reports. The complete section inventory is still available in `fmsave info --json`.
 
-Thanks to @JR-4B3 and @Marsinator for the reports. Refs #128, #138, #140, #142.
+Thanks to @JR-4B3, @Marsinator, @sebheusig, and @spencergilbert for the reports. Refs #128, #138, #140, #142, #147, #148.
 
 ## [0.15.0] - 2026-11-30
 

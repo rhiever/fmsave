@@ -41,7 +41,7 @@ _STATUS_AT = 29
 _SELLER_TEAM_AT = 69
 _SUBMITTED_DATE_AT = 75
 _TRANSFER_DATE_AT = 60
-_TRANSFER_TERMS_FLAG_AT = 126
+_TRANSFER_PRE_TERMS_LIST_AT = 117
 _APPEARANCE_TERM = Struct("<BIB")
 _INSTALLMENT_TERM = Struct("<BIBB")
 _FEE_TERM_TAG = 2
@@ -139,6 +139,10 @@ def _terms_end(data: bytes, flag_at: int, base_end: int, tail_bytes: int, file_n
     return _extended_terms_end(data, cursor, file_name) + tail_bytes
 
 
+def _transfer_terms_flag_at(data: bytes, start: int, file_name: str) -> int:
+    return _counted_items_end(data, start + _TRANSFER_PRE_TERMS_LIST_AT, 20, file_name) + 8
+
+
 def _list_row_end(data: bytes, start: int, file_name: str) -> int:
     cursor = start + 117
     for width in (7, 7, 17, 14, 7):
@@ -157,7 +161,8 @@ def _row_end(data: bytes, start: int, file_name: str) -> int:
         raise _layout_error(file_name, "the transfer row tag is invalid")
     kind = data[start]
     if kind == _TRANSFER_KIND:
-        end = _terms_end(data, start + _TRANSFER_TERMS_FLAG_AT, start + 147, 27, file_name)
+        flag_at = _transfer_terms_flag_at(data, start, file_name)
+        end = _terms_end(data, flag_at, flag_at + 21, 27, file_name)
     elif kind == _LOAN_KIND:
         extended_terms_at = _counted_items_end(data, start + 195, 31, file_name)
         flag_at = _extended_terms_end(data, extended_terms_at, file_name)
@@ -214,13 +219,12 @@ def _appearance_fees(items: bytes) -> tuple[TransferAppearanceFee, ...]:
 
 
 def _bid_fees(
-    data: bytes, row_start: int, file_name: str
+    data: bytes, flag_at: int, file_name: str
 ) -> tuple[
     tuple[TransferInstallmentFee, ...],
     tuple[TransferAppearanceFee, ...],
     tuple[TransferAppearanceFee, ...],
 ]:
-    flag_at = row_start + _TRANSFER_TERMS_FLAG_AT
     if data[flag_at] == 0:
         return (), (), ()
     installments_at = flag_at + len(_OPTIONAL_TERMS_TAG)
@@ -241,8 +245,8 @@ def _bid_fees(
     )
 
 
-def _next_sale_profit_percent(data: bytes, row_start: int, row_end: int) -> int | None:
-    if data[row_start + _TRANSFER_TERMS_FLAG_AT] == 0:
+def _next_sale_profit_percent(data: bytes, flag_at: int, row_end: int) -> int | None:
+    if data[flag_at] == 0:
         return None
     percentages_at = row_end - _PERCENTAGES_FROM_ROW_END
     other_percent, profit_percent = data[percentages_at : percentages_at + 2]
@@ -295,7 +299,8 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
                         )
                     )
             elif seller != MISSING_REFERENCE:
-                installments, league, international = _bid_fees(data, cursor, file_name)
+                flag_at = _transfer_terms_flag_at(data, cursor, file_name)
+                installments, league, international = _bid_fees(data, flag_at, file_name)
                 bids.append(
                     ActiveTransferBid(
                         id=ordinal,
@@ -306,7 +311,7 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
                         appearance_fees=league,
                         installment_fees=installments,
                         international_appearance_fees=international,
-                        next_sale_profit_percent=_next_sale_profit_percent(data, cursor, end),
+                        next_sale_profit_percent=_next_sale_profit_percent(data, flag_at, end),
                         submitted_on=decode_date(data, cursor + _SUBMITTED_DATE_AT),
                         transfer_date=decode_date(data, cursor + _TRANSFER_DATE_AT),
                         status=status,

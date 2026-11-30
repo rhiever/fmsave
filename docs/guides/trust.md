@@ -166,6 +166,9 @@ The FM27 report marks monthly income, expenditure, net transfers, and wage bills
 when the club database schema matches the finance layout. It marks player of the match awards
 and saves held, parried, and tipped verified when the player database schema matches and the
 season statistics reader validates its section.
+With those same checks, the report marks current-season pressures attempted, pressures completed,
+and their per-90 rates verified on FM27 build `27.1.1+2511875`. The report marks those fields
+unconfirmed on other FM27 builds. FM27 archived rows leave these counts and rates empty.
 
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks

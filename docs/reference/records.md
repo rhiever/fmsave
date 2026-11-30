@@ -93,15 +93,17 @@ tables' nation fields to `nation_id`, then use `database_id` with an external na
 
 `player_season_stats()`: each player's current season, one row per competition type and team.
 
-The FM27 reader leaves `goals_outside_box`, `pressures_attempted`, and `pressures_completed` empty.
+FM27 current-season rows include pressures attempted (`Pres A`) and completed (`Pres C`).
+`goals_outside_box` remains empty.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerSeasonStats
    :members:
 ```
 
-`player_season_history()`: archived rows with the same counts and rates. Candidate year and
-competition-reference meanings remain unconfirmed; stored order need not be chronological.
+`player_season_history()`: archived rows use the same statistics model. FM27 archive rows leave
+pressure counts and rates empty. The candidate year and competition reference are unconfirmed,
+and rows may appear out of chronological order.
 See [exporting](../guides/exporting.md) for sparsity and scope details.
 
 ```{eval-rst}

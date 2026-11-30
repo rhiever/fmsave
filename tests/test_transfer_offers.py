@@ -52,6 +52,10 @@ def _bid(
     return bytes(row)
 
 
+def _with_pre_terms_items(row: bytes, *items: bytes) -> bytes:
+    return row[:117] + bytes([len(items)]) + b"".join(items) + row[118:]
+
+
 def _section(
     *primary: bytes,
     linked: tuple[bytes, ...] = (),
@@ -104,6 +108,33 @@ def test_truncated_primary_record_is_a_layout_failure() -> None:
     section = _section(_bid(0)[:126])
     with pytest.raises(ReaderCheckError, match="transfer"):
         read_active_transfer_bids(section, "fiction.fm")
+
+
+def test_truncated_pre_terms_items_are_a_layout_failure() -> None:
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
+
+    row = bytearray(_bid(0))
+    row[117] = 7
+    with pytest.raises(ReaderCheckError, match="transfer terms list is truncated"):
+        read_active_transfer_bids(_section(bytes(row)), "fiction.fm")
+
+
+def test_pre_terms_items_without_optional_terms_preserve_following_lists() -> None:
+    from fmsave.readers.transfer_offers import read_active_transfer_bids
+
+    section = _section(
+        _with_pre_terms_items(_bid(0), bytes(20)),
+        _bid(1, selector=452),
+        linked=(_with_pre_terms_items(_bid(1, selector=452), bytes(range(20)), bytes(20)),),
+        scheduled=(pack("<BHHII", 1, 45, 2042, 1, 452),),
+    )
+    bids, _ = read_active_transfer_bids(section, "fiction.fm")
+    assert [(bid.id, bid.person_selector) for bid in bids] == [(0, 731), (1, 452)]
+    first = bids[0]
+    assert (
+        first.installment_fees == first.appearance_fees == first.international_appearance_fees == ()
+    )
+    assert first.next_sale_profit_percent is None
 
 
 def test_empty_primary_list_is_valid() -> None:
@@ -251,6 +282,7 @@ def _career(
     loans: tuple[bytes, ...] = (),
     linked: tuple[bytes, ...] = (),
     transfer_schema: int = 36,
+    with_pre_terms_items: bool = False,
 ) -> Path:
     clubs = bytearray(pack("<IB", 3, 0))
     for slot, uid in enumerate((6100, 6200, 6300)):
@@ -280,15 +312,19 @@ def _career(
         pack("<BBIBB", 1, 2, 88_700, 30, 10) + b"\x00" + pack("<BBIB", 1, 2, 45_060, 15)
     )
     contract_bid[-22] = 30
+    submitted_bid = _bid(
+        0,
+        selector=101,
+        buyer=71002,
+        seller=71003,
+        fee=382_750,
+        league_appearance_fee=(37_040, 11),
+    )
+    if with_pre_terms_items:
+        submitted_bid = _with_pre_terms_items(submitted_bid, bytes(range(20)))
+        contract_bid = _with_pre_terms_items(bytes(contract_bid), bytes(20), bytes(20))
     offers = _section(
-        _bid(
-            0,
-            selector=101,
-            buyer=71002,
-            seller=71003,
-            fee=382_750,
-            league_appearance_fee=(37_040, 11),
-        ),
+        submitted_bid,
         _bid(1, selector=101, buyer=71001, seller=71003),
         _bid(2, selector=102, buyer=71002, seller=71003),
         _bid(3, selector=106, buyer=71002, seller=71003),
@@ -308,10 +344,20 @@ def _career(
     )
 
 
+@pytest.mark.parametrize(
+    ("with_pre_terms_items", "transfer_schema"),
+    [(False, 36), (True, 35), (True, 36)],
+    ids=["empty-items", "with-items-schema-35", "with-items-schema-36"],
+)
 def test_save_joins_managed_player_offer_and_exports_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    with_pre_terms_items: bool,
+    transfer_schema: int,
 ) -> None:
-    path = _career(tmp_path)
+    path = _career(
+        tmp_path, transfer_schema=transfer_schema, with_pre_terms_items=with_pre_terms_items
+    )
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save:

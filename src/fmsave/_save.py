@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from types import TracebackType
 from typing import NamedTuple, Self, cast
 
@@ -1938,6 +1939,8 @@ class Save:
         with an unconfirmed candidate season year and competition reference. Stored order
         need not be chronological. Detailed counts may be sparse for imported history;
         zeros are returned as stored. Goalkeeper fields use current natural positions.
+        FM27 archive rows leave pressures attempted, pressures completed, and their per-90
+        rates empty.
         A club or nation export scope selects players by their current membership.
 
         The first call also reads players and clubs. Later calls return the cached table.
@@ -1971,6 +1974,13 @@ class Save:
             )
             for player in players
         }
+        stat_layout = find_season_stats_layout(context.info.build)
+        if context.info.game == "FM27":
+            stat_layout = replace(
+                stat_layout,
+                unsupported_fields=stat_layout.unsupported_fields
+                + ("pressures_attempted", "pressures_completed"),
+            )
         with context.section(ARCHIVE_SECTION) as archive:
             rows, stats = build_history(
                 index,
@@ -1979,7 +1989,7 @@ class Save:
                 history_players,
                 club_index.team_to_club,
                 club_index.club_by_uid,
-                find_season_stats_layout(context.info.build),
+                stat_layout,
                 context.info.file_name,
                 layout,
                 omitted_selectors=omitted_selectors,

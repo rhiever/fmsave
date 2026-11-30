@@ -14,6 +14,9 @@ from fmsave import PlayerSeasonStats, field_status
 from fmsave._errors import ReaderCheckError
 from fmsave._layouts import SeasonStatsLayout
 from fmsave._layouts.fm26_26_3_2 import SEASON_STATS as FM26_LAYOUT
+from fmsave._layouts.fm27_27_0_0 import BUILD as BASE_BUILD
+from fmsave._layouts.fm27_27_1_0 import BUILD as PATCH_BUILD
+from fmsave._layouts.fm27_27_1_1 import BUILD as LATEST_BUILD
 from fmsave.export import flatten_dict, record_to_dict, write_csv
 from fmsave.readers.season_stats import (
     SeasonPlayer,
@@ -26,8 +29,13 @@ from tests.fixtures.season_stats import SECTION_SCHEMA, ExampleRecord, season_st
 from tests.test_fm27_experimental import UNREGISTERED_BUILD
 from tests.test_fm27_player_partial import fm27_player_path
 
-OMITTED = ("goals_outside_box", "pressures_attempted", "pressures_completed")
 VERIFIED_FIELDS = ("player_of_the_match", "saves_held", "saves_parried", "saves_tipped")
+PRESSURE_FIELDS = (
+    "pressures_attempted",
+    "pressures_completed",
+    "pressures_attempted_per_90",
+    "pressures_completed_per_90",
+)
 
 
 def extended_layout() -> SeasonStatsLayout:
@@ -35,14 +43,17 @@ def extended_layout() -> SeasonStatsLayout:
         FM26_LAYOUT,
         line_marker=b"\x01\x07",
         line_bytes=155,
-        unsupported_fields=OMITTED,
+        unsupported_fields=("goals_outside_box",),
         require_unique_keys=True,
     )
 
 
+def as_extended_line(line: bytes) -> bytes:
+    return b"\x01\x07" + line[2:] + bytes(range(16))
+
+
 def extended_line() -> bytes:
-    # Distinct, deliberately nonzero values prove omission rather than coincidental zeros.
-    line = bytearray(
+    return as_extended_line(
         stat_line(
             starts=2,
             minutes=180,
@@ -56,8 +67,6 @@ def extended_line() -> bytes:
             passes_completed=70,
         )
     )
-    line[:2] = b"\x01\x07"
-    return bytes(line) + bytes(range(16))
 
 
 def extended_body(*, key: int = 12) -> bytes:
@@ -81,12 +90,53 @@ def test_extended_lines_omit_only_explicitly_unsupported_metrics() -> None:
         assert row.expected_goals == 1.25
         assert row.passes_completed == 70
         assert row.goals_outside_box is None
-        assert row.pressures_attempted is None
-        assert row.pressures_completed is None
-        assert row.pressures_attempted_per_90 is None
-        assert row.pressures_completed_per_90 is None
         assert row.pass_completion_percent == pytest.approx(70 / 87 * 100)
-        assert record_to_dict(row, json_ready=True)["pressures_attempted"] is None
+
+
+def season_stats_span(body: bytes) -> SectionFrame:
+    return SectionFrame(
+        "non_pl_hist_ls",
+        section_body(".dat", 5, bytes(16)),
+        unlisted_frames_after=(zstd.compress(body),),
+    )
+
+
+def test_fm27_season_stats_exports_pressure_counts_and_rates(tmp_path: Path) -> None:
+    played = as_extended_line(
+        stat_line(
+            starts=2,
+            minutes=180,
+            pressures_attempted=314,
+            pressures_completed=315,
+            goals_outside_box=3,
+        )
+    )
+    played_without_pressures = as_extended_line(stat_line(starts=1, minutes=90))
+    unplayed = as_extended_line(stat_line(starts=0, minutes=0))
+    body = season_stats_body(
+        [
+            ExampleRecord(
+                key=101,
+                own_slots=(
+                    None,
+                    played,
+                    played_without_pressures,
+                    unplayed,
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
+            )
+        ]
+    )
+    path = fm27_player_path(tmp_path, build=LATEST_BUILD, extra_sections=(season_stats_span(body),))
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"), fmsave.open(path) as save:
+        played_row, zero_row, unplayed_row = save.player_season_stats().to_dicts(json_ready=True)
+    assert all(row["goals_outside_box"] is None for row in (played_row, zero_row, unplayed_row))
+    assert tuple(played_row[field] for field in PRESSURE_FIELDS) == (314, 315, 157.0, 157.5)
+    assert tuple(zero_row[field] for field in PRESSURE_FIELDS) == (0, 0, 0.0, 0.0)
+    assert tuple(unplayed_row[field] for field in PRESSURE_FIELDS) == (0, 0, None, None)
 
 
 def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Path) -> None:
@@ -101,15 +151,26 @@ def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Pat
 
 
 @pytest.mark.parametrize(
-    ("game_db_schema", "season_schema", "reader_status", "row_count", "field_status_expected"),
     (
-        (4000, SECTION_SCHEMA, "ok", 2, "verified"),
-        (4001, SECTION_SCHEMA, "ok", 2, "unconfirmed"),
-        (4000, SECTION_SCHEMA + 1, "failed", None, "unconfirmed"),
+        "build",
+        "game_db_schema",
+        "season_schema",
+        "reader_status",
+        "row_count",
+        "field_status_expected",
+    ),
+    (
+        (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (BASE_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (PATCH_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (UNREGISTERED_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (LATEST_BUILD, 4001, SECTION_SCHEMA, "ok", 2, "unconfirmed"),
+        (LATEST_BUILD, 4000, SECTION_SCHEMA + 1, "failed", None, "unconfirmed"),
     ),
 )
 def test_fm27_season_stat_statuses_require_matching_schemas(
     tmp_path: Path,
+    build: str,
     game_db_schema: int,
     season_schema: int,
     reader_status: str,
@@ -118,20 +179,13 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
 ) -> None:
     season_body = bytearray(extended_body(key=101))
     struct.pack_into("<H", season_body, 6, season_schema)
-    span = SectionFrame(
-        "non_pl_hist_ls",
-        section_body(".dat", 5, bytes(16)),
-        unlisted_frames_after=(zstd.compress(bytes(season_body)),),
-    )
     path = fm27_player_path(
         tmp_path,
-        build=UNREGISTERED_BUILD,
+        build=build,
         game_db_schema=game_db_schema,
-        extra_sections=(span,),
+        extra_sections=(season_stats_span(bytes(season_body)),),
     )
-    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
-        save = fmsave.open(path)
-    with save:
+    with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"), fmsave.open(path) as save:
         report = fmsave.validate_save(save)
     assert report.game == "FM27"
     (season_stats,) = [
@@ -141,7 +195,13 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     assert season_stats.record_count == row_count
     for field_name in VERIFIED_FIELDS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == field_status_expected
+    for field_name in PRESSURE_FIELDS:
+        assert field_status(PlayerSeasonStats, field_name) == "verified"
+        expected = field_status_expected if build == LATEST_BUILD else "unconfirmed"
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == expected
+        assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
     assert report.field_statuses["PlayerSeasonStats.shots_on_target_faced"] == "unconfirmed"
+    assert report.field_statuses["PlayerSeasonStats.goals_outside_box"] == "unconfirmed"
 
 
 def test_fm26_keeps_its_pressures_and_withholds_goals_outside_box() -> None:
@@ -152,6 +212,7 @@ def test_fm26_keeps_its_pressures_and_withholds_goals_outside_box() -> None:
         shots_outside_box=2,
         goals_outside_box=1,
         pressures_attempted=7,
+        pressures_completed=5,
     )
     body = season_stats_body([ExampleRecord(key=12, own_slots=(line,) + (None,) * 7)])
     rows, _ = build_season_stats(
@@ -164,7 +225,9 @@ def test_fm26_keeps_its_pressures_and_withholds_goals_outside_box() -> None:
     )
     assert FM26_LAYOUT.unsupported_fields == ("goals_outside_box",)
     assert rows[0].pressures_attempted == 7
+    assert rows[0].pressures_completed == 5
     assert rows[0].pressures_attempted_per_90 == 7
+    assert rows[0].pressures_completed_per_90 == 5
     assert rows[0].shots_outside_box == 2
     assert rows[0].goals_outside_box is None
     assert record_to_dict(rows[0], json_ready=True)["goals_outside_box"] is None
