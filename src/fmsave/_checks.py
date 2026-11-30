@@ -36,6 +36,7 @@ from fmsave._errors import ISSUES_URL, FmsaveError, ReaderCheckError, ReaderChec
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import (
     BoundPair,
+    ClubTableLayout,
     ContractLayout,
     FinanceChainLayout,
     GateBounds,
@@ -163,6 +164,9 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
 )
 # The fixture and lookup use the same reference on the registered FM27 calendar.
 _FM27_REFEREE_VERIFIED_FIELDS = frozenset({"Fixture.referee_id", "Official.referee_id"})
+_FM27_ACADEMY_VERIFIED_FIELDS = frozenset(
+    {"ClubFacilities.academy_coaching", "ClubFacilities.youth_recruitment"}
+)
 
 
 # Internal switch: when False, failed checks are still evaluated and reported, but neither
@@ -3298,6 +3302,24 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         fm27_verified |= {"TeamTraining.coach_assignments", "CoachAssignment.categories"}
         if fm27_staff_schema_matches:
             fm27_verified |= {"CoachAssignment.staff_uid"}
+    if (
+        save_info.game == "FM27"
+        and any(
+            entry.build.startswith("27.")
+            and entry.schema == save_info.section_schemas.get("game_db")
+            and isinstance(entry.layout, ClubTableLayout)
+            and entry.layout.youth_ratings is not None
+            for entry in registered_layouts()
+        )
+        and any(
+            validation.reader == FACILITIES_READER
+            and validation.status == "ok"
+            and validation.coverage.get("academy_coaching_code", 0) > 0
+            and validation.coverage.get("youth_recruitment_code", 0) > 0
+            for validation in validations
+        )
+    ):
+        fm27_verified |= _FM27_ACADEMY_VERIFIED_FIELDS
     return ValidationReport(
         fmsave_version=__version__,
         python_version=platform.python_version(),

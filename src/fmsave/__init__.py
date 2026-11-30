@@ -39,7 +39,12 @@ from fmsave.models.contracts import (
     ContractType,
     SquadStatus,
 )
-from fmsave.models.facilities import ClubFacilities, CorporateFacilities
+from fmsave.models.facilities import (
+    AcademyCoaching,
+    ClubFacilities,
+    CorporateFacilities,
+    YouthRecruitment,
+)
 from fmsave.models.finances import FinanceMonth, Sponsorship, SponsorType
 from fmsave.models.fixtures import Fixture
 from fmsave.models.injuries import (
@@ -126,6 +131,7 @@ __all__ = [
     "OUTPUT_SCHEMA_VERSION",
     "SCOUTING_POSITIONS",
     "Ability",
+    "AcademyCoaching",
     "AffiliateGroup",
     "AmbiguousNameError",
     "Attributes",
@@ -237,6 +243,7 @@ __all__ = [
     "UnknownBuildWarning",
     "UnsupportedGameError",
     "ValidationReport",
+    "YouthRecruitment",
     "__version__",
     "field_status",
     "open",

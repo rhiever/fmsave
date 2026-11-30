@@ -29,6 +29,10 @@
         'club_name',
         'corporate_facilities',
         'corporate_facilities_code',
+        'academy_coaching',
+        'academy_coaching_code',
+        'youth_recruitment',
+        'youth_recruitment_code',
       ]),
       'Competition': list([
         'id',

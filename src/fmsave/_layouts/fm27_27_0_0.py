@@ -144,6 +144,7 @@ NATION_BOUNDS = replace(
 )
 CLUB_TABLE = replace(
     FM26_CLUB_TABLE,
+    youth_ratings=(13, 24),
     full_finance=(replace(FM26_CLUB_TABLE.full_finance[0], lead_bytes=66),)
     + FM26_CLUB_TABLE.full_finance[1:],
     after_finance=tuple(

@@ -1217,7 +1217,10 @@ class RecordStep:
 
 @dataclass(frozen=True, slots=True)
 class ClubTableLayout:
-    """The counted club table and the steps bounding its variable-length records."""
+    """The counted club table and the steps bounding its variable-length records.
+
+    `youth_ratings` gives the full finance step index and its offset to the two rating bytes.
+    """
 
     header_bytes: int
     count_range: tuple[int, int]
@@ -1234,6 +1237,7 @@ class ClubTableLayout:
     full_finance: tuple[RecordStep, ...]
     after_finance: tuple[RecordStep, ...]
     max_entries: int
+    youth_ratings: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)

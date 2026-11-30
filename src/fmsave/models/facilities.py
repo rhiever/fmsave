@@ -1,9 +1,8 @@
-"""The corporate facilities rating a club's own record carries.
+"""The facilities ratings a club's own record carries.
 
 One row per club that keeps a monthly finance series, which is the clubs of the one or two
-league nations a save tracks rather than every club it holds. The value is the rating the
-game's Facilities screen shows as a word on its Corporate line, and the save keeps it as a
-small number with no text beside it.
+league nations a save tracks rather than every club it holds. The game's Facilities screen shows the
+corporate rating as a word, and the save keeps it as a number.
 
 **Every code from 0 to 20 has a word.** Nineteen were read off a club's own Facilities
 screen, one club per code, and the words rise with the number: several numbers share a word,
@@ -12,8 +11,8 @@ because they are bracketed, not because a pattern was extrapolated. A code outsi
 is `UNKNOWN` and keeps its raw number: a word nobody has seen displayed is silently wrong where
 a raw number is plainly incomplete.
 
-The screen's other facility lines -- the stadium, the pitch, the training and youth grounds,
-the academy -- have no candidate byte anywhere near this one, so nothing here reads them.
+The counted FM27 club table also supplies both academy ratings when the club stores them.
+Each academy code keeps its raw value, with labels for the codes matched to screen text.
 """
 
 from __future__ import annotations
@@ -86,6 +85,42 @@ _FURTHER_CODES: Mapping[int, CorporateFacilities] = MappingProxyType(
 )
 
 
+class AcademyCoaching(IntEnum):
+    """The club's Academy Coaching rating as shown in Facilities."""
+
+    UNKNOWN = -1
+    AVERAGE = 9
+    ADEQUATE = 11
+    EXCELLENT = 17
+    EXCEPTIONAL = 20
+
+    @classmethod
+    def _missing_(cls, value: object) -> AcademyCoaching | None:
+        if value == 13:
+            return cls.ADEQUATE
+        if value == 18:
+            return cls.EXCELLENT
+        return None
+
+
+class YouthRecruitment(IntEnum):
+    """The club's Youth Recruitment rating as shown in Facilities."""
+
+    UNKNOWN = -1
+    ABOVE_AVERAGE = 12
+    GOOD = 15
+    EXCELLENT = 18
+    EXCEPTIONAL = 20
+
+    @classmethod
+    def _missing_(cls, value: object) -> YouthRecruitment | None:
+        if value == 13:
+            return cls.ABOVE_AVERAGE
+        if value == 19:
+            return cls.EXCELLENT
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class ClubFacilities:
     """One club's facility ratings, as its own record stores them.
@@ -96,18 +131,20 @@ class ClubFacilities:
         corporate_facilities: How good the club's corporate facilities are. Every code from 0
             to 20 carries a word, and a code outside that range is UNKNOWN with the raw number
             kept. A club that stores no rating reads NONE with raw 0, as its screen shows.
+        academy_coaching: The Academy Coaching rating, or None when unavailable (unconfirmed).
+        youth_recruitment: The Youth Recruitment rating, or None when unavailable (unconfirmed).
     """
 
     club_uid: int
     club_name: str
     corporate_facilities: CodedValue[CorporateFacilities]
+    academy_coaching: CodedValue[AcademyCoaching] | None = None
+    youth_recruitment: CodedValue[YouthRecruitment] | None = None
 
 
-# The rating is read from a fixed offset past the end of the club's own finance chain, and a
-# club's screen named what the field is, so the field is verified even where a label is not.
-# The club key and its name are the finance reader's, and carry that reader's status.
+# The global registry describes FM26. An FM27 validation report can verify the academy ratings.
 register_field_statuses(
     ClubFacilities,
     verified=("corporate_facilities",),
-    unconfirmed=("club_uid", "club_name"),
+    unconfirmed=("club_uid", "club_name", "academy_coaching", "youth_recruitment"),
 )

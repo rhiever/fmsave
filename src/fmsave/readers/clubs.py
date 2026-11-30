@@ -98,6 +98,7 @@ class ClubRecordSpan:
         team_list_end: Offset of the affiliated-team count byte, just past the club's own team
             ids; None when no team list parsed.
         table_bound: Whether the counted table established this record's exact bounds.
+        youth_ratings: Academy coaching and youth recruitment codes when the table walked them.
     """
 
     club_uid: int
@@ -105,6 +106,7 @@ class ClubRecordSpan:
     record_end: int
     team_list_end: int | None
     table_bound: bool = False
+    youth_ratings: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -189,6 +191,7 @@ class _ClubRecord:
     short_name: str
     closing_header_at: int | None = None
     team_counts_start: int | None = None
+    youth_ratings: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,6 +336,7 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
             record_end=record_end,
             team_list_end=team_list.affiliate_count_offset,
             table_bound=record.closing_header_at is not None,
+            youth_ratings=record.youth_ratings,
         )
         for record, record_end, team_list in zip(records, record_ends, team_lists, strict=True)
     )
@@ -528,6 +532,7 @@ def _bind_club_table(
                 record_start=row.body_start if ordinal == 0 else start,
                 closing_header_at=row.footer_start,
                 team_counts_start=row.team_counts_start,
+                youth_ratings=row.youth_ratings,
             )
         )
     return bounded, omitted, len(rows), teamless_without_main_nation, table_layout

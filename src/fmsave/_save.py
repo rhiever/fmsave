@@ -2017,7 +2017,7 @@ class Save:
         )
 
     def facilities(self) -> Table[ClubFacilities]:
-        """Every club's corporate facilities rating, in club index order.
+        """Club facilities ratings in club index order.
 
         **The clubs are the ones `finances()` covers**, because the rating is stored behind a
         club's monthly finance chain and only the clubs of the one or two league nations a save
@@ -2031,9 +2031,9 @@ class Save:
         and 1 Basic to 20 Excellent; FM27 screens named 0, 3, 4 and 16 and FM26 screens the
         rest. Two more, 8 and 14, carry the word of the codes either side of them, each of
         which a screen displayed the same word for. A code above 20 reads UNKNOWN with the raw
-        number kept, rather than taking a word from where it sits. The screen's other facility
-        lines, the stadium and pitch, the training and youth grounds and the academy, are not
-        stored anywhere near this byte and are not read at all.
+        number kept. For FM27, this table also reads `academy_coaching` and `youth_recruitment`
+        when a club record stores those ratings. Codes without a matched label retain their raw
+        value as UNKNOWN. Missing ratings are None.
 
         The table is read on the first call; later calls return the same table.
 

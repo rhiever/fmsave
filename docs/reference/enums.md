@@ -27,6 +27,8 @@ label, and the status types that say whether a field's meaning is verified.
 ## Enums
 
 ```{eval-rst}
+.. autoclass:: fmsave.AcademyCoaching
+   :members:
 .. autoclass:: fmsave.ClauseKind
    :members:
 .. autoclass:: fmsave.ClubGender
@@ -79,5 +81,7 @@ label, and the status types that say whether a field's meaning is verified.
 .. autoclass:: fmsave.TransferOfferStatus
    :members:
 .. autoclass:: fmsave.TransferValueState
+   :members:
+.. autoclass:: fmsave.YouthRecruitment
    :members:
 ```

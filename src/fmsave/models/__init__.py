@@ -13,7 +13,12 @@ from fmsave.models.contracts import (
     ContractType,
     SquadStatus,
 )
-from fmsave.models.facilities import ClubFacilities, CorporateFacilities
+from fmsave.models.facilities import (
+    AcademyCoaching,
+    ClubFacilities,
+    CorporateFacilities,
+    YouthRecruitment,
+)
 from fmsave.models.finances import FinanceMonth, Sponsorship, SponsorType
 from fmsave.models.fixtures import Fixture
 from fmsave.models.injuries import (
@@ -93,6 +98,7 @@ from fmsave.models.transfer_offers import TransferAppearanceFee, TransferOffer, 
 
 __all__ = [
     "Ability",
+    "AcademyCoaching",
     "AffiliateGroup",
     "Attributes",
     "Clause",
@@ -183,4 +189,5 @@ __all__ = [
     "TransferOfferStatus",
     "TransferValueState",
     "TransferWindow",
+    "YouthRecruitment",
 ]
