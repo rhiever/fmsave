@@ -72,6 +72,7 @@ from fmsave.models.players import (
     Reputation,
     Trait,
 )
+from fmsave.models.promises import PlayerPromise, PromiseKind
 from fmsave.models.rules import (
     CompetitionRules,
     RulesBlockKind,
@@ -174,10 +175,12 @@ __all__ = [
     "Personality",
     "Player",
     "PlayerMatchStats",
+    "PlayerPromise",
     "PlayerSeasonHistory",
     "PlayerSeasonStats",
     "PlayerSuspension",
     "Positions",
+    "PromiseKind",
     "ReaderCheck",
     "ReaderCheckError",
     "ReaderCheckWarning",

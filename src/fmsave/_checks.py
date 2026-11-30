@@ -76,6 +76,7 @@ from fmsave._reader_stats import (
     TransferWindowStats,
 )
 from fmsave._status import registered_statuses
+from fmsave.readers._common import INTERACTION_MANAGER_SECTION
 
 if TYPE_CHECKING:
     from fmsave._save import Save
@@ -193,6 +194,7 @@ TACTICS_READER = "tactics"
 SET_PIECES_READER = "set_pieces"
 SELECTIONS_READER = "selections"
 SQUAD_PLANNER_READER = "squad_planner"
+PLAYER_PROMISES_READER = "player_promises"
 TRAINING_READER = "training"
 MENTORING_READER = "mentoring"
 
@@ -3093,7 +3095,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
     player stats, stadiums, finances, sponsorships, affiliates, job vacancies, staff, staff
     lists, injury types, injury history, training, mentoring, tactics, set pieces, selections,
-    club facilities, on FM27 the squad planner, and on a save with a match report store,
+    club facilities, on FM27 the squad planner and player promises when available,
+    and on a save with a match report store,
     the team match stats. The order puts each reader after the ones whose work it reuses, so a shared
     decode that fails is reported where it failed: stadiums follow the fixtures whose calendar
     they read, injury types precede the injury history that names its types, and the two
@@ -3162,6 +3165,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     )
     if save_info.game == "FM27":
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
+        if INTERACTION_MANAGER_SECTION in save_info.section_schemas:
+            reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:

@@ -65,29 +65,31 @@ Write one table of a save. Choose exactly one scope: --club, --managed-club,
 positional arguments:
   SAVE                  path to a .fm save file
   TABLE                 the table to write: players, contracts, suspensions,
-                        clubs, managed-clubs, stages, competitions, nations,
-                        fixtures, officials, league-tables, transfer-windows,
-                        competition-rules, player-match-stats, team-match-
-                        stats, player-season-stats, player-season-history,
-                        stadiums, finances, sponsorships, facilities,
-                        affiliates, job-vacancies, staff, staff-lists, injury-
-                        types, injuries, training, mentoring, squad-planner,
-                        tactics, set-pieces, selections; competition-rules (a
-                        rules block's competition is read from the table
-                        stored after it, so --competition returns only the
-                        blocks that link to one); player-season-stats (a club
-                        or nation scope keeps its current players, including
-                        their rows for other teams this season); player-
-                        season-history (club and nation scopes select players
-                        by current membership); training (only the manager's
-                        own club has these, so any other club returns no
-                        rows); mentoring (only the manager's own club has
-                        these, so any other club returns no rows); tactics
-                        (only the manager's own club has these, so any other
-                        club returns no rows); set-pieces (only the manager's
-                        own club has these, so any other club returns no
-                        rows); selections (only the manager's own club has
-                        these, so any other club returns no rows)
+                        clubs, managed-clubs, player-promises, stages,
+                        competitions, nations, fixtures, officials, league-
+                        tables, transfer-windows, competition-rules, player-
+                        match-stats, team-match-stats, player-season-stats,
+                        player-season-history, stadiums, finances,
+                        sponsorships, facilities, affiliates, job-vacancies,
+                        staff, staff-lists, injury-types, injuries, training,
+                        mentoring, squad-planner, tactics, set-pieces,
+                        selections; player-promises (only the manager's own
+                        club has these, so any other club returns no rows);
+                        competition-rules (a rules block's competition is read
+                        from the table stored after it, so --competition
+                        returns only the blocks that link to one); player-
+                        season-stats (a club or nation scope keeps its current
+                        players, including their rows for other teams this
+                        season); player-season-history (club and nation scopes
+                        select players by current membership); training (only
+                        the manager's own club has these, so any other club
+                        returns no rows); mentoring (only the manager's own
+                        club has these, so any other club returns no rows);
+                        tactics (only the manager's own club has these, so any
+                        other club returns no rows); set-pieces (only the
+                        manager's own club has these, so any other club
+                        returns no rows); selections (only the manager's own
+                        club has these, so any other club returns no rows)
 
 options:
   -h, --help            show this help message and exit
@@ -103,7 +105,8 @@ options:
   --columns NAMES       comma-separated flat column names to write, in this
                         order
   --scouting-position {GK,CB,FB/WB,DM,CM,AM,WIDE,ST}
-                        add scouting scores for this position to a players export
+                        add scouting scores for this position to a players
+                        export
   --competition-names PATH
                         a UTF-8 CSV of database_id,name naming competitions,
                         which no save stores

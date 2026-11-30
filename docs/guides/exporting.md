@@ -133,6 +133,12 @@ count does not apply or the denominator is zero.
 you manage.
 Selecting another club returns no rows.
 
+Export FM27 promise kinds and deadlines for your club.
+
+```console
+fmsave export career.fm player-promises --managed-club --format json
+```
+
 Use `fmsave export career.fm squad-planner --all --format json` to keep each numbered
 slot's player UIDs in depth order, including `null` for unresolved references.
 

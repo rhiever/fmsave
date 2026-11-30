@@ -60,6 +60,7 @@ from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
 from fmsave.models.players import Player
+from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
 from fmsave.models.season_history import PlayerSeasonHistory
 from fmsave.models.season_stats import PlayerSeasonStats
@@ -79,6 +80,7 @@ from fmsave.readers._common import (
     GAME_DB_SECTION,
     HUMANS_SECTION,
     INJURY_MANAGER_SECTION,
+    INTERACTION_MANAGER_SECTION,
     JOB_CENTRE_SECTION,
     MATCH_REPORTS_SECTION,
     SAVE_SUMMARY_SECTION,
@@ -126,6 +128,7 @@ from fmsave.readers.nations import find_nation_table_layout, read_nations
 from fmsave.readers.persons import PersonBlockDecoder, build_person_block_decoder
 from fmsave.readers.player_scan import window_end
 from fmsave.readers.players import build_player_decoder, collect_player_stats
+from fmsave.readers.promises import PROMISES_SCHEMA, build_player_promises, read_human_promises
 from fmsave.readers.results import (
     apply_results,
     calendar_dates,
@@ -228,6 +231,7 @@ STAFF_TABLE_CACHE_KEY = "table:staff"
 STAFF_CANDIDATES_TABLE_CACHE_KEY = "table:staff_candidates"
 STAFF_LISTS_TABLE_CACHE_KEY = "table:staff_lists"
 SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
+PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
 SELECTIONS_TABLE_CACHE_KEY = "table:selections"
@@ -582,6 +586,47 @@ class Save:
         """
         context = self._context
         return context.cached(MANAGED_CLUBS_TABLE_CACHE_KEY, self._read_managed_clubs)
+
+    def player_promises(self) -> Table[PlayerPromise]:
+        """Saved promises to players from the first human manager at their current club.
+
+        Available on FM27 with a supported interaction schema. A save with no human
+        manager or no managed club returns an empty table. The table gives the dates and
+        kind of each stored promise. The UI's progress, position, and role are unavailable.
+
+        Raises:
+            UnsupportedGameError: The game or interaction schema is unsupported.
+            ReaderCheckError: The promise list or manager's club cannot be located.
+            CorruptSaveError: A required section is damaged.
+            SaveClosedError: The save is closed.
+            SaveChangedError: The file changed on disk after it was opened.
+        """
+        return self._context.cached(PLAYER_PROMISES_TABLE_CACHE_KEY, self._read_player_promises)
+
+    def _read_player_promises(self) -> Table[PlayerPromise]:
+        context = self._context
+        info = self._info
+        schema = info.section_schemas.get(INTERACTION_MANAGER_SECTION)
+        if info.game != "FM27" or schema != PROMISES_SCHEMA:
+            raise UnsupportedGameError(
+                f"player promises have no supported layout for {info.game} build {info.build} "
+                f"and interaction schema {schema}"
+            )
+        humans_schema = info.section_schemas.get(HUMANS_SECTION)
+        humans_layout = find_layout(HumansLayout, HUMANS_SECTION, humans_schema, info.build).layout
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+        if owner is None or owner[1] is None:
+            return Table((), PlayerPromise)
+        with context.section(INTERACTION_MANAGER_SECTION) as interactions:
+            promises = read_human_promises(interactions, owner[1], info.file_name)
+        if not promises or not (managed_clubs := self.managed_clubs()):
+            return Table((), PlayerPromise)
+        club_uid = managed_clubs[0].club_uid
+        club = context.club_index().club_by_uid[club_uid]
+        team_ids = {team.team_id for team in club.teams}
+        rows = build_player_promises(promises, club_uid, team_ids, context.player_records())
+        return Table(rows, PlayerPromise)
 
     def stages(self) -> Table[Stage]:
         """Every stage of every competition, in the order the save's stage table stores them.

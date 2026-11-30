@@ -26,6 +26,9 @@ MATCH_FILE_REGION = "match_file"
 HUMANS_SECTION = "humans"
 SAVE_SUMMARY_SECTION = "save_game_summary"
 
+# Saved conversations and the promises attached to them.
+INTERACTION_MANAGER_SECTION = "interaction_manager"
+
 # The open-vacancy feed the job centre screen lists, a few KB of fixed-size records.
 JOB_CENTRE_SECTION = "job_centre"
 

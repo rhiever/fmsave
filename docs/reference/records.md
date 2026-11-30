@@ -147,3 +147,14 @@ The field meanings are unconfirmed.
 ```{eval-rst}
 .. autoclass:: fmsave.SquadPlannerSlot
 ```
+
+## Player promises
+
+`player_promises()` returns the stored promises made by the human manager at the
+club returned by `managed_clubs()`. The FM27 reader returns the player UID, promise kind,
+creation date, and deadline. The progress label and position or role are unavailable.
+
+```{eval-rst}
+.. autoclass:: fmsave.PlayerPromise
+.. autoclass:: fmsave.PromiseKind
+```

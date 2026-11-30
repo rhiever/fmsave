@@ -53,6 +53,7 @@ from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
 from fmsave.models.players import Player
+from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
 from fmsave.models.season_history import PlayerSeasonHistory
 from fmsave.models.season_stats import PlayerSeasonStats
@@ -682,6 +683,14 @@ def _player_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[obje
     return players if keeps_player is None else filter(keeps_player, players)
 
 
+def _player_promise_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    promises = career_save.player_promises()
+    if scope.club_uids is None:
+        return promises
+    keeps_club = _club_uid_filter(career_save, scope)
+    return (row for row in promises if keeps_club(row.club_uid))
+
+
 def _contract_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     contracts = career_save.contracts()
     keeps_player = _player_filter(scope)
@@ -1051,6 +1060,9 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     "suspensions": _ExportTable(Suspension, _CLUB_AND_NATION_SCOPES, _suspension_rows),
     "clubs": _ExportTable(Club, _CLUB_AND_NATION_SCOPES, _club_rows),
     "managed-clubs": _ExportTable(ManagedClub, _CLUB_SCOPES, _managed_club_rows),
+    "player-promises": _ExportTable(
+        PlayerPromise, _CLUB_SCOPES, _player_promise_rows, note=_MANAGED_CLUB_ONLY_NOTE
+    ),
     "stages": _ExportTable(Stage, _COMPETITION_SCOPES, _stage_rows),
     "competitions": _ExportTable(Competition, _COMPETITION_SCOPES, _competition_rows),
     "nations": _ExportTable(Nation, frozenset({_NATION_SCOPE, _EVERY_ROW_SCOPE}), _nation_rows),
