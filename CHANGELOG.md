@@ -22,6 +22,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Fixed
 
 - Label Shorts, Training Kit, Shirt Sleeve, and Kit Manufacturer on FM27 sponsorship exports.
+- Preserve valid FM27 sponsorships in a counted club list when a row has unsupported amounts. The affected row is skipped and strict validation still reports the rejected list.
 
 Thanks to @JR-4B3 for the report and the feature request. Refs #137, #138, #140, #142.
 

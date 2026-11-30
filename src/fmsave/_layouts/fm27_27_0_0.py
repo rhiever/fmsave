@@ -265,6 +265,7 @@ SPONSOR_CHAINS = replace(
     minimum_row_days=-1,
     reject_invalid_lists=True,
     recover_reversed_dates=True,
+    recover_neighbors_of_unsupported_amounts=True,
     balance_offset=22,
     kind_names=(
         (1, "MAIN_KIT"),

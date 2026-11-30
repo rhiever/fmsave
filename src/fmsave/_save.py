@@ -1922,12 +1922,13 @@ class Save:
         The clubs are the ones `finances()` keeps a series for, in the same order, and each
         club's contracts keep the order the save stores them in. **The list keeps contracts that
         have ended**, and an ended contract's `annual_value` can remain non-zero. Filtering by
-        `end` alone may differ from the game's displayed sponsorship income. On FM27, an invalid list
-        emits a warning. When reversed dates are the only failures, rows with valid
-        dates are returned. Ended contracts with reversed dates are also returned when their
-        dates match the financial term after reordering. Those rows set `dates_reordered`
-        to True. Other failures skip the whole list. Strict mode raises `ReaderCheckError`
-        if any row in an identified FM27 list cannot be read.
+        `end` alone may differ from the game's displayed sponsorship income. On FM27, unreadable
+        rows in an identified list cause a warning. The reader can retain valid rows around a
+        reversed date. Ended contracts with reversed dates are also returned when their dates
+        match the financial term after reordering. Those rows set `dates_reordered`
+        to True. When the counted FM27 club table confirms the list boundary, the reader can
+        also retain valid rows around an unsupported amount row. Strict mode raises
+        `ReaderCheckError` if any row in an identified FM27 list cannot be read.
 
         `kind` carries a label for codes confirmed on the sponsorship screen for the save's
         edition. Other codes read UNKNOWN and retain their raw number. Take a contract's length

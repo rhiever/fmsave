@@ -358,8 +358,9 @@ class SponsorChainLayout:
     `balance_offset` is where the club's current balance, a signed 32-bit word, sits in that
     suffix; None on a build where no screen has pinned it.
 
-    `recover_reversed_dates` allows the unaffected rows of an owned list to be read if
-    its only failures are rows whose decoded dates are in reverse order.
+    `recover_reversed_dates` allows partial reads of an owned list with reversed dates.
+    `recover_neighbors_of_unsupported_amounts` allows rows surrounding the supported
+    amount anomaly to be read when the counted club table confirms the list boundary.
     """
 
     prefix_marker: bytes
@@ -392,6 +393,7 @@ class SponsorChainLayout:
     kind_names: tuple[tuple[int, str], ...] = ()
     balance_offset: int | None = None
     recover_reversed_dates: bool = False
+    recover_neighbors_of_unsupported_amounts: bool = False
 
 
 @dataclass(frozen=True, slots=True)

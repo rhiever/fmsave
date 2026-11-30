@@ -99,6 +99,7 @@ class ClubRecordSpan:
             ids; None when no team list parsed.
         table_bound: Whether the counted table established this record's exact bounds.
         youth_ratings: Academy coaching and youth recruitment codes when the table walked them.
+        sponsor_count_at: The primary sponsor list count located by the counted table.
     """
 
     club_uid: int
@@ -107,6 +108,7 @@ class ClubRecordSpan:
     team_list_end: int | None
     table_bound: bool = False
     youth_ratings: tuple[int, int] | None = None
+    sponsor_count_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -337,6 +339,7 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
             team_list_end=team_list.affiliate_count_offset,
             table_bound=record.closing_header_at is not None,
             youth_ratings=record.youth_ratings,
+            sponsor_count_at=record.team_counts_start,
         )
         for record, record_end, team_list in zip(records, record_ends, team_lists, strict=True)
     )
