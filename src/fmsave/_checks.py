@@ -77,6 +77,7 @@ from fmsave._reader_stats import (
 )
 from fmsave._status import registered_statuses
 from fmsave.readers._common import INTERACTION_MANAGER_SECTION
+from fmsave.readers.promises import PROMISES_SCHEMA
 
 if TYPE_CHECKING:
     from fmsave._save import Save
@@ -3165,7 +3166,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     )
     if save_info.game == "FM27":
         reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
-        if INTERACTION_MANAGER_SECTION in save_info.section_schemas:
+        if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
             reader_tables += ((PLAYER_PROMISES_READER, career_save.player_promises),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)

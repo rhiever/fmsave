@@ -125,6 +125,21 @@ def test_refuses_unchecked_interaction_schema(tmp_path: Path) -> None:
         save.player_promises()
 
 
+@pytest.mark.parametrize("schema, checked", [(SCHEMA, True), (49, False)])
+def test_validation_only_runs_supported_player_promises_schema(
+    tmp_path: Path, schema: int, checked: bool
+) -> None:
+    path = promises_path(tmp_path, interaction_body(promise_row()), schema=schema)
+    with open_fm27(path) as save:
+        report = fmsave.validate_save(save)
+    results = [
+        (reader.status, reader.record_count)
+        for reader in report.readers
+        if reader.reader == "player_promises"
+    ]
+    assert results == ([("ok", 1)] if checked else [])
+
+
 def test_exports_player_promises_for_managed_club(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
