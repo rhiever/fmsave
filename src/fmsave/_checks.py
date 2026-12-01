@@ -153,6 +153,7 @@ _FM27_PLAYER_VERIFIED_FIELDS = frozenset(
         "Player.birth_date",
         "Player.club_name",
         "Player.height_cm",
+        "Player.morale",
         "Player.name",
         "Player.raw_morale",
     }

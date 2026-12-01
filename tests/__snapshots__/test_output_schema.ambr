@@ -484,6 +484,7 @@
         'contract_award_bonuses',
         'suspensions',
         'raw_morale',
+        'morale',
       ]),
       'PlayerMatchStats': list([
         'player_uid',

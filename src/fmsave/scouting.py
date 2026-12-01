@@ -27,6 +27,7 @@ _POSITION_CODES = {
 #: Position codes accepted by the scouting scorer and exports.
 SCOUTING_POSITIONS = tuple(_POSITION_CODES)
 _PLAYER_FIELDS = tuple(field.name for field in fields(Player))
+_SCOUTING_SCORE_FIELDS = ("scouting_score_full", "scouting_score_visible")
 
 
 class _Formula(TypedDict):
@@ -99,7 +100,7 @@ def scouting_score(player: Player, position: str, *, model: str = "full") -> flo
 class ScoutedPlayer(Player):
     """A player prepared for export with scores for a selected scouting position."""
 
-    COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = ("scouting_score_full", "scouting_score_visible")
+    COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = (*_SCOUTING_SCORE_FIELDS, *Player.COMPUTED_FIELDS)
 
     scouting_position: str
 
@@ -117,7 +118,7 @@ class ScoutedPlayer(Player):
 register_field_statuses(
     ScoutedPlayer,
     verified=("scouting_position",),
-    unconfirmed=ScoutedPlayer.COMPUTED_FIELDS,
+    unconfirmed=_SCOUTING_SCORE_FIELDS,
 )
 
 

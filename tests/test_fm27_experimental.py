@@ -151,6 +151,7 @@ def test_fm27_nations_try_an_unregistered_schema(tmp_path: Path) -> None:
     assert report.field_statuses["ContractBonus.value"] == "unconfirmed"
     assert report.field_statuses["Player.age"] == "unconfirmed"
     assert report.field_statuses["Player.raw_morale"] == "unconfirmed"
+    assert report.field_statuses["Player.morale"] == "unconfirmed"
     assert {report.field_statuses[field] for field in FM27_FINANCE_FIELDS} == {"unconfirmed"}
 
 
@@ -307,6 +308,7 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
         "Player.birth_date",
         "Player.club_name",
         "Player.height_cm",
+        "Player.morale",
         "Player.name",
         "Player.raw_morale",
         "Staff.age",

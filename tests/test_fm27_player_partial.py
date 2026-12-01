@@ -92,19 +92,40 @@ def test_fm27_players_carry_the_suspensions_the_search_found(tmp_path: Path) -> 
         assert len(save.contracts()) == 0
 
 
-@pytest.mark.parametrize("morale_byte", [0, 42, 244])
-def test_fm27_player_exports_the_unconverted_morale_byte(tmp_path: Path, morale_byte: int) -> None:
+@pytest.mark.parametrize(
+    ("morale_byte", "label"),
+    [
+        (0, "unknown"),
+        (8, "fair"),
+        (11, "fairly_good"),
+        (12, "quite_good"),
+        (14, "really_good"),
+        (42, "unknown"),
+        (244, "unknown"),
+    ],
+)
+def test_fm27_player_exports_morale_label_and_original_byte(
+    tmp_path: Path, morale_byte: int, label: str
+) -> None:
     path = fm27_player_path(tmp_path, build=UNREGISTERED_BUILD, morale_byte=morale_byte)
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path)
     with save:
         players = save.players()
         assert players[0].raw_morale == morale_byte
-        assert players.to_columns()["raw_morale"] == [morale_byte]
-        assert fmsave.scout_players(players, "CB").to_columns()["raw_morale"] == [morale_byte]
+        assert players[0].morale == label
+        assert record_to_dict(players[0], json_ready=True)["morale"] == label
+        columns = players.to_columns()
+        assert columns["raw_morale"] == [morale_byte]
+        assert columns["morale"] == [label]
+        scouting_columns = fmsave.scout_players(players, "CB").to_columns()
+        assert scouting_columns["raw_morale"] == [morale_byte]
+        assert scouting_columns["morale"] == [label]
         report = fmsave.validate_save(save)
         assert report.field_statuses["Player.raw_morale"] == "verified"
+        assert report.field_statuses["Player.morale"] == "verified"
     assert fmsave.field_status(fmsave.Player, "raw_morale") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Player, "morale") == "unconfirmed"
 
 
 def test_fm26_player_has_no_morale_value(tmp_path: Path) -> None:
@@ -112,6 +133,8 @@ def test_fm26_player_has_no_morale_value(tmp_path: Path) -> None:
     with fmsave.open(path) as save:
         assert len(save.players()) > 0
         assert all(player.raw_morale is None for player in save.players())
+        assert all(player.morale is None for player in save.players())
+        assert all(label is None for label in save.players().to_columns()["morale"])
 
 
 def failing_suspension_check(*_args: object) -> ReaderCheck:
