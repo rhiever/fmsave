@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from enum import IntEnum
 
@@ -128,6 +128,14 @@ class LoanOffer:
     status: CodedValue[TransferOfferStatus]
     playing_monthly_fee: int | None = None
     unused_monthly_fee: int | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        """Restore a pickled offer, including the original record without an unused fee."""
+        record_fields = fields(self)
+        if len(state) == len(record_fields) - 1:
+            state = [*state, None]
+        for record_field, value in zip(record_fields, state, strict=True):
+            object.__setattr__(self, record_field.name, value)
 
 
 register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))

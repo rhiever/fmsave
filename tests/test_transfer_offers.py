@@ -7,6 +7,8 @@ from datetime import date
 from io import StringIO
 from json import loads
 from pathlib import Path
+from pickle import dumps as pickle_dumps
+from pickle import loads as pickle_loads
 from struct import pack, pack_into
 
 import pytest
@@ -400,6 +402,36 @@ def test_save_joins_managed_player_offer_and_exports_it(
     assert rows[1]["next_sale_profit_percent"] == 30
 
 
+def test_loan_offer_table_pickled_by_v0_16_exports_the_missing_fee_as_none() -> None:
+    # Pickle protocol 4 output from fmsave v0.16.0 for a fictional one-row table.
+    data = (
+        b"\x80\x04\x95\xd7\x00\x00\x00\x00\x00\x00\x00\x8c\x0cfmsave.table\x94\x8c\x05Table"
+        b"\x94\x93\x94\x8c\x1dfmsave.models.transfer_offers\x94\x8c\tLoanOffer\x94\x93\x94)"
+        b"\x81\x94]\x94(K\x04K[\x8c\x0cAlex Example\x94KGKQ\x8c\x0eNorthbridge FC\x94KHNN"
+        b"\x8c\x14fmsave.models.common\x94\x8c\nCodedValue\x94\x93\x94)\x81\x94]\x94(h\x03"
+        b"\x8c\x13TransferOfferStatus\x94\x93\x94K\x00\x85\x94R\x94K\x00ebM`\teb\x85\x94h"
+        b"\x05\x86\x94R\x94."
+    )
+    table = pickle_loads(data)
+    assert isinstance(table, fmsave.Table)
+    assert table.record_type is fmsave.LoanOffer
+    assert table.to_columns() == {
+        "id": [4],
+        "player_uid": [91],
+        "player_name": ["Alex Example"],
+        "borrower_team_id": [71],
+        "borrower_club_uid": [81],
+        "borrower_club_name": ["Northbridge FC"],
+        "lender_team_id": [72],
+        "lender_club_uid": [None],
+        "lender_club_name": [None],
+        "status": ["submitted"],
+        "status_code": [0],
+        "playing_monthly_fee": [2400],
+        "unused_monthly_fee": [None],
+    }
+
+
 def test_save_joins_and_exports_managed_submitted_loan_offers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -452,6 +484,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         assert outgoing.borrower_club_uid is outgoing.borrower_club_name is None
         assert outgoing.playing_monthly_fee == 0
         assert outgoing.unused_monthly_fee == 0
+        assert pickle_loads(pickle_dumps(loans)) == loans
         assert save.loan_offers() is loans
         validation = fmsave.validate_save(save)
         assert fmsave.field_status(fmsave.LoanOffer, "status") == "unconfirmed"
