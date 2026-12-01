@@ -4,6 +4,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-30
+
+### Added
+
+- Add the unused monthly fee to submitted FM27 loan bids when the save stores it in a supported layout.
+- Export saved discussions with agents about renewing player contracts on the supported single-manager FM27 layout.
+- Label verified FM27 player morale values in player and scouting exports.
+- Report sponsorship rejection counts by reason in Python and JSON validation reports for FM26 and FM27.
+- Export the saved position and role codes and their verified labels for FM27 preferred-position promises.
+- Export submitted player contract renewals and their terms on the supported single-manager FM27 layout.
+- Export saved competition objectives with verified kinds for the managed club on FM27 27.1.1.
+
+### Changed
+
+- Label right and left midfield and wing-back positions in player match histories on the matching FM27 27.1.1 layout.
+- Mark both monthly loan fees, Corporate Facilities, and 7 current-season statistics (including substitute appearances) verified on matching FM27 27.1.1 layouts.
+- Explain that a low FM26 suspension share can reflect a small suspension list or missed entries.
+
+### Fixed
+
+- Keep valid sponsorships in a counted FM27 club list when another row's annual amount exceeds its total. Validation still reports the affected list.
+
+Thanks to @hostlund for the report, @jeohist for help testing, @JR-4B3 for the reports and the feature request, @kestavanik for researching match statistics, and @rdutra7 and @spencergilbert for the reports. Refs #8, #11, #48, #63, #133, #138, #139, #140, #141, #142, #149.
+
 ## [0.16.0] - 2026-11-30
 
 ### Added

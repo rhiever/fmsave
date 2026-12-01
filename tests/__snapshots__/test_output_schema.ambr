@@ -8,6 +8,16 @@
         'club_uids',
         'club_names',
       ]),
+      'AgentContractDiscussion': list([
+        'club_uid',
+        'player_uid',
+        'discussed_on',
+        'proposed_end',
+        'weekly_wage_min',
+        'weekly_wage_max',
+        'playing_time',
+        'playing_time_code',
+      ]),
       'BoardRequest': list([
         'club_uid',
         'kind',
@@ -50,6 +60,14 @@
         'database_id',
         'name',
         'stage_ids',
+      ]),
+      'CompetitionObjective': list([
+        'club_uid',
+        'kind',
+        'kind_code',
+        'competition_id',
+        'competition_name',
+        'audience_code',
       ]),
       'CompetitionRules': list([
         'kind',
@@ -232,6 +250,7 @@
         'status',
         'status_code',
         'playing_monthly_fee',
+        'unused_monthly_fee',
       ]),
       'ManagedClub': list([
         'club_uid',
@@ -261,6 +280,19 @@
         'referee_id',
         'person_uid',
         'name',
+      ]),
+      'PendingContractRenewal': list([
+        'club_uid',
+        'player_uid',
+        'submitted_on',
+        'proposed_end',
+        'weekly_wage',
+        'loyalty_bonus',
+        'agent_fee',
+        'playing_time',
+        'playing_time_code',
+        'clauses',
+        'award_bonuses',
       ]),
       'Player': list([
         'uid',
@@ -484,6 +516,7 @@
         'contract_award_bonuses',
         'suspensions',
         'raw_morale',
+        'morale',
       ]),
       'PlayerMatchStats': list([
         'player_uid',
@@ -518,6 +551,10 @@
         'kind_code',
         'made_on',
         'deadline',
+        'position',
+        'position_code',
+        'role',
+        'role_code',
       ]),
       'PlayerSeasonHistory': list([
         'player_uid',

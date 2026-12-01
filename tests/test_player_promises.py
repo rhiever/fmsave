@@ -4,6 +4,8 @@ import json
 import struct
 from datetime import date
 from pathlib import Path
+from pickle import dumps as pickle_dumps
+from pickle import loads as pickle_loads
 
 import pytest
 
@@ -19,9 +21,10 @@ from tests.fixtures.career import (
     career_game_db,
 )
 from tests.fixtures.container import SectionFrame, packed_date, section_body
-from tests.test_fm27_experimental import fm27_fragment
+from tests.test_fm27_experimental import BUILD, fm27_fragment
 
 SCHEMA = 47
+PREFERRED_ROLE_BUILD = "27.1.1+2511875"
 CONVERSATION_END = bytes.fromhex("05 8c 0c 00 ff")
 MADE_ON = packed_date(181, 2032)
 DEADLINE = packed_date(210, 2032)
@@ -33,10 +36,25 @@ def promise_row(
     manager: int = MANAGER_SELECTOR,
     team: int = NORTHBRIDGE_TEAM_A,
     kind: int = 1,
+    role_code: int = 0,
+    position_mask: int = 0,
     extended: bool = False,
 ) -> bytes:
     row = struct.pack(
-        "<IH4s4sIIBIBIB26x", 31, 10, MADE_ON, DEADLINE, player, manager, 0, team, 0, team, kind
+        "<IH4s4sIIBIBIB2xII16x",
+        31,
+        10,
+        MADE_ON,
+        DEADLINE,
+        player,
+        manager,
+        0,
+        team,
+        0,
+        team,
+        kind,
+        role_code,
+        position_mask,
     )
     if extended:
         return row[:5] + b"\x01" + bytes(range(16)) + row[6:]
@@ -60,7 +78,12 @@ def interaction_body(
 
 
 def promises_path(
-    tmp_path: Path, body: bytes, *, schema: int = SCHEMA, human_count: int = 1
+    tmp_path: Path,
+    body: bytes,
+    *,
+    schema: int = SCHEMA,
+    human_count: int = 1,
+    build: str = BUILD,
 ) -> Path:
     humans = SectionFrame(
         "humans",
@@ -69,6 +92,7 @@ def promises_path(
     interaction = SectionFrame("interaction_manager", section_body(".dat", schema, body))
     return fm27_fragment(
         tmp_path,
+        build=build,
         game_db=career_game_db()[8:],
         managed_club=("Northbridge", NORTHBRIDGE_UID),
         extra_sections=(humans, interaction),
@@ -185,6 +209,81 @@ def test_exports_player_promises_for_managed_club(
         ("preferred_position_and_role", 208),
         ("unknown", 93),
     ]
+
+
+def test_export_names_preferred_position_and_role_and_keeps_unmapped_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = interaction_body(
+        promise_row(kind=208, role_code=24, position_mask=16),
+        promise_row(kind=208, role_code=45, position_mask=4096, extended=True),
+        promise_row(kind=208, role_code=24, position_mask=4096),
+        promise_row(kind=208, role_code=56, position_mask=4112),
+        promise_row(kind=208),
+        promise_row(kind=1, role_code=24, position_mask=16),
+    )
+    path = promises_path(tmp_path, body, build=PREFERRED_ROLE_BUILD)
+    with open_fm27(path) as save:
+        promises = save.player_promises()
+    assert pickle_loads(pickle_dumps(promises)) == promises
+    assert promises[0].position == fmsave.CodedValue(fmsave.TacticPosition.DEFENDER_CENTRE, 16)
+    assert promises[1].position == fmsave.CodedValue(
+        fmsave.TacticPosition.ATTACKING_MIDFIELDER_LEFT, 4096
+    )
+
+    assert (
+        cli.main(["export", str(path), "player-promises", "--managed-club", "--format", "json"])
+        == 0
+    )
+    rows = json.loads(capsys.readouterr().out)
+    assert [
+        (row["position"], row["position_code"], row["role"], row["role_code"]) for row in rows
+    ] == [
+        ("defender_centre", 16, "Ball-Playing Centre-Back", 24),
+        ("attacking_midfielder_left", 4096, "Wide Forward", 45),
+        ("attacking_midfielder_left", 4096, None, 24),
+        ("unknown", 4112, None, 56),
+        ("unknown", 0, None, 0),
+        (None, None, None, None),
+    ]
+
+
+def test_preferred_promise_fields_require_the_evidenced_build(tmp_path: Path) -> None:
+    body = interaction_body(promise_row(kind=208, role_code=24, position_mask=16))
+    path = promises_path(tmp_path, body)
+    with open_fm27(path) as save:
+        (promise,) = save.player_promises()
+    assert promise.kind.label is fmsave.PromiseKind.PREFERRED_POSITION_AND_ROLE
+    assert (promise.position, promise.role, promise.role_code) == (None, None, None)
+
+
+def test_player_promise_table_pickled_by_v0_16_restores_optional_fields() -> None:
+    # Pickle protocol 4 output from fmsave v0.16.0 for a fictional one-row table.
+    data = (
+        b"\x80\x04\x95\xc2\x00\x00\x00\x00\x00\x00\x00\x8c\x0cfmsave.table\x94\x8c\x05T"
+        b"able\x94\x93\x94\x8c\x16fmsave.models.promis"
+        b"es\x94\x8c\rPlayerPromise\x94\x93\x94)\x81\x94]\x94(K\xaa"
+        b"MT\x01\x8c\x14fmsave.models.common\x94\x8c\nC"
+        b"odedValue\x94\x93\x94)\x81\x94]\x94(h\x03\x8c\x0bPromise"
+        b"Kind\x94\x93\x94K\x01\x85\x94R\x94K\x01eb\x8c\x08datetime\x94\x8c"
+        b"\x04date\x94\x93\x94C\x04\x07\xf0\x06\x1d\x94\x85\x94R\x94Neb\x85\x94h\x05\x86\x94R"
+        b"\x94."
+    )
+    table = pickle_loads(data)
+    assert isinstance(table, fmsave.Table)
+    assert table.record_type is fmsave.PlayerPromise
+    assert table.to_columns() == {
+        "club_uid": [170],
+        "player_uid": [340],
+        "kind": ["playing_time"],
+        "kind_code": [1],
+        "made_on": [date(2032, 6, 29)],
+        "deadline": [None],
+        "position": [None],
+        "position_code": [None],
+        "role": [None],
+        "role_code": [None],
+    }
 
 
 def test_no_human_manager_returns_no_promises(tmp_path: Path) -> None:

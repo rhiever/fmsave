@@ -21,6 +21,7 @@ from fmsave._container import (
 from fmsave._context import SaveContext, closed_save_error
 from fmsave._errors import (
     CorruptSaveError,
+    FmsaveError,
     ReaderCheckError,
     ReaderCheckWarning,
     UnsupportedGameError,
@@ -43,11 +44,14 @@ from fmsave._layouts import (
     SuspensionLayout,
     find_layout,
 )
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
 from fmsave._version import read_save_info
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
+from fmsave.models.competition_objectives import CompetitionObjective
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
 from fmsave.models.facilities import ClubFacilities
@@ -61,6 +65,7 @@ from fmsave.models.matches import PlayerMatchStats
 from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
+from fmsave.models.pending_contract_renewals import PendingContractRenewal
 from fmsave.models.players import Player
 from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
@@ -99,7 +104,16 @@ from fmsave.readers.affiliates import (
     find_affiliate_layout,
     walk_affiliate_groups,
 )
-from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA, read_board_requests
+from fmsave.readers.agent_contract_discussions import (
+    AGENT_DISCUSSIONS_SCHEMA,
+    build_agent_contract_discussions,
+    read_agent_contract_discussions,
+)
+from fmsave.readers.board_requests import (
+    BOARD_REQUESTS_SCHEMA,
+    read_board_requests,
+    read_competition_objectives,
+)
 from fmsave.readers.clubs import ClubIndex
 from fmsave.readers.facilities import find_facility_layout, read_club_facilities
 from fmsave.readers.finances import find_finance_layouts, read_club_finances
@@ -131,6 +145,15 @@ from fmsave.readers.matches import (
     locate_match_records,
 )
 from fmsave.readers.nations import find_nation_table_layout, read_nations
+from fmsave.readers.pending_contract_renewals import (
+    CONTRACT_RENEWALS_SCHEMA,
+    CONTRACT_RENEWALS_SECTION,
+    EDIT_SESSION_SCHEMA,
+    EDIT_SESSION_SECTION,
+    build_pending_contract_renewals,
+    read_pending_renewal_markers,
+    resolve_renewal_players,
+)
 from fmsave.readers.persons import PersonBlockDecoder, build_person_block_decoder
 from fmsave.readers.player_scan import PlayerRecords, window_end
 from fmsave.readers.players import build_player_decoder, collect_player_stats
@@ -254,6 +277,8 @@ STAFF_LISTS_TABLE_CACHE_KEY = "table:staff_lists"
 SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
 SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY = "table:squad_planner_teams"
 PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
+AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY = "table:agent_contract_discussions"
+PENDING_CONTRACT_RENEWALS_TABLE_CACHE_KEY = "table:pending_contract_renewals"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
 SELECTIONS_TABLE_CACHE_KEY = "table:selections"
@@ -680,12 +705,79 @@ class Save:
             )
         return Table(rows, BoardRequest)
 
+    def competition_objectives(self) -> Table[CompetitionObjective]:
+        """Saved competition objective definitions for the current managed club.
+
+        Available for FM27 build 27.1.1+2511875 with one human manager and a supported
+        manager section. Returns rows with a verified kind and a competition that
+        resolves in the save. A competition can have several rows, and stored rows can
+        come from different seasons. Club Vision can display additional objectives,
+        importance, and assessments.
+
+        Raises:
+            UnsupportedGameError: The build, schema, or number of human managers is unsupported.
+            ReaderCheckError: The managed club or its objective list cannot be located.
+            CorruptSaveError: A required section is damaged.
+            SaveClosedError: The save is closed.
+            SaveChangedError: The file changed on disk after it was opened.
+        """
+        return self._context.cached(
+            "table:competition_objectives", self._read_competition_objectives
+        )
+
+    def _read_competition_objectives(self) -> Table[CompetitionObjective]:
+        context = self._context
+        info = self._info
+        schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
+        humans_layout = self._fm27_27_1_1_humans_layout()
+        if humans_layout is None or schema != BOARD_REQUESTS_SCHEMA:
+            raise UnsupportedGameError(
+                f"competition objectives have no supported layout for {info.game} "
+                f"build {info.build}, manager schema {schema}, "
+                f"and humans schema {info.section_schemas.get(HUMANS_SECTION)}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+        if owner is None:
+            return Table((), CompetitionObjective)
+        if owner[0] != 1:
+            raise UnsupportedGameError("competition objectives require one human manager")
+        if owner[1] is None:
+            return Table((), CompetitionObjective)
+        with context.section(GAME_DB_SECTION):
+            managed = self.managed_clubs()
+            if not managed:
+                return Table((), CompetitionObjective)
+            club_uid = managed[0].club_uid
+            index = context.club_index()
+            selector = next(
+                (i for i, uid in index.uid_by_club_index.items() if uid == club_uid), None
+            )
+            teams = index.club_by_uid[club_uid].teams
+            senior = next(
+                (team.team_id for team in teams if team.slot == 0 and not team.is_affiliate), None
+            )
+            if selector is None or senior is None:
+                raise layout_mismatch(
+                    info.file_name,
+                    "the competition objective club cannot be located",
+                    MANAGER_MANAGER_SECTION,
+                )
+            self.competitions()
+            competitions = context.competition_index()
+        with context.section(MANAGER_MANAGER_SECTION) as data:
+            rows = read_competition_objectives(
+                data, club_uid, selector, senior, competitions, info.file_name
+            )
+        return Table(rows, CompetitionObjective)
+
     def player_promises(self) -> Table[PlayerPromise]:
         """Saved promises to players from the first human manager at their current club.
 
         Available on FM27 with a supported interaction schema. A save with no human
         manager or no managed club returns an empty table. The table gives the dates and
-        kind of each stored promise. The UI's progress, position, and role are unavailable.
+        kind of each stored promise. FM27 27.1.1+2511875 also gives the stored position and
+        role for preferred-position-and-role promises, with labels for the supported pairs.
 
         Raises:
             UnsupportedGameError: The game or interaction schema is unsupported.
@@ -712,7 +804,7 @@ class Save:
         if owner is None or owner[1] is None:
             return Table((), PlayerPromise)
         with context.section(INTERACTION_MANAGER_SECTION) as interactions:
-            promises = read_human_promises(interactions, owner[1], info.file_name)
+            promises = read_human_promises(interactions, owner[1], info.file_name, build=info.build)
         if not promises or not (managed_clubs := self.managed_clubs()):
             return Table((), PlayerPromise)
         club_uid = managed_clubs[0].club_uid
@@ -720,6 +812,131 @@ class Save:
         team_ids = {team.team_id for team in club.teams}
         rows = build_player_promises(promises, club_uid, team_ids, context.player_records())
         return Table(rows, PlayerPromise)
+
+    def agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
+        """Saved renewal discussions for the human manager's current club.
+
+        Available for single-manager FM27 saves on build 27.1.1+2511875 with humans schema 24.
+        Each record gives the agent's requested terms on the discussion date. The saved list can
+        change as the career advances.
+
+        Raises:
+            UnsupportedGameError: The build, schema, or number of human managers is unsupported.
+            ReaderCheckError: The stored discussion list or terms cannot be read consistently.
+        """
+        return self._context.cached(
+            AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
+        )
+
+    def _fm27_27_1_1_humans_layout(self) -> HumansLayout | None:
+        info = self._info
+        schema = info.section_schemas.get(HUMANS_SECTION)
+        if (
+            info.game != "FM27"
+            or info.build != FM27_27_1_1_BUILD
+            or schema != AGENT_DISCUSSIONS_SCHEMA
+        ):
+            return None
+        return find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
+
+    def _has_agent_contract_discussion_scope(self) -> bool:
+        try:
+            layout = self._fm27_27_1_1_humans_layout()
+            if layout is None:
+                return False
+            with self._context.section(HUMANS_SECTION) as humans:
+                owner = first_human(humans, layout, self._info.file_name)
+            return (
+                owner is not None
+                and owner[0] == 1
+                and owner[1] is not None
+                and bool(self.managed_clubs())
+            )
+        except FmsaveError:
+            # The managed-clubs pass already reports damage to its scope inputs.
+            return False
+
+    def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
+        context = self._context
+        info = self._info
+        layout = self._fm27_27_1_1_humans_layout()
+        if layout is None:
+            schema = info.section_schemas.get(HUMANS_SECTION)
+            raise UnsupportedGameError(
+                f"agent contract discussions have no supported layout for {info.game} "
+                f"build {info.build} and humans schema {schema}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, layout, info.file_name)
+            if owner is None:
+                return Table((), AgentContractDiscussion)
+            if owner[0] != 1:
+                raise UnsupportedGameError("agent contract discussions require one human manager")
+            if owner[1] is None or not (managed := self.managed_clubs()):
+                return Table((), AgentContractDiscussion)
+            discussions = read_agent_contract_discussions(humans, info.file_name)
+        if not discussions:
+            return Table((), AgentContractDiscussion)
+        rows = build_agent_contract_discussions(
+            discussions, managed[0].club_uid, context.club_index(), context.player_records()
+        )
+        return Table(rows, AgentContractDiscussion)
+
+    def pending_contract_renewals(self) -> Table[PendingContractRenewal]:
+        """Submitted renewal offers awaiting a response at the current managed club.
+
+        This reader supports single-manager FM27 saves from build 27.1.1+2511875 with humans,
+        contract_man, and edit_session_man schemas 24, 14, and 176. Offers cover current club
+        players. The wage, fees, and bonuses use the save's base currency.
+
+        Raises:
+            UnsupportedGameError: The build, section layouts, or human manager count is unsupported.
+            ReaderCheckError: The pending list or the matched offer terms cannot be read consistently.
+        """
+        return self._context.cached(
+            PENDING_CONTRACT_RENEWALS_TABLE_CACHE_KEY, self._read_pending_contract_renewals
+        )
+
+    def _read_pending_contract_renewals(self) -> Table[PendingContractRenewal]:
+        context = self._context
+        info = self._info
+        layout = self._fm27_27_1_1_humans_layout()
+        if (
+            layout is None
+            or info.section_schemas.get(CONTRACT_RENEWALS_SECTION) != CONTRACT_RENEWALS_SCHEMA
+            or info.section_schemas.get(EDIT_SESSION_SECTION) != EDIT_SESSION_SCHEMA
+        ):
+            raise UnsupportedGameError(
+                f"pending contract renewals have no supported layout for {info.game} build {info.build}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, layout, info.file_name)
+        if owner is None:
+            return Table((), PendingContractRenewal)
+        count, manager = owner
+        if count != 1:
+            raise UnsupportedGameError("pending contract renewals require one human manager")
+        if manager is None or not (managed := self.managed_clubs()):
+            return Table((), PendingContractRenewal)
+        with context.section(CONTRACT_RENEWALS_SECTION) as contracts:
+            markers = read_pending_renewal_markers(contracts, info.file_name)
+        if not markers:
+            return Table((), PendingContractRenewal)
+        club_uid = managed[0].club_uid
+        with context.section(GAME_DB_SECTION) as game_db:
+            clubs = context.club_index()
+            matched = resolve_renewal_players(
+                markers, game_db, context.player_records(), clubs, club_uid
+            )
+        del game_db
+        if not matched:
+            return Table((), PendingContractRenewal)
+        team_ids = {team.team_id for team in clubs.club_by_uid[club_uid].teams}
+        with context.section(EDIT_SESSION_SECTION) as sessions:
+            rows = build_pending_contract_renewals(
+                matched, sessions, club_uid, team_ids, manager, info.file_name
+            )
+        return Table(rows, PendingContractRenewal)
 
     def stages(self) -> Table[Stage]:
         """Every stage of every competition, in the order the save's stage table stores them.
@@ -1171,9 +1388,9 @@ class Save:
         """Submitted FM27 player loan bids involving the primary human manager's club.
 
         The table gives the player, the borrowing and lending teams, and the status for bids
-        awaiting a response. With `transfer_man` schema 36, it includes the playing monthly fee
-        in the save's base currency. It shares a decode with `transfer_offers()`. A career with
-        no matching bids returns an empty table.
+        awaiting a response. With `transfer_man` schema 36, it includes the playing and unused
+        monthly fees in the save's base currency. It shares a decode with `transfer_offers()`.
+        A career with no matching bids returns an empty table.
 
         Raises:
             UnsupportedGameError: The save has no supported transfer section.

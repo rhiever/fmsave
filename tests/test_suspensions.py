@@ -13,7 +13,15 @@ import pytest
 import fmsave
 import fmsave._save as save_module
 from fmsave import Table
-from fmsave._layouts import NamePoolLayout, PlayerRecordLayout, SuspensionLayout, find_layout
+from fmsave._checks import enforce, evaluate_suspensions
+from fmsave._layouts import (
+    FULL_SAVE_MINIMUM_GAME_DB_BYTES,
+    NamePoolLayout,
+    PlayerRecordLayout,
+    SuspensionLayout,
+    find_layout,
+)
+from fmsave._layouts.fm26_26_3_2 import GATE_BOUNDS
 from fmsave._save import (
     CONTRACTS_TABLE_CACHE_KEY,
     PLAYERS_TABLE_CACHE_KEY,
@@ -212,6 +220,34 @@ VALID_ENTRY = suspension_entry_bytes(
     scope_id=1234, issued=packed_date(51, 2031), e7=3, scope_code=1
 )
 VALID_ENTRY_LOCATED = SuspensionEntry(COMPETITION, 1, 1234, date(2031, 2, 20), 3)
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected_entries", "warning"),
+    [
+        pytest.param(VALID_ENTRY, 1, "small suspension list or missed entries", id="valid-low"),
+        pytest.param(
+            PLAYER_B_DECOYS[1],
+            0,
+            r"suspension_entries_minimum=0 .*likely a suspension entry layout that has moved",
+            id="malformed",
+        ),
+    ],
+)
+def test_warning_distinguishes_a_small_suspension_list_from_an_empty_search(
+    entry: bytes, expected_entries: int, warning: str
+) -> None:
+    located = locate_suspensions(
+        buffer_with_entry(150, entry),
+        synthetic_player_records((100,)),
+        registered_suspension_layout(),
+    )
+    stats = suspension_stats(located, player_count=2_000, clock=date(2031, 4, 1))
+    assert stats.entries == expected_entries
+
+    checks = evaluate_suspensions(stats, GATE_BOUNDS, FULL_SAVE_MINIMUM_GAME_DB_BYTES)
+    with pytest.warns(fmsave.ReaderCheckWarning, match=warning):
+        enforce("suspensions", checks, strict=True)
 
 
 def test_singleton_european_suspension_requires_its_own_signature() -> None:

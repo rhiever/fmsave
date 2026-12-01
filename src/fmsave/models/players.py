@@ -12,11 +12,34 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
+from typing import ClassVar
 
 from fmsave._status import register_field_statuses
 from fmsave.models.common import CodedValue, TransferValueState
 from fmsave.models.contracts import Contract
 from fmsave.models.suspensions import PlayerSuspension
+
+_MORALE_LABELS = {
+    2: "extremely_poor",
+    3: "very_poor",
+    4: "poor",
+    5: "quite_poor",
+    6: "fairly_poor",
+    7: "slightly_poor",
+    8: "fair",
+    9: "fairly_okay",
+    10: "okay",
+    11: "fairly_good",
+    12: "quite_good",
+    13: "good",
+    14: "really_good",
+    15: "very_good",
+    16: "extremely_good",
+    17: "excellent",
+    18: "superb",
+    19: "exceptional",
+    20: "perfect",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +300,9 @@ class Player:
     Person fields (name, birth date, nationality, home-grown ids, personality and traits)
     come from the player's person block; they stay None or empty when no block validates.
 
+    `morale` labels the stored code on supported FM27 layouts. It is "unknown" for codes
+    without a verified label and None on layouts without morale.
+
     Attributes:
         uid: The id fmsave reads for the player's record and joins every table on. It is not
             the game's Unique ID (that is unique_id): it is the Unique ID of the person stored
@@ -375,6 +401,8 @@ class Player:
             layout has no morale field (unconfirmed).
     """
 
+    COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = ("morale",)
+
     uid: int
     unique_id: int | None
     name: str | None
@@ -429,6 +457,13 @@ class Player:
     contract: Contract | None
     suspensions: tuple[PlayerSuspension, ...] | None
     raw_morale: int | None = field(default=None, kw_only=True)
+
+    @property
+    def morale(self) -> str | None:
+        """The morale label for the stored code, when the layout includes morale."""
+        if self.raw_morale is None:
+            return None
+        return _MORALE_LABELS.get(self.raw_morale, "unknown")
 
 
 register_field_statuses(Ability, unconfirmed=("current", "potential", "potential_range_code"))
@@ -577,5 +612,6 @@ register_field_statuses(
         "loan_parent_club_uid",
         "loan_parent_club_name",
         "raw_morale",
+        "morale",
     ),
 )

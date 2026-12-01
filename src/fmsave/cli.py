@@ -38,8 +38,10 @@ from fmsave._errors import (
 from fmsave._package import __version__
 from fmsave.checks import ValidationReport, validate_save
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
+from fmsave.models.competition_objectives import CompetitionObjective
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
 from fmsave.models.facilities import ClubFacilities
@@ -53,6 +55,7 @@ from fmsave.models.matches import PlayerMatchStats
 from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
+from fmsave.models.pending_contract_renewals import PendingContractRenewal
 from fmsave.models.players import Player
 from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
@@ -693,12 +696,28 @@ def _board_request_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterab
     return (row for row in requests if keeps_club(row.club_uid))
 
 
+def _competition_objective_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    return career_save.competition_objectives()
+
+
 def _player_promise_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     promises = career_save.player_promises()
     if scope.club_uids is None:
         return promises
     keeps_club = _club_uid_filter(career_save, scope)
     return (row for row in promises if keeps_club(row.club_uid))
+
+
+def _agent_contract_discussion_rows(
+    career_save: fmsave.Save, scope: _ExportScope
+) -> Iterable[object]:
+    return career_save.agent_contract_discussions()
+
+
+def _pending_contract_renewal_rows(
+    career_save: fmsave.Save, scope: _ExportScope
+) -> Iterable[object]:
+    return career_save.pending_contract_renewals()
 
 
 def _contract_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
@@ -1083,8 +1102,17 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     "board-requests": _ExportTable(
         BoardRequest, _CLUB_SCOPES, _board_request_rows, note=_MANAGED_CLUB_ONLY_NOTE
     ),
+    "competition-objectives": _ExportTable(
+        CompetitionObjective, frozenset({_MANAGED_CLUB_SCOPE}), _competition_objective_rows
+    ),
     "player-promises": _ExportTable(
         PlayerPromise, _CLUB_SCOPES, _player_promise_rows, note=_MANAGED_CLUB_ONLY_NOTE
+    ),
+    "agent-contract-discussions": _ExportTable(
+        AgentContractDiscussion, frozenset({_MANAGED_CLUB_SCOPE}), _agent_contract_discussion_rows
+    ),
+    "pending-contract-renewals": _ExportTable(
+        PendingContractRenewal, frozenset({_MANAGED_CLUB_SCOPE}), _pending_contract_renewal_rows
     ),
     "stages": _ExportTable(Stage, _COMPETITION_SCOPES, _stage_rows),
     "competitions": _ExportTable(Competition, _COMPETITION_SCOPES, _competition_rows),

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import struct
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -305,6 +306,8 @@ class _SponsorChainResult:
     suffix_start: int
     reversed_date_rows: frozenset[int] = frozenset()
     unsupported_amount_rows: frozenset[int] = frozenset()
+    amount_rejection_reasons: frozenset[str] = frozenset()
+    rejection_reason: str | None = None
 
 
 def locate_sponsor_chain(
@@ -371,39 +374,42 @@ def _inspect_sponsor_chain(
     run_end = first_row + layout.row_bytes * row_count
     rejected = _SponsorChainResult(first_row, row_count, valid=False, suffix_start=entries_end)
     if run_end > record_end:
-        return rejected
+        return replace(rejected, rejection_reason="truncated_run")
     if row_count == 0:
         return _SponsorChainResult(first_row, 0, valid=True, suffix_start=entries_end)
 
     row_struct, index_by_name = _sponsor_row_struct(layout)
     reversed_date_rows: set[int] = set()
     unsupported_amount_rows: set[int] = set()
+    amount_rejection_reasons: set[str] = set()
     can_retain_neighbors = (
         layout.recover_neighbors_of_unsupported_amounts
         and counted_sponsor_count_at == primary_count_at
     )
     for row_offset in range(first_row, run_end, layout.row_bytes):
         row = row_struct.unpack_from(game_db, row_offset)
-        if (
-            row[index_by_name["tag"]] != layout.tag
-            or row[index_by_name["flag10"]] > layout.flag10_maximum
-        ):
-            return rejected
+        if row[index_by_name["tag"]] != layout.tag:
+            return replace(rejected, rejection_reason="row_tag")
+        if row[index_by_name["flag10"]] > layout.flag10_maximum:
+            return replace(rejected, rejection_reason="row_flag")
         start = decode_date(game_db, row_offset + layout.start_offset)
         end = decode_date(game_db, row_offset + layout.end_offset)
         if start is None or end is None:
-            return rejected
+            return replace(rejected, rejection_reason="row_date")
         total: int = row[index_by_name["total"]]
         annual: int = row[index_by_name["annual"]]
-        if total > layout.value_maximum or annual > total:
-            if not (
-                can_retain_neighbors and min(total, annual) >= _AMOUNT_HIGH_BIT and end >= start
-            ):
-                return rejected
+        total_above_maximum = total > layout.value_maximum
+        if total_above_maximum or annual > total:
+            reason = "total_above_maximum" if total_above_maximum else "annual_exceeds_total"
+            both_in_range = max(total, annual) <= layout.value_maximum
+            both_high_bit = min(total, annual) >= _AMOUNT_HIGH_BIT
+            if not (can_retain_neighbors and end >= start and (both_in_range or both_high_bit)):
+                return replace(rejected, rejection_reason=reason)
             unsupported_amount_rows.add(row_offset)
+            amount_rejection_reasons.add("unsupported_amount" if total_above_maximum else reason)
         if (end - start).days < layout.minimum_row_days:
             if not layout.recover_reversed_dates or end >= start:
-                return rejected
+                return replace(rejected, rejection_reason="row_duration")
             reversed_date_rows.add(row_offset)
     if reversed_date_rows or unsupported_amount_rows:
         return _SponsorChainResult(
@@ -413,6 +419,7 @@ def _inspect_sponsor_chain(
             suffix_start=entries_end,
             reversed_date_rows=frozenset(reversed_date_rows),
             unsupported_amount_rows=frozenset(unsupported_amount_rows),
+            amount_rejection_reasons=frozenset(amount_rejection_reasons),
         )
     return _SponsorChainResult(first_row, row_count, valid=True, suffix_start=entries_end)
 
@@ -508,6 +515,7 @@ def read_club_finances(
     clubs_with_sponsors = 0
     clubs_with_empty_sponsor_lists = 0
     sponsor_lists_rejected = 0
+    sponsor_rejection_reasons: Counter[str] = Counter()
     for club in club_index.clubs:
         span = span_by_club_uid.get(club.uid)
         if span is None or not searched_record(span, chain_layout):
@@ -586,12 +594,9 @@ def read_club_finances(
         )
         if sponsor_result is None:
             continue
-        if not (
-            sponsor_result.valid
-            or sponsor_result.reversed_date_rows
-            or sponsor_result.unsupported_amount_rows
-        ):
+        if sponsor_result.rejection_reason is not None:
             sponsor_lists_rejected += 1
+            sponsor_rejection_reasons[sponsor_result.rejection_reason] += 1
             continue
         if sponsor_result.row_count == 0:
             clubs_with_empty_sponsor_lists += 1
@@ -600,8 +605,12 @@ def read_club_finances(
             game_db, club.uid, club.name, sponsor_result, sponsor_layout, clock
         )
         # A recovered list satisfies the integrity check if every declared row was read.
-        if len(club_sponsors) != sponsor_result.row_count:
+        skipped_rows = sponsor_result.row_count - len(club_sponsors)
+        if skipped_rows:
             sponsor_lists_rejected += 1
+            sponsor_rejection_reasons.update(sponsor_result.amount_rejection_reasons)
+            if skipped_rows > len(sponsor_result.unsupported_amount_rows):
+                sponsor_rejection_reasons["unrecovered_reversed_dates"] += 1
         if club_sponsors:
             clubs_with_sponsors += 1
             sponsorships.extend(club_sponsors)
@@ -623,6 +632,7 @@ def read_club_finances(
             clubs_with_empty_sponsor_lists=clubs_with_empty_sponsor_lists,
             sponsor_lists_rejected=sponsor_lists_rejected,
             sponsor_lists_strict=sponsor_layout.reject_invalid_lists,
+            sponsor_rejection_reasons=tuple(sorted(sponsor_rejection_reasons.items())),
             managed_club_exists=managed_club_exists,
         ),
     )

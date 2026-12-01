@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from enum import IntEnum
 
@@ -112,6 +112,8 @@ class LoanOffer:
         status: The bid's current stage and raw code (unconfirmed).
         playing_monthly_fee: The monthly fee when the player is used, in the save's base currency,
             if available (unconfirmed).
+        unused_monthly_fee: The monthly fee when the player goes unused, in the save's base
+            currency, if available (unconfirmed).
     """
 
     id: int
@@ -125,6 +127,15 @@ class LoanOffer:
     lender_club_name: str | None
     status: CodedValue[TransferOfferStatus]
     playing_monthly_fee: int | None = None
+    unused_monthly_fee: int | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        """Restore a pickled offer, including the original record without an unused fee."""
+        record_fields = fields(self)
+        if len(state) == len(record_fields) - 1:
+            state = [*state, None]
+        for record_field, value in zip(record_fields, state, strict=True):
+            object.__setattr__(self, record_field.name, value)
 
 
 register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))
@@ -167,5 +178,6 @@ register_field_statuses(
         "lender_club_name",
         "status",
         "playing_monthly_fee",
+        "unused_monthly_fee",
     ),
 )

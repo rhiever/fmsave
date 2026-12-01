@@ -227,14 +227,18 @@ def test_fm27_27_1_1_match_positions_export_labels_and_raw_masks() -> None:
         4: "defender_right",
         8: "defender_left",
         16: "defender_centre",
+        32: "wing_back_right",
+        64: "wing_back_left",
         128: "defensive_midfielder",
+        256: "midfielder_right",
+        512: "midfielder_left",
         1024: "midfielder_centre",
         2048: "attacking_midfielder_right",
         4096: "attacking_midfielder_left",
         8192: "attacking_midfielder_centre",
         16384: "striker_centre",
     }
-    unnamed_masks = (0, 2, 32, 64, 256, 512, 32768, 5)
+    unnamed_masks = (0, 2, 32768, 5)
     masks = (*positions, *unnamed_masks)
     history = b"".join(played_record(position_mask=mask) for mask in masks) + match_record_bytes(
         day_of_year=104, year=2032, opponent_team_id=101, competition_id=12, played=False

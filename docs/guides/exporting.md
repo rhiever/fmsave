@@ -139,6 +139,13 @@ Export pending and in-progress FM27 board requests for your club.
 fmsave export career.fm board-requests --managed-club --format json
 ```
 
+Export stored competition objectives with verified kinds for your club on the supported
+single-manager FM27 build.
+
+```console
+fmsave export career.fm competition-objectives --managed-club --format json
+```
+
 Export FM27 promise kinds and deadlines for your club.
 
 ```console
@@ -187,6 +194,38 @@ on the next sale. All amounts use the save's currency. An empty table means the 
 matching bids.
 
 
+## FM27 contract renewal discussions
+
+Use `Save.agent_contract_discussions()` or the export command to see saved conversations with
+agents about renewals at the human manager's current club. This export supports single-manager
+FM27 saves from build `27.1.1+2511875` with `humans` schema 24.
+
+```console
+fmsave export career.fm agent-contract-discussions --managed-club --format json
+```
+
+Each row gives the discussion date, requested end date, weekly wage range, and requested playing
+time. It includes the player UID when the saved player reference resolves. Wages use the save's
+base currency. The discussion date shows when the terms were recorded. The game can remove past
+discussions as the career advances.
+
+
+## Pending FM27 contract renewals
+
+Use `Save.pending_contract_renewals()` or the export command to see submitted renewals awaiting a
+response for players at the current managed club. The reader supports single-manager FM27 saves
+from build `27.1.1+2511875` with `humans`, `contract_man`, and `edit_session_man` schemas 24, 14, and 176.
+
+```console
+fmsave export career.fm pending-contract-renewals --managed-club --format json
+```
+
+Each row gives the player UID, submission date, proposed end date, weekly wage, loyalty bonus,
+agent fee, playing time, clauses, and award bonuses. Wages, fees, and bonuses use the save's base
+currency. The reader requires the saved pending record and 3 agreeing copies of its terms.
+The opt-in export runs its own checks. `fmsave validate` skips pending renewals.
+
+
 ## Submitted FM27 loan bids
 
 Use `Save.loan_offers()` or the export command to see loan bids awaiting a response that involve
@@ -198,5 +237,6 @@ fmsave export career.fm loan-offers --managed-club --format json
 
 Each row has the player, the borrowing and lending team IDs, and the submitted status. Club
 names and UIDs are populated when the teams resolve to clubs. With `transfer_man` schema 36,
-`playing_monthly_fee` gives the monthly fee when the player is used, in the save's base currency.
+`playing_monthly_fee` gives the monthly fee when the player is used, and `unused_monthly_fee`
+gives the monthly fee when the player goes unused. Both amounts use the save's base currency.
 An empty table means the reader found no matching bids.

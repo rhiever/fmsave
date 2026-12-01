@@ -97,7 +97,14 @@ For player match histories, `position_code` keeps the full stored mask. See
 `player_season_stats()`: each player's current season, one row per competition type and team.
 
 FM27 current-season rows include pressures attempted (`Pres A`) and completed (`Pres C`).
-`goals_outside_box` remains empty.
+`goals_outside_box` is empty on FM26 and FM27. In an FM26 comparison, the stored count advanced
+with full match detail and stayed flat when match detail was off. Other saves contain values
+higher than the player's total goals, so a season count cannot be trusted as-is.
+
+On FM27 build `27.1.1+2511875`, starts, substitute appearances, minutes, goals, assists,
+clean sheets, and goals allowed matched the game and a comparison using retained match
+histories and fixture results. Validation marks these fields verified when the player database
+schema matches and the season statistics reader passes its checks and returns rows.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerSeasonStats
@@ -162,10 +169,27 @@ The field meanings are unconfirmed.
 
 `player_promises()` returns the stored promises made by the human manager at the
 club returned by `managed_clubs()`. The FM27 reader returns the player UID, promise kind,
-creation date, and deadline. The progress label and position or role are unavailable.
+creation date, and deadline. On FM27 build `27.1.1+2511875`, preferred position and role
+promises also return their stored codes and any verified labels. The progress label
+remains unavailable.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerPromise
+```
+
+## Contract renewal discussions
+
+`agent_contract_discussions()` returns saved renewal discussions with agents for the human
+manager's current club on the supported single-manager FM27 layout.
+
+```{eval-rst}
+.. autoclass:: fmsave.AgentContractDiscussion
+```
+
+`pending_contract_renewals()` returns submitted renewal offers for the current managed club.
+
+```{eval-rst}
+.. autoclass:: fmsave.PendingContractRenewal
 ```
 
 ## Board requests
@@ -176,4 +200,19 @@ date. Coaches Allowed requests can also identify the team they concern.
 
 ```{eval-rst}
 .. autoclass:: fmsave.BoardRequest
+```
+
+
+## Competition objectives
+
+`competition_objectives()` returns saved competition objectives for the managed club in
+single-manager saves from FM27 build `27.1.1+2511875`. It includes the 6 supported kinds
+matched to Club Vision when the competition ID resolves. Each row includes that ID and
+the raw audience code. Use `competitions()` to look up the ID.
+The same competition can appear in multiple stored rows, including rows for different
+seasons. The export gives no active status or season assignment. Club Vision also displays
+additional objectives, importance, judgments, and board and supporter confidence.
+
+```{eval-rst}
+.. autoclass:: fmsave.CompetitionObjective
 ```

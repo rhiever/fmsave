@@ -246,21 +246,27 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
 
 
 @pytest.mark.parametrize(
-    ("schema", "extension", "finance_types", "expected"),
+    ("build", "schema", "extension", "finance_types", "expected", "corporate_status"),
     [
-        (4000, b"", (0, 1, 2), "verified"),
-        (4000, FINANCE_EXTENSION, (0, 1, 2), "verified"),
-        (4001, b"", (0, 1, 2), "unconfirmed"),
-        (4000, b"", (0, 2), "unconfirmed"),
+        (UNKNOWN_BUILD, 4000, b"", (0, 1, 2), "verified", "unconfirmed"),
+        (LATEST_BUILD, 4000, FINANCE_EXTENSION, (0, 1, 2), "verified", "verified"),
+        (LATEST_BUILD, 4001, FINANCE_EXTENSION, (0, 1, 2), "unconfirmed", "unconfirmed"),
+        (LATEST_BUILD, 4000, b"", (0, 2), "unconfirmed", "unconfirmed"),
     ],
 )
 def test_fm27_validation_requires_a_matching_schema_and_a_facilities_decode(
-    tmp_path: Path, schema: int, extension: bytes, finance_types: tuple[int, ...], expected: str
+    tmp_path: Path,
+    build: str,
+    schema: int,
+    extension: bytes,
+    finance_types: tuple[int, ...],
+    expected: str,
+    corporate_status: str,
 ) -> None:
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
     path = fm27_fragment(
         tmp_path,
-        build=UNKNOWN_BUILD,
+        build=build,
         game_db_schema=schema,
         game_db=_club_table(extension, finance_types, youth_ratings=(11, 15)),
         extra_sections=(humans,),
@@ -273,6 +279,7 @@ def test_fm27_validation_requires_a_matching_schema_and_a_facilities_decode(
     assert facilities.coverage.get("academy_coaching_code", 0) == int(1 in finance_types)
     assert report.field_statuses["ClubFacilities.academy_coaching"] == expected
     assert report.field_statuses["ClubFacilities.youth_recruitment"] == expected
+    assert report.field_statuses["ClubFacilities.corporate_facilities"] == corporate_status
 
 
 def _sponsor_with_amounts(total: int, annual: int) -> bytes:
@@ -297,7 +304,12 @@ def _sponsor_with_amounts(total: int, annual: int) -> bytes:
         (PATCH_BUILD, FINANCE_EXTENSION, "counted", [90_000, 120_000]),
         (BUILD, b"", "unframed", []),
         (BUILD, b"", "one_high_bit", []),
+        (BUILD, b"", "annual_only_high_bit", []),
         (BUILD, b"", "bad_tag", []),
+        (BUILD, b"", "combined", [90_000, 120_000]),
+        (PATCH_BUILD, FINANCE_EXTENSION, "annual_above_total", [90_000, 120_000]),
+        (BUILD, b"", "unframed_annual_above_total", []),
+        (BUILD, b"", "bad_tag_after_annual_above_total", []),
     ],
 )
 def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
@@ -305,11 +317,20 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
 ) -> None:
     high_total, high_annual = 2**32 - 3_000_000, 2**32 - 1_000_000
     bad = _sponsor_with_amounts(high_total, 1_000_000 if case == "one_high_bit" else high_annual)
+    if case == "annual_only_high_bit":
+        bad = _sponsor_with_amounts(1_000_000, high_annual)
+    annual_above_total = _sponsor_with_amounts(70_000, 100_000)
+    if case.endswith("annual_above_total"):
+        bad = annual_above_total
     after = _sponsor_with_amounts(120_000, 40_000)
-    if case == "bad_tag":
+    if case.startswith("bad_tag"):
         after = b"\x03" + after[1:]
-    sponsor_rows = (_sponsor_with_amounts(90_000, 30_000), bad, after)
-    if case == "unframed":
+    before = _sponsor_with_amounts(90_000, 30_000)
+    sponsor_rows = (before, bad, after)
+    if case == "combined":
+        bad_dates = before[:2] + packed_date(1, 2034) + packed_date(1, 2031) + before[10:]
+        sponsor_rows = (before, bad, bad_dates, bad, annual_above_total, after)
+    if case.startswith("unframed"):
         game_db = game_db_body(
             [
                 club_record_bytes(
@@ -344,14 +365,43 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
         assert report.status == "failed"
         assert report.record_count == len(saved_totals)
         assert report.anomalies["sponsor_lists_rejected"] == 1
+        reasons = {
+            "counted": ("unsupported_amount",),
+            "unframed": ("total_above_maximum",),
+            "one_high_bit": ("total_above_maximum",),
+            "annual_only_high_bit": ("annual_exceeds_total",),
+            "bad_tag": ("row_tag",),
+            "combined": (
+                "unsupported_amount",
+                "annual_exceeds_total",
+                "unrecovered_reversed_dates",
+            ),
+            "annual_above_total": ("annual_exceeds_total",),
+            "unframed_annual_above_total": ("annual_exceeds_total",),
+            "bad_tag_after_annual_above_total": ("row_tag",),
+        }[case]
+        assert {
+            key: count
+            for key, count in report.anomalies.items()
+            if key.startswith("sponsor_lists_rejected_")
+        } == {f"sponsor_lists_rejected_{reason}": 1 for reason in reasons}
     with pytest.warns(UserWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save, pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):
         save.sponsorships()
 
 
-def test_sponsor_recovery_requires_the_exact_declared_count_offset() -> None:
-    bad_row = _sponsor_with_amounts(2**32 - 3_000_000, 2**32 - 1_000_000)
+@pytest.mark.parametrize(
+    ("total", "annual", "reason"),
+    [
+        (2**32 - 3_000_000, 2**32 - 1_000_000, "total_above_maximum"),
+        (70_000, 100_000, "annual_exceeds_total"),
+    ],
+)
+def test_sponsor_recovery_requires_the_exact_declared_count_offset(
+    total: int, annual: int, reason: str
+) -> None:
+    bad_row = _sponsor_with_amounts(total, annual)
     data = chain_gap_bytes() + sponsor_chain_bytes((bad_row,))
     layouts = find_finance_layouts(4000, BUILD)
     result = _inspect_sponsor_chain(
@@ -360,6 +410,7 @@ def test_sponsor_recovery_requires_the_exact_declared_count_offset() -> None:
     assert result is not None
     assert result.first_row == 140
     assert not result.valid
+    assert result.rejection_reason == reason
     assert not result.unsupported_amount_rows
 
 

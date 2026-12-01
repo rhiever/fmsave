@@ -81,18 +81,27 @@ missing. Player lists use the same controls and also offer Top % for ranked colu
 `clubs()`, `managed_clubs()`, `finances()`, `sponsorships()`, `facilities()`, `stadiums()`,
 `affiliates()`, `job_vacancies()`
 
-`managed_clubs()` is the club you run, and is empty between jobs. `finances()` is monthly figures
-per club, in the save's own unit. `sponsorships()` includes historical contracts, so a row
-does not necessarily describe current income: an ended contract can keep a non-zero annual
-value, so filter on `end` against the save's date. A running contract can still sit outside
-the screen's sponsorship income. A contract's length is `total_value / annual_value` years, not
-the span between `start` and `end`. `stadiums()` holds capacities and ownership; names are
-available for only some grounds.
+`managed_clubs()` is the club you run and is empty between jobs. `stadiums()` holds capacities
+and ownership. Names are available for some grounds.
 
-Club data still has limits. The meaning of some sponsorship amounts is unconfirmed, and some
-finance histories still fail continuity checks.
-Passing the reader checks does not confirm every field's meaning.
-See [Trusting a number](trust.md) before using these fields in an analysis.
+On FM26 and FM27, `finances()` returns monthly `FinanceMonth` totals per club in the save's
+currency. Fields such as `total_income` and `income_excluding_transfers` cover closed months.
+Use the game's Income tab for the monthly sponsorship breakdown.
+
+`sponsorships()` lists sponsorship deals, including ended contracts that can retain an annual
+value. Compare `start` and `end` with the save date to find deals whose terms cover that date.
+On the FM27 deals checked, `annual_value` and `total_value` matched the Sponsorships panel's
+per-season and total amounts. The panel's Duration in years matched `total_value / annual_value`
+where the annual value was positive. An FM27 comparison also found a running deal outside the
+panel's income figure.
+
+On the FM26 and FM27 clubs checked, Total Sponsorships Income matched the sponsorship income
+recorded in the Income tab through the save date. In the FM27 comparison, the displayed annual
+deal amounts added up to a different figure. When comparing the screens, use the same date
+range and currency, including any part of the current month covered by the panel.
+
+Some finance histories still fail continuity checks. See [Trusting a number](trust.md) before
+using these fields in an analysis.
 
 ## Nations
 

@@ -104,6 +104,10 @@ injuries: failed (630 records)
 game FM26, build 26.1.0+1234567
 ```
 
+For FM26 and FM27, `ReaderValidation.anomalies` counts rejected sponsorship lists by reason.
+The same counts appear under the `sponsorships` reader in the JSON report. A single list can
+count under multiple reasons when the reader skips rows for different reasons.
+
 The report contains checks, counts and rates, without names, uids or text from your save. Paste it
 into a [GitHub issue](https://github.com/rhiever/fmsave/issues) when a reader misbehaves. Never
 post the save itself or a link to one. To share it privately, which is the fastest route to a fix,
@@ -151,9 +155,10 @@ and contract end date are verified. The 21 staff ratings added in 0.10.0 are als
 verified against the in-game rating labels. With a matching player database schema, the report marks
 player names, club names, ages, birth dates, heights, contract start and end dates, and 7 player
 attributes verified. It also verifies weekly contract wages, clause kinds and amounts, and
-competition and award bonus amounts. The report marks `Player.raw_morale` verified on matching
-FM27 schemas, based on changes to the squad screen's Morale indicator in FM27 27.1.1. When the
-squad planner reader uses a matching `humans` schema and resolves a ranked player, the report
+competition and award bonus amounts. On matching FM27 schemas, the report marks `Player.raw_morale`
+and `Player.morale` verified based on comparisons with the Morale indicator in FM27 27.1.1. Codes
+without an in-game comparison have the label `unknown`. When the squad planner reader uses a
+matching `humans` schema and resolves a ranked player, the report
 marks the planner's season and slot verified. It also marks the player UIDs in depth order
 verified when the player database schema matches. Global field-status labels describe FM26.
 
@@ -162,9 +167,13 @@ planner in the recognized two-manager layout. It checks both planner owners agai
 their current contracts. Look up the save's team IDs in `Club.teams`. Validation and the
 CLI export use the default planner reader for single-manager careers.
 
-The validation report marks `LoanOffer.status` verified when the loan reader returns rows
-successfully on FM27 build `27.1.1+2511875` with `transfer_man` schema 36. Other supported
-layouts can return loan rows, and the report marks the field unconfirmed.
+The validation report marks `LoanOffer.status`, `LoanOffer.playing_monthly_fee`, and
+`LoanOffer.unused_monthly_fee` verified when the loan reader returns rows successfully on
+FM27 build `27.1.1+2511875` with `transfer_man` schema 36. Other supported layouts can
+return loan rows with these fields marked unconfirmed.
+
+For FM27 build `27.1.1+2511875` with `game_db` schema 4000, the report marks Corporate
+Facilities verified when the facilities reader succeeds and returns corporate ratings.
 
 The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
 when the club database schema matches the finance layout. It marks player of the match awards

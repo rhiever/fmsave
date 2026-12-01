@@ -153,6 +153,7 @@ _FM27_PLAYER_VERIFIED_FIELDS = frozenset(
         "Player.birth_date",
         "Player.club_name",
         "Player.height_cm",
+        "Player.morale",
         "Player.name",
         "Player.raw_morale",
     }
@@ -173,6 +174,17 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
         "PlayerSeasonStats.saves_held",
         "PlayerSeasonStats.saves_parried",
         "PlayerSeasonStats.saves_tipped",
+    }
+)
+_FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.starts",
+        "PlayerSeasonStats.substitute_appearances",
+        "PlayerSeasonStats.minutes",
+        "PlayerSeasonStats.goals",
+        "PlayerSeasonStats.assists",
+        "PlayerSeasonStats.clean_sheets",
+        "PlayerSeasonStats.goals_allowed",
     }
 )
 _FM27_PRESSURES_VERIFIED_FIELDS = frozenset(
@@ -247,6 +259,7 @@ SELECTIONS_READER = "selections"
 SQUAD_PLANNER_READER = "squad_planner"
 BOARD_REQUESTS_READER = "board_requests"
 PLAYER_PROMISES_READER = "player_promises"
+AGENT_CONTRACT_DISCUSSIONS_READER = "agent_contract_discussions"
 TRAINING_READER = "training"
 MENTORING_READER = "mentoring"
 
@@ -773,15 +786,11 @@ def evaluate_suspensions(
 ) -> tuple[GateResult, ...]:
     """The suspension reader's checks, in a fixed order.
 
-    The first two apply whenever the section is large enough, including when the search found
-    no entry at all: an empty result scores below the share's lower bound and leaves the clock
-    check with no rate, so an entry layout that has moved fails here rather than reporting a
-    save whose players are never banned. These population signals are advisory. The scope
-    check also warns because decoded entries can retain an unknown scope code. It judges what the entries that were
-    found say rather than how many there are, so it is not applied when there are none and
-    the first check is what fails then. `suspension_entries_minimum` counts the entries
-    themselves, which is what judges an empty search on a build whose share has no floor
-    because a small ban list in a large database is ordinary there.
+    When the section is large enough, an empty search falls below the FM26 share floor and
+    leaves the clock check with no rate. The minimum-entry check also warns on an empty search
+    and applies when the share has no floor, as on FM27. These population checks are advisory.
+    A low nonzero share can reflect a small suspension list or missed entries. The scope check
+    applies only when entries exist and warns when too few have a recognized scope code.
 
     `issued_after_clock` judges the bans covering ONE COMPETITION alone. A ban referencing a
     nation carries a date ahead of the in-game date as ordinary career state, so over
@@ -2522,6 +2531,10 @@ def check_sponsorships(stats: FinanceStats, bounds: GateBounds, game_db_bytes: i
                 "clubs_without_sponsor_lists": stats.clubs_with_series
                 - stats.clubs_with_sponsors
                 - stats.clubs_with_empty_sponsor_lists,
+                **{
+                    f"sponsor_lists_rejected_{reason}": count
+                    for reason, count in stats.sponsor_rejection_reasons
+                },
             }
         ),
     )
@@ -2888,9 +2901,16 @@ def _format_bound(value: float | None) -> str:
     return "" if value is None else _format_number(value)
 
 
-def _likely_cause(gate_name: str) -> str:
-    """ "; likely <cause>" for a check whose failure has one likely cause, else ""."""
-    cause = _LIKELY_CAUSES.get(gate_name)
+def _failure_hint(result: GateResult) -> str:
+    """An explanation appended to the bounds of a failed check when one is available."""
+    if (
+        result.name == "suspension_share_of_players"
+        and result.minimum is not None
+        and result.observed is not None
+        and 0 < result.observed < result.minimum
+    ):
+        return ", a small suspension list or missed entries can produce a low share"
+    cause = _LIKELY_CAUSES.get(result.name)
     return "" if cause is None else f"; likely {cause}"
 
 
@@ -2901,7 +2921,7 @@ def _failure_summary(
     failures = [
         f"{'advisory: ' if result.advisory else ''}{result.name}={_format_number(result.observed)} "
         f"(expected {_format_bound(result.minimum)}..{_format_bound(result.maximum)}"
-        f"{_likely_cause(result.name)})"
+        f"{_failure_hint(result)})"
         for result in results
         if result.applied and not result.passed and (not blocking_only or not result.advisory)
     ]
@@ -3182,7 +3202,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
     player stats, stadiums, finances, sponsorships, affiliates, job vacancies, staff, staff
     lists, injury types, injury history, training, mentoring, tactics, set pieces, selections,
-    club facilities, on FM27 the squad planner, player promises, and board requests when available,
+    club facilities, on FM27 the squad planner, player promises, board requests, and saved agent
+    contract discussions when available,
     and on a save with a match report store,
     the team match stats. The order puts each reader after the ones whose work it reuses, so a shared
     decode that fails is reported where it failed: stadiums follow the fixtures whose calendar
@@ -3251,7 +3272,10 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         (FACILITIES_READER, career_save.facilities),
     )
     if save_info.game == "FM27":
-        reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
+        reader_tables += (
+            (SQUAD_PLANNER_READER, career_save.squad_planner),
+            (AGENT_CONTRACT_DISCUSSIONS_READER, career_save.agent_contract_discussions),
+        )
         if save_info.section_schemas.get(MANAGER_MANAGER_SECTION) == BOARD_REQUESTS_SCHEMA:
             reader_tables += ((BOARD_REQUESTS_READER, career_save.board_requests),)
         if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
@@ -3272,6 +3296,11 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ReaderCheckWarning)
         for reader_name, read_table in reader_tables:
+            if (
+                reader_name == AGENT_CONTRACT_DISCUSSIONS_READER
+                and not career_save._has_agent_contract_discussion_scope()  # pyright: ignore[reportPrivateUsage]
+            ):
+                continue
             shared_pass = _READER_PASSES.get(reader_name)
             if save_info.game == "FM27" and reader_name == STADIUMS_READER:
                 # FM27 reads the authenticated stadium table independently;
@@ -3358,12 +3387,23 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         if FinanceChainLayout in matching_layout_types:
             fm27_verified |= _FM27_FINANCE_VERIFIED_FIELDS
         # The season statistics reader checks its unlisted frame's schema as it reads.
-        if {PlayerRecordLayout, PersonBlockLayout} <= matching_layout_types and any(
-            report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
-        ):
+        season_stats_report = next(
+            (
+                report
+                for report in validations
+                if report.reader == SEASON_STATS_READER and report.status == "ok"
+            ),
+            None,
+        )
+        if {
+            PlayerRecordLayout,
+            PersonBlockLayout,
+        } <= matching_layout_types and season_stats_report is not None:
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
             if save_info.build == FM27_27_1_1_BUILD:
                 fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
+                if (season_stats_report.record_count or 0) > 0:
+                    fm27_verified |= _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS
         if planner_has_resolved_rank and any(
             validation.reader == SQUAD_PLANNER_READER
             and validation.status == "ok"
@@ -3386,7 +3426,22 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 for validation in validations
             )
         ):
-            fm27_verified |= {"LoanOffer.status"}
+            fm27_verified |= {
+                "LoanOffer.status",
+                "LoanOffer.playing_monthly_fee",
+                "LoanOffer.unused_monthly_fee",
+            }
+        if (
+            save_info.build == FM27_27_1_1_BUILD
+            and game_db_schema == 4000
+            and any(
+                validation.reader == FACILITIES_READER
+                and validation.status == "ok"
+                and validation.coverage.get("corporate_facilities_code", 0) > 0
+                for validation in validations
+            )
+        ):
+            fm27_verified |= {"ClubFacilities.corporate_facilities"}
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(

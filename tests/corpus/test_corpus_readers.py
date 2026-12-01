@@ -31,6 +31,8 @@ MINIMUM_NAME_COVERAGE = 0.995
 RECORD_COUNT_TOLERANCE = 0.01
 GATE_VALUE_TOLERANCE = 0.05
 COVERAGE_DROP_ALLOWED = 0.005
+TEAM_MATCH_STATS_READER = "team_match_stats"
+TRAILING_WALKS_GATE = "match_reports_with_trailing_walks"
 # A rating of 18 or more in goal marks a natural goalkeeper, as the reader checks use.
 NATURAL_GOALKEEPER_RATING = 18
 # Goalkeeping attributes separate the two groups by far more than this on the 1 to 20 scale.
@@ -113,7 +115,7 @@ def within_tolerance(observed: float, expected: float, tolerance: float) -> bool
 @pytest.mark.corpus_full
 @pytest.mark.timeout(900)
 def test_validation_reports_every_reader_ok(corpus_saves: dict[str, fmsave.Save]) -> None:
-    """Every reader returns its table, and every check that applies passes."""
+    """Every reader returns its table with only the recorded trailing-walk advisory."""
     mismatches = CorpusMismatches()
     for relative_name, career_save in corpus_saves.items():
         label = save_label(relative_name)
@@ -122,9 +124,40 @@ def test_validation_reports_every_reader_ok(corpus_saves: dict[str, fmsave.Save]
         mismatches.check(label, "reader list", reported_readers == EXPECTED_READERS)
         for reader in report.readers:
             mismatches.check(label, f"{reader.reader} status ok", reader.status == "ok")
+            trailing_walks_gate = None
             for gate in reader.gates:
                 mismatches.check(label, f"{reader.reader} gate {gate.name} applied", gate.applied)
-                mismatches.check(label, f"{reader.reader} gate {gate.name} passed", gate.passed)
+                if reader.reader == TEAM_MATCH_STATS_READER and gate.name == TRAILING_WALKS_GATE:
+                    mismatches.check(
+                        label,
+                        "team match report trailing walks gate is unique",
+                        trailing_walks_gate is None,
+                    )
+                    trailing_walks_gate = gate
+                else:
+                    mismatches.check(label, f"{reader.reader} gate {gate.name} passed", gate.passed)
+            if reader.reader == TEAM_MATCH_STATS_READER:
+                baseline = baseline_for(relative_name) or {}
+                recorded_reader = baseline.get("readers", {}).get(TEAM_MATCH_STATS_READER, {})
+                recorded_gate = recorded_reader.get("gates", {}).get(TRAILING_WALKS_GATE, {})
+                expected_walks = recorded_gate.get("observed", 0)
+                observed_walks = reader.anomalies.get("reports_with_trailing_walks")
+                mismatches.check(
+                    label,
+                    "team match report trailing walks match recorded count",
+                    type(expected_walks) is int and expected_walks == observed_walks,
+                )
+                gate_matches = (
+                    trailing_walks_gate is None
+                    if expected_walks == 0
+                    else trailing_walks_gate is not None
+                    and trailing_walks_gate.advisory
+                    and not trailing_walks_gate.passed
+                    and trailing_walks_gate.observed == expected_walks
+                )
+                mismatches.check(
+                    label, "team match report trailing walks use an advisory", gate_matches
+                )
     mismatches.fail_if_any()
 
 
@@ -597,16 +630,14 @@ def test_suspension_rows_match_the_players_they_belong_to(
 def test_a_ban_on_one_competition_names_a_competition_the_save_holds(
     corpus_saves: dict[str, fmsave.Save],
 ) -> None:
-    """A competition-scope ban joins the stage id space, and a nation-wide one does not carry a
-    competition id at all. Both halves are asserted, because the whole point of the scope is
-    that the same number means two different things.
-    """
+    """Check each recognized suspension scope's reference namespace."""
     mismatches = CorpusMismatches()
     for relative_name, career_save in corpus_saves.items():
         label = save_label(relative_name)
         competition_ids = {competition.id for competition in career_save.competitions()}
         unjoined = 0
         nation_bans_with_a_competition = 0
+        europe_bans_with_a_reference = 0
         unknown_scopes = 0
         for suspension in career_save.suspensions():
             if suspension.scope is SuspensionScope.COMPETITION:
@@ -615,11 +646,17 @@ def test_a_ban_on_one_competition_names_a_competition_the_save_holds(
             elif suspension.scope is SuspensionScope.NATION:
                 if suspension.competition_id is not None:
                     nation_bans_with_a_competition += 1
+            elif suspension.scope is SuspensionScope.EUROPE:
+                if suspension.competition_id is not None or suspension.nation_id is not None:
+                    europe_bans_with_a_reference += 1
             else:
                 unknown_scopes += 1
         mismatches.check(label, "competition bans join the competition table", unjoined == 0)
         mismatches.check(
             label, "nation-wide bans carry no competition", nation_bans_with_a_competition == 0
+        )
+        mismatches.check(
+            label, "Europe bans carry no competition or nation", europe_bans_with_a_reference == 0
         )
         mismatches.check(
             label, "every ban's scope code is one the layout lists", unknown_scopes == 0
