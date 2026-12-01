@@ -179,6 +179,12 @@ manager's current club on the supported single-manager FM27 layout.
 .. autoclass:: fmsave.AgentContractDiscussion
 ```
 
+`pending_contract_renewals()` returns submitted renewal offers for the current managed club.
+
+```{eval-rst}
+.. autoclass:: fmsave.PendingContractRenewal
+```
+
 ## Board requests
 
 `board_requests()` returns pending requests and scheduled work for the managed club in FM27.

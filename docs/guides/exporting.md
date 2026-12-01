@@ -202,6 +202,21 @@ requested playing time. Wages use the save's base currency. The discussion date 
 the terms were recorded. The game can remove past discussions as the career advances.
 
 
+## Pending FM27 contract renewals
+
+Use `Save.pending_contract_renewals()` or the export command to see submitted renewals awaiting a
+response for players at the current managed club. The reader supports single-manager FM27 saves
+from build `27.1.1+2511875` with `humans`, `contract_man`, and `edit_session_man` schemas 24, 14, and 176.
+
+```console
+fmsave export career.fm pending-contract-renewals --managed-club --format json
+```
+
+Each row gives the player UID, submission date, proposed end date, weekly wage, loyalty bonus,
+agent fee, playing time, clauses, and award bonuses. Wages, fees, and bonuses use the save's base
+currency. The reader requires the saved pending record and 3 agreeing copies of its terms.
+
+
 ## Submitted FM27 loan bids
 
 Use `Save.loan_offers()` or the export command to see loan bids awaiting a response that involve

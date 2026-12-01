@@ -25,6 +25,7 @@ READER_NAMES = (
     "board_requests",
     "player_promises",
     "agent_contract_discussions",
+    "pending_contract_renewals",
     "stages",
     "competitions",
     "nations",
@@ -75,6 +76,9 @@ def seed_inputs() -> list[bytes]:
     from tests.test_agent_contract_discussions import discussion_record
     from tests.test_board_requests import club_block, request, requests_path
     from tests.test_fm27_span_integration import span_fragment
+    from tests.test_pending_contract_renewals import career as pending_renewal_path
+    from tests.test_pending_contract_renewals import marker as pending_renewal_marker
+    from tests.test_pending_contract_renewals import terms as pending_renewal_terms
     from tests.test_player_promises import interaction_body, promise_row, promises_path
 
     with tempfile.TemporaryDirectory() as directory:
@@ -83,6 +87,11 @@ def seed_inputs() -> list[bytes]:
         seeds.append(requests_path(root, club_block(request(3014))).read_bytes())
         seeds.append(promises_path(root, interaction_body(promise_row())).read_bytes())
         seeds.append(discussion_path(root, discussion_record()).read_bytes())
+        seeds.append(
+            pending_renewal_path(
+                root, (pending_renewal_marker(),), (pending_renewal_terms(),) * 3
+            ).read_bytes()
+        )
     return seeds
 
 

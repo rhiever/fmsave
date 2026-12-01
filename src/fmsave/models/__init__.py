@@ -44,6 +44,7 @@ from fmsave.models.matches import MatchPosition, PlayerMatchStats
 from fmsave.models.meta import SaveInfo, SectionInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
+from fmsave.models.pending_contract_renewals import PendingContractRenewal
 from fmsave.models.players import (
     Ability,
     Attributes,
@@ -151,6 +152,7 @@ __all__ = [
     "MentoringGroup",
     "Nation",
     "Official",
+    "PendingContractRenewal",
     "Personality",
     "Player",
     "PlayerMatchStats",

@@ -54,6 +54,7 @@ from fmsave.models.matches import PlayerMatchStats
 from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
+from fmsave.models.pending_contract_renewals import PendingContractRenewal
 from fmsave.models.players import Player
 from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
@@ -708,6 +709,12 @@ def _agent_contract_discussion_rows(
     return career_save.agent_contract_discussions()
 
 
+def _pending_contract_renewal_rows(
+    career_save: fmsave.Save, scope: _ExportScope
+) -> Iterable[object]:
+    return career_save.pending_contract_renewals()
+
+
 def _contract_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     contracts = career_save.contracts()
     keeps_player = _player_filter(scope)
@@ -1095,6 +1102,9 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     ),
     "agent-contract-discussions": _ExportTable(
         AgentContractDiscussion, frozenset({_MANAGED_CLUB_SCOPE}), _agent_contract_discussion_rows
+    ),
+    "pending-contract-renewals": _ExportTable(
+        PendingContractRenewal, frozenset({_MANAGED_CLUB_SCOPE}), _pending_contract_renewal_rows
     ),
     "stages": _ExportTable(Stage, _COMPETITION_SCOPES, _stage_rows),
     "competitions": _ExportTable(Competition, _COMPETITION_SCOPES, _competition_rows),

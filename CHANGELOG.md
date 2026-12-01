@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Label verified FM27 player morale values in player and scouting exports.
 - Report sponsorship rejection counts by reason in Python and JSON validation reports for FM26 and FM27.
 - Export the saved position and role codes and their verified labels for FM27 preferred-position promises.
+- Export submitted player contract renewals and their terms on the supported single-manager FM27 layout.
 
 ### Changed
 

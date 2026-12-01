@@ -66,8 +66,8 @@ positional arguments:
   SAVE                  path to a .fm save file
   TABLE                 the table to write: players, contracts, suspensions,
                         clubs, managed-clubs, board-requests, player-promises,
-                        agent-contract-discussions, stages, competitions,
-                        nations, fixtures, officials,
+                        agent-contract-discussions, pending-contract-renewals,
+                        stages, competitions, nations, fixtures, officials,
                         league-tables, transfer-windows, transfer-offers,
                         loan-offers, competition-rules, player-match-stats,
                         team-match-stats, player-season-stats, player-season-

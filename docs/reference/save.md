@@ -24,7 +24,7 @@ the standard readers and reports their results without raising or warning.
        job_vacancies, league_tables, competition_rules, player_match_stats, team_match_stats,
        player_season_stats, player_season_history, finances, sponsorships, facilities, staff, staff_lists, staff_candidates, tactics,
        set_pieces, selections, squad_planner, player_promises, agent_contract_discussions,
-       training, mentoring, experimental_span, close
+       pending_contract_renewals, training, mentoring, experimental_span, close
 ```
 
 ## Experimental raw span

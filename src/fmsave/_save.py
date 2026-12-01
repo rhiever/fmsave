@@ -64,6 +64,7 @@ from fmsave.models.matches import PlayerMatchStats
 from fmsave.models.meta import SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
+from fmsave.models.pending_contract_renewals import PendingContractRenewal
 from fmsave.models.players import Player
 from fmsave.models.promises import PlayerPromise
 from fmsave.models.rules import CompetitionRules, TransferWindow
@@ -139,6 +140,15 @@ from fmsave.readers.matches import (
     locate_match_records,
 )
 from fmsave.readers.nations import find_nation_table_layout, read_nations
+from fmsave.readers.pending_contract_renewals import (
+    CONTRACT_RENEWALS_SCHEMA,
+    CONTRACT_RENEWALS_SECTION,
+    EDIT_SESSION_SCHEMA,
+    EDIT_SESSION_SECTION,
+    build_pending_contract_renewals,
+    read_pending_renewal_markers,
+    resolve_renewal_players,
+)
 from fmsave.readers.persons import PersonBlockDecoder, build_person_block_decoder
 from fmsave.readers.player_scan import PlayerRecords, window_end
 from fmsave.readers.players import build_player_decoder, collect_player_stats
@@ -263,6 +273,7 @@ SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
 SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY = "table:squad_planner_teams"
 PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
 AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY = "table:agent_contract_discussions"
+PENDING_CONTRACT_RENEWALS_TABLE_CACHE_KEY = "table:pending_contract_renewals"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
 SELECTIONS_TABLE_CACHE_KEY = "table:selections"
@@ -746,7 +757,7 @@ class Save:
             AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
         )
 
-    def _agent_contract_discussion_layout(self) -> HumansLayout | None:
+    def _fm27_27_1_1_humans_layout(self) -> HumansLayout | None:
         info = self._info
         schema = info.section_schemas.get(HUMANS_SECTION)
         if (
@@ -759,7 +770,7 @@ class Save:
 
     def _has_agent_contract_discussion_scope(self) -> bool:
         try:
-            layout = self._agent_contract_discussion_layout()
+            layout = self._fm27_27_1_1_humans_layout()
             if layout is None:
                 return False
             with self._context.section(HUMANS_SECTION) as humans:
@@ -777,7 +788,7 @@ class Save:
     def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
         context = self._context
         info = self._info
-        layout = self._agent_contract_discussion_layout()
+        layout = self._fm27_27_1_1_humans_layout()
         if layout is None:
             schema = info.section_schemas.get(HUMANS_SECTION)
             raise UnsupportedGameError(
@@ -799,6 +810,64 @@ class Save:
             discussions, managed[0].club_uid, context.club_index(), context.player_records()
         )
         return Table(rows, AgentContractDiscussion)
+
+    def pending_contract_renewals(self) -> Table[PendingContractRenewal]:
+        """Submitted renewal offers awaiting a response at the current managed club.
+
+        This reader supports single-manager FM27 saves from build 27.1.1+2511875 with humans,
+        contract_man, and edit_session_man schemas 24, 14, and 176. Offers cover current club
+        players. The wage, fees, and bonuses use the save's base currency.
+
+        Raises:
+            UnsupportedGameError: The build, section layouts, or human manager count is unsupported.
+            ReaderCheckError: The pending list or the matched offer terms cannot be read consistently.
+        """
+        return self._context.cached(
+            PENDING_CONTRACT_RENEWALS_TABLE_CACHE_KEY, self._read_pending_contract_renewals
+        )
+
+    def _read_pending_contract_renewals(self) -> Table[PendingContractRenewal]:
+        context = self._context
+        info = self._info
+        layout = self._fm27_27_1_1_humans_layout()
+        if (
+            layout is None
+            or info.section_schemas.get(CONTRACT_RENEWALS_SECTION) != CONTRACT_RENEWALS_SCHEMA
+            or info.section_schemas.get(EDIT_SESSION_SECTION) != EDIT_SESSION_SCHEMA
+        ):
+            raise UnsupportedGameError(
+                f"pending contract renewals have no supported layout for {info.game} build {info.build}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, layout, info.file_name)
+        if owner is None:
+            return Table((), PendingContractRenewal)
+        count, manager = owner
+        if count != 1:
+            raise UnsupportedGameError("pending contract renewals require one human manager")
+        if manager is None:
+            return Table((), PendingContractRenewal)
+        with context.section(CONTRACT_RENEWALS_SECTION) as contracts:
+            markers = read_pending_renewal_markers(contracts, info.file_name)
+        if not markers:
+            return Table((), PendingContractRenewal)
+        with context.section(GAME_DB_SECTION) as game_db:
+            if not (managed := self.managed_clubs()):
+                return Table((), PendingContractRenewal)
+            club_uid = managed[0].club_uid
+            clubs = context.club_index()
+            matched = resolve_renewal_players(
+                markers, game_db, context.player_records(), clubs, club_uid
+            )
+        del game_db
+        if not matched:
+            return Table((), PendingContractRenewal)
+        team_ids = {team.team_id for team in clubs.club_by_uid[club_uid].teams}
+        with context.section(EDIT_SESSION_SECTION) as sessions:
+            rows = build_pending_contract_renewals(
+                matched, sessions, club_uid, team_ids, manager, info.file_name
+            )
+        return Table(rows, PendingContractRenewal)
 
     def stages(self) -> Table[Stage]:
         """Every stage of every competition, in the order the save's stage table stores them.
