@@ -1171,9 +1171,9 @@ class Save:
         """Submitted FM27 player loan bids involving the primary human manager's club.
 
         The table gives the player, the borrowing and lending teams, and the status for bids
-        awaiting a response. With `transfer_man` schema 36, it includes the playing monthly fee
-        in the save's base currency. It shares a decode with `transfer_offers()`. A career with
-        no matching bids returns an empty table.
+        awaiting a response. With `transfer_man` schema 36, it includes the playing and unused
+        monthly fees in the save's base currency. It shares a decode with `transfer_offers()`.
+        A career with no matching bids returns an empty table.
 
         Raises:
             UnsupportedGameError: The save has no supported transfer section.

@@ -4,11 +4,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Add the unused monthly fee to submitted FM27 loan bids when the save stores it in a supported layout.
+- Label verified FM27 player morale values in player and scouting exports.
+- Report aggregate sponsorship rejection reasons in FM27 validation reports.
+
 ### Changed
 
 - Label right and left midfield positions in player match histories on the matching FM27 27.1.1 layout.
 
-Thanks to @spencergilbert for the report. Refs #149.
+Thanks to @JR-4B3 for the reports and the feature request, and to @rdutra7 and @spencergilbert for the reports. Refs #133, #139, #142, #149.
 
 ## [0.16.0] - 2026-11-30
 

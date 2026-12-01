@@ -112,6 +112,8 @@ class LoanOffer:
         status: The bid's current stage and raw code (unconfirmed).
         playing_monthly_fee: The monthly fee when the player is used, in the save's base currency,
             if available (unconfirmed).
+        unused_monthly_fee: The monthly fee when the player goes unused, in the save's base
+            currency, if available (unconfirmed).
     """
 
     id: int
@@ -125,6 +127,7 @@ class LoanOffer:
     lender_club_name: str | None
     status: CodedValue[TransferOfferStatus]
     playing_monthly_fee: int | None = None
+    unused_monthly_fee: int | None = None
 
 
 register_field_statuses(TransferAppearanceFee, unconfirmed=("fee", "appearances"))
@@ -167,5 +170,6 @@ register_field_statuses(
         "lender_club_name",
         "status",
         "playing_monthly_fee",
+        "unused_monthly_fee",
     ),
 )

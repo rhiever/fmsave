@@ -29,7 +29,7 @@ TRANSFER_SECTION = "transfer_man"
 TRANSFER_SCHEMAS = frozenset({35, 36})
 
 _SECTION_TAG = b"\x03\x01tad."
-_PLAYING_MONTHLY_FEE_SCHEMA = 36
+_LOAN_MONTHLY_FEES_SCHEMA = 36
 _PRIMARY_COUNT_AT = 9
 _PRIMARY_START = 13
 _ROW_TAG = b"\x14\x00"
@@ -42,6 +42,7 @@ _SELLER_TEAM_AT = 69
 _SUBMITTED_DATE_AT = 75
 _TRANSFER_DATE_AT = 60
 _TRANSFER_PRE_TERMS_LIST_AT = 117
+_UNUSED_MONTHLY_FEE_AT = 174
 _APPEARANCE_TERM = Struct("<BIB")
 _INSTALLMENT_TERM = Struct("<BIBB")
 _FEE_TERM_TAG = 2
@@ -87,6 +88,7 @@ class ActiveLoanBid(_PrimaryBidParties):
     """A primary loan bid awaiting a response."""
 
     playing_monthly_fee: int | None
+    unused_monthly_fee: int | None
 
 
 class ActiveTransferBids(NamedTuple):
@@ -260,7 +262,7 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
     if not data.startswith(_SECTION_TAG):
         raise _layout_error(file_name, "the transfer section header is invalid")
     count = _checked_u32(data, _PRIMARY_COUNT_AT, file_name)
-    has_playing_monthly_fee = read_u16(data, len(_SECTION_TAG)) == _PLAYING_MONTHLY_FEE_SCHEMA
+    has_loan_monthly_fees = read_u16(data, len(_SECTION_TAG)) == _LOAN_MONTHLY_FEES_SCHEMA
     cursor = _PRIMARY_START
     if count > len(data) - cursor:
         raise _layout_error(file_name, "the transfer list cannot hold its declared slots")
@@ -295,7 +297,12 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
                             buyer,
                             seller,
                             status,
-                            playing_monthly_fee=fee if has_playing_monthly_fee else None,
+                            playing_monthly_fee=fee if has_loan_monthly_fees else None,
+                            unused_monthly_fee=(
+                                _U32.unpack_from(data, cursor + _UNUSED_MONTHLY_FEE_AT)[0]
+                                if has_loan_monthly_fees
+                                else None
+                            ),
                         )
                     )
             elif seller != MISSING_REFERENCE:
@@ -368,6 +375,7 @@ def build_managed_transfer_offers(
                     lender_club_name=seller.name if seller is not None else None,
                     status=status,
                     playing_monthly_fee=bid.playing_monthly_fee,
+                    unused_monthly_fee=bid.unused_monthly_fee,
                 )
             )
             continue

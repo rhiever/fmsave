@@ -198,5 +198,6 @@ fmsave export career.fm loan-offers --managed-club --format json
 
 Each row has the player, the borrowing and lending team IDs, and the submitted status. Club
 names and UIDs are populated when the teams resolve to clubs. With `transfer_man` schema 36,
-`playing_monthly_fee` gives the monthly fee when the player is used, in the save's base currency.
+`playing_monthly_fee` gives the monthly fee when the player is used, and `unused_monthly_fee`
+gives the monthly fee when the player goes unused. Both amounts use the save's base currency.
 An empty table means the reader found no matching bids.

@@ -232,6 +232,7 @@
         'status',
         'status_code',
         'playing_monthly_fee',
+        'unused_monthly_fee',
       ]),
       'ManagedClub': list([
         'club_uid',

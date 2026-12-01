@@ -263,6 +263,7 @@ def _loan_bid(
     borrower: int = 71003,
     lender: int = 71002,
     playing_monthly_fee: int = 24_630,
+    unused_monthly_fee: int = 71_900,
 ) -> bytes:
     row = bytearray(205)
     row[:3] = b"\x03\x14\x00"
@@ -273,6 +274,7 @@ def _loan_bid(
     pack_into("<I", row, 21, ordinal)
     row[29] = status
     pack_into("<I", row, 69, lender)
+    pack_into("<I", row, 174, unused_monthly_fee)
     return bytes(row)
 
 
@@ -410,7 +412,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
             _loan_bid(6, status=2),
             _loan_bid(7, status=5),
             _loan_bid(8, borrower=71001, lender=71003),
-            _loan_bid(9, borrower=94521, playing_monthly_fee=0),
+            _loan_bid(9, borrower=94521, playing_monthly_fee=0, unused_monthly_fee=0),
             _loan_bid(10, selector=102),
             _loan_bid(11, borrower=0xFFFFFFFF),
             _loan_bid(12, borrower=71002, lender=0xFFFFFFFF),
@@ -441,6 +443,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         assert incoming.status.label == fmsave.TransferOfferStatus.SUBMITTED
         assert incoming.status.raw == 0
         assert incoming.playing_monthly_fee == 24_630
+        assert incoming.unused_monthly_fee == 71_900
         assert (outgoing.id, outgoing.borrower_team_id, outgoing.lender_club_uid) == (
             9,
             94521,
@@ -448,6 +451,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         )
         assert outgoing.borrower_club_uid is outgoing.borrower_club_name is None
         assert outgoing.playing_monthly_fee == 0
+        assert outgoing.unused_monthly_fee == 0
         assert save.loan_offers() is loans
         validation = fmsave.validate_save(save)
         assert fmsave.field_status(fmsave.LoanOffer, "status") == "unconfirmed"
@@ -471,29 +475,35 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         "status": "submitted",
         "status_code": 0,
         "playing_monthly_fee": 24_630,
+        "unused_monthly_fee": 71_900,
     }
     assert partial["borrower_club_name"] is None
     assert partial["playing_monthly_fee"] == 0
+    assert partial["unused_monthly_fee"] == 0
     assert cli.main(["export", str(path), "loan-offers", "--managed-club", "--format", "csv"]) == 0
     csv_rows = DictReader(StringIO(capsys.readouterr().out))
     assert csv_rows.fieldnames == list(prime)
-    assert [(row["status"], row["playing_monthly_fee"]) for row in csv_rows] == [
-        ("submitted", "24630"),
-        ("submitted", "0"),
-    ]
+    assert [
+        (row["status"], row["playing_monthly_fee"], row["unused_monthly_fee"]) for row in csv_rows
+    ] == [("submitted", "24630", "71900"), ("submitted", "0", "0")]
 
 
 @pytest.mark.parametrize(
-    ("build", "transfer_schema", "status", "playing_fee"),
+    ("build", "transfer_schema", "status", "playing_fee", "unused_fee"),
     [
-        ("27.1.1+2511875", 36, "verified", 24_630),
-        ("27.1.1+2511875", 35, "unconfirmed", None),
-        ("27.0.0+2486695", 36, "unconfirmed", 24_630),
+        ("27.1.1+2511875", 36, "verified", 24_630, 71_900),
+        ("27.1.1+2511875", 35, "unconfirmed", None, None),
+        ("27.0.0+2486695", 36, "unconfirmed", 24_630, 71_900),
     ],
     ids=["verified-build-and-schema", "schema-mismatch", "build-mismatch"],
 )
 def test_loan_status_verification_requires_the_observed_build_and_schema(
-    tmp_path: Path, build: str, transfer_schema: int, status: str, playing_fee: int | None
+    tmp_path: Path,
+    build: str,
+    transfer_schema: int,
+    status: str,
+    playing_fee: int | None,
+    unused_fee: int | None,
 ) -> None:
     path = _career(tmp_path, build=build, loans=(_loan_bid(5),), transfer_schema=transfer_schema)
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
@@ -502,6 +512,7 @@ def test_loan_status_verification_requires_the_observed_build_and_schema(
         (offer,) = save.loan_offers()
         assert offer.status.label == fmsave.TransferOfferStatus.SUBMITTED
         assert offer.playing_monthly_fee == playing_fee
+        assert offer.unused_monthly_fee == unused_fee
         validation = fmsave.validate_save(save)
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 1)
