@@ -69,6 +69,8 @@ def career(
     *,
     build: str = BUILD,
     people: int = 1,
+    manager: int = MANAGER_SELECTOR,
+    club: tuple[str, int] = ("Northbridge", NORTHBRIDGE_UID),
     contract_schema: int = 14,
     edit_schema: int = 176,
     player_team: int = NORTHBRIDGE_TEAM_A,
@@ -101,9 +103,9 @@ def career(
         path,
         build=build,
         game_db=bytes(payload),
-        managed_club=("Northbridge", NORTHBRIDGE_UID),
+        managed_club=club,
         extra_sections=(
-            SectionFrame("humans", section_body(".dat", 24, pack("<HI", people, MANAGER_SELECTOR))),
+            SectionFrame("humans", section_body(".dat", 24, pack("<HI", people, manager))),
             SectionFrame("contract_man", section_body(".dat", contract_schema, lists)),
             SectionFrame(
                 "edit_session_man", section_body(".dat", edit_schema, b"".join(term_rows))
@@ -187,6 +189,15 @@ def test_pending_marker_cannot_export_unconfirmed_terms(
         save = fmsave.open(path, strict=True)
     with save, pytest.raises(fmsave.ReaderCheckError, match="renewal terms"):
         save.pending_contract_renewals()
+
+
+def test_unemployed_manager_returns_empty_before_reading_the_pending_list(tmp_path: Path) -> None:
+    path = career(tmp_path, (), manager=38478, club=("", 0), claimed_count=1)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert len(save.pending_contract_renewals()) == 0
+        assert not save.managed_clubs()
 
 
 def test_truncated_pending_marker_list_raises(tmp_path: Path) -> None:

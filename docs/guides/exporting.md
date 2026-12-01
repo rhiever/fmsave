@@ -215,6 +215,7 @@ fmsave export career.fm pending-contract-renewals --managed-club --format json
 Each row gives the player UID, submission date, proposed end date, weekly wage, loyalty bonus,
 agent fee, playing time, clauses, and award bonuses. Wages, fees, and bonuses use the save's base
 currency. The reader requires the saved pending record and 3 agreeing copies of its terms.
+The opt-in export runs its own checks. `fmsave validate` skips pending renewals.
 
 
 ## Submitted FM27 loan bids

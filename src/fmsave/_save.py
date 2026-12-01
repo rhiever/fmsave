@@ -845,16 +845,14 @@ class Save:
         count, manager = owner
         if count != 1:
             raise UnsupportedGameError("pending contract renewals require one human manager")
-        if manager is None:
+        if manager is None or not (managed := self.managed_clubs()):
             return Table((), PendingContractRenewal)
         with context.section(CONTRACT_RENEWALS_SECTION) as contracts:
             markers = read_pending_renewal_markers(contracts, info.file_name)
         if not markers:
             return Table((), PendingContractRenewal)
+        club_uid = managed[0].club_uid
         with context.section(GAME_DB_SECTION) as game_db:
-            if not (managed := self.managed_clubs()):
-                return Table((), PendingContractRenewal)
-            club_uid = managed[0].club_uid
             clubs = context.club_index()
             matched = resolve_renewal_players(
                 markers, game_db, context.player_records(), clubs, club_uid
