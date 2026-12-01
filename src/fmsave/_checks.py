@@ -2522,6 +2522,10 @@ def check_sponsorships(stats: FinanceStats, bounds: GateBounds, game_db_bytes: i
                 "clubs_without_sponsor_lists": stats.clubs_with_series
                 - stats.clubs_with_sponsors
                 - stats.clubs_with_empty_sponsor_lists,
+                **{
+                    f"sponsor_lists_rejected_{reason}": count
+                    for reason, count in stats.sponsor_rejection_reasons
+                },
             }
         ),
     )

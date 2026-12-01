@@ -298,6 +298,7 @@ def _sponsor_with_amounts(total: int, annual: int) -> bytes:
         (BUILD, b"", "unframed", []),
         (BUILD, b"", "one_high_bit", []),
         (BUILD, b"", "bad_tag", []),
+        (BUILD, b"", "combined", [90_000, 120_000]),
     ],
 )
 def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
@@ -308,7 +309,11 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
     after = _sponsor_with_amounts(120_000, 40_000)
     if case == "bad_tag":
         after = b"\x03" + after[1:]
-    sponsor_rows = (_sponsor_with_amounts(90_000, 30_000), bad, after)
+    before = _sponsor_with_amounts(90_000, 30_000)
+    sponsor_rows = (before, bad, after)
+    if case == "combined":
+        bad_dates = before[:2] + packed_date(1, 2034) + packed_date(1, 2031) + before[10:]
+        sponsor_rows = (before, bad, bad_dates, bad, after)
     if case == "unframed":
         game_db = game_db_body(
             [
@@ -344,6 +349,18 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
         assert report.status == "failed"
         assert report.record_count == len(saved_totals)
         assert report.anomalies["sponsor_lists_rejected"] == 1
+        reasons = {
+            "counted": ("unsupported_amount",),
+            "unframed": ("total_above_maximum",),
+            "one_high_bit": ("total_above_maximum",),
+            "bad_tag": ("row_tag",),
+            "combined": ("unsupported_amount", "unrecovered_reversed_dates"),
+        }[case]
+        assert {
+            key: count
+            for key, count in report.anomalies.items()
+            if key.startswith("sponsor_lists_rejected_")
+        } == {f"sponsor_lists_rejected_{reason}": 1 for reason in reasons}
     with pytest.warns(UserWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save, pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):

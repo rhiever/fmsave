@@ -937,8 +937,54 @@ def test_empty_and_invalid_primary_lists_have_distinct_coverage_and_anomalies(em
         "clubs_without_sponsors": 1,
         "clubs_with_empty_sponsor_lists": int(empty),
         "clubs_without_sponsor_lists": int(not empty),
+        **({} if empty else {"sponsor_lists_rejected_annual_exceeds_total": 1}),
     }
     assert all(g.passed for g in report.gates) is empty
+
+
+@pytest.mark.parametrize(
+    ("defect", "reason"),
+    (
+        ("truncated", "truncated_run"),
+        ("tag", "row_tag"),
+        ("flag", "row_flag"),
+        ("date", "row_date"),
+        ("duration", "row_duration"),
+        ("total", "total_above_maximum"),
+    ),
+)
+def test_sponsor_rejection_reports_the_blocking_check(defect: str, reason: str) -> None:
+    from fmsave._checks import check_sponsorships
+
+    sound = sponsor_row_bytes(**SPONSOR_A)  # pyright: ignore[reportArgumentType]
+    if defect == "truncated":
+        rows = (sound,) + (b"",) * 254
+    elif defect == "tag":
+        rows = (bytes((255,)) + sound[1:],)
+    else:
+        changes = {
+            "flag": {"flag10": 2},
+            "date": {"start": bytes(4)},
+            "duration": {"end": SPONSOR_A["start"]},
+            "total": {"total": LAYOUTS.sponsors.value_maximum + 1},
+        }
+        rows = (
+            sponsor_row_bytes(**{**SPONSOR_A, **changes[defect]}),  # pyright: ignore[reportArgumentType]
+        )
+    data = one_club_game_db(club_finance_bytes(rows=career_finance_rows(), sponsors=rows))
+    index = read_club_index(data, find_club_layouts(GAME_DB_SCHEMA, BUILD_STRING), FILE_NAME)
+    _, sponsors, stats = read_club_finances(
+        data, index, own_spans(data, index), CLOCK, LAYOUTS, True
+    )
+    report = check_sponsorships(stats, BOUNDS, FULL_SIZE_GAME_DB_BYTES)
+    assert sponsors == ()
+    assert dict(report.anomalies) == {
+        "sponsor_lists_rejected": 1,
+        "clubs_without_sponsors": 1,
+        "clubs_with_empty_sponsor_lists": 0,
+        "clubs_without_sponsor_lists": 1,
+        f"sponsor_lists_rejected_{reason}": 1,
+    }
 
 
 def test_an_owned_list_decodes_a_historical_ended_sponsorship() -> None:
@@ -1131,6 +1177,7 @@ def test_fm27_complete_sponsor_recovery_passes_strict_validation(tmp_path: Path)
         assert report.status == "ok"
         assert report.record_count == 2
         assert report.anomalies["sponsor_lists_rejected"] == 0
+        assert not any(key.startswith("sponsor_lists_rejected_") for key in report.anomalies)
 
 
 @pytest.fixture(
@@ -1251,6 +1298,8 @@ def test_fm27_default_returns_available_sponsorships_with_a_warning(
         assert reports["finances"].status == "ok"
         assert reports["sponsorships"].status == "failed"
         assert reports["sponsorships"].anomalies["sponsor_lists_rejected"] == 1
+        reason = "unrecovered_reversed_dates" if reversed_dates else "annual_exceeds_total"
+        assert reports["sponsorships"].anomalies[f"sponsor_lists_rejected_{reason}"] == 1
 
 
 def test_fm27_finance_failure_preserves_sponsorship_diagnostics(

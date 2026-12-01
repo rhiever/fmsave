@@ -515,8 +515,10 @@ class FinanceStats:
     and `sponsor_rows` counts the rows returned. `clubs_with_empty_sponsor_lists` counts primary
     lists whose prefix decoded correctly and whose stored count explicitly says zero.
     `sponsor_lists_rejected` counts structurally owned lists with invalid or truncated rows;
-    these are reported separately from absent prefixes. `managed_club_exists` says whether the save lists a
-    managed club, which is what decides whether the series floor applies at all.
+    these are reported separately from absent prefixes. `sponsor_rejection_reasons` counts lists
+    per reason, so a partially recovered list that skips rows for different reasons can count more
+    than once. `managed_club_exists` says whether the save lists a managed club, which is what
+    decides whether the series floor applies at all.
     """
 
     records_searched: int
@@ -534,6 +536,7 @@ class FinanceStats:
     opening_balance_steps: int = 0
     sponsor_lists_rejected: int = 0
     sponsor_lists_strict: bool = False
+    sponsor_rejection_reasons: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
