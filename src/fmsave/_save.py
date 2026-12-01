@@ -790,10 +790,10 @@ class Save:
                 return Table((), AgentContractDiscussion)
             if owner[0] != 1:
                 raise UnsupportedGameError("agent contract discussions require one human manager")
-            if owner[1] is None:
+            if owner[1] is None or not (managed := self.managed_clubs()):
                 return Table((), AgentContractDiscussion)
             discussions = read_agent_contract_discussions(humans, info.file_name)
-        if not discussions or not (managed := self.managed_clubs()):
+        if not discussions:
             return Table((), AgentContractDiscussion)
         rows = build_agent_contract_discussions(
             discussions, managed[0].club_uid, context.club_index(), context.player_records()

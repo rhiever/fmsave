@@ -57,18 +57,21 @@ def career(
     build: str = BUILD,
     schema: int = 24,
     humans: int = 1,
+    manager: int = MANAGER_SELECTOR,
+    club: tuple[str, int] = ("Northbridge", NORTHBRIDGE_UID),
+    list_ending: bytes = bytes(8) + b"\x07\x1e",
     declared_count: int | None = None,
 ) -> Path:
     count = len(records) if declared_count is None else declared_count
-    body = pack("<HI", humans, MANAGER_SELECTOR) + bytes(8)
-    if records or count:
+    body = pack("<HI", humans, manager) + bytes(8)
+    if records or declared_count is not None:
         body += b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
-        body += pack("<I", count) + b"".join(records) + bytes(8) + b"\x07\x1e"
+        body += pack("<I", count) + b"".join(records) + list_ending
     return fm27_fragment(
         folder,
         build=build,
         game_db=career_game_db()[8:],
-        managed_club=("Northbridge", NORTHBRIDGE_UID),
+        managed_club=club,
         extra_sections=(SectionFrame("humans", section_body(".dat", schema, body)),),
     )
 
@@ -158,14 +161,17 @@ def test_discussions_reject_conflicting_framing(tmp_path: Path, bad_count: bool)
 
 @pytest.mark.parametrize(
     ("offset", "replacement"),
-    [(19, 0), (26, PLAYER_A_PINDEX + 2)],
-    ids=["invalid-discussion-date", "conflicting-player-reference"],
+    [(19, 0), (26, PLAYER_A_PINDEX + 2), (0, None)],
+    ids=["invalid-discussion-date", "conflicting-player-reference", "invalid-first-row-tag"],
 )
 def test_malformed_only_discussion_is_not_treated_as_empty(
-    tmp_path: Path, offset: int, replacement: int
+    tmp_path: Path, offset: int, replacement: int | None
 ) -> None:
     record = bytearray(discussion_record())
-    pack_into("<I", record, offset, replacement)
+    if replacement is None:
+        record[offset] = 0x13
+    else:
+        pack_into("<I", record, offset, replacement)
     path = career(tmp_path, bytes(record))
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path, strict=True)
@@ -202,3 +208,31 @@ def test_validation_only_runs_agent_discussions_on_the_supported_single_manager_
     assert [
         (row.status, row.record_count) for row in rows if row.reader == "agent_contract_discussions"
     ] == expected
+
+
+@pytest.mark.parametrize("valid", [True, False], ids=["valid-empty-list", "malformed-empty-footer"])
+def test_empty_anchored_list_requires_its_footer(tmp_path: Path, valid: bool) -> None:
+    ending = bytes(8) + (b"\x07\x1e" if valid else b"\x07\x1f")
+    path = career(tmp_path, list_ending=ending, declared_count=0)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        if valid:
+            assert len(save.agent_contract_discussions()) == 0
+        else:
+            with pytest.raises(fmsave.ReaderCheckError, match="discussion list"):
+                save.agent_contract_discussions()
+
+
+def test_unemployed_manager_does_not_read_discussion_payloads(tmp_path: Path) -> None:
+    record = bytearray(discussion_record())
+    pack_into("<I", record, 19, 0)
+    path = career(tmp_path, bytes(record), manager=38478, club=("", 0))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert not save.managed_clubs()
+        assert len(save.agent_contract_discussions()) == 0
+        assert all(
+            row.reader != "agent_contract_discussions" for row in fmsave.validate_save(save).readers
+        )

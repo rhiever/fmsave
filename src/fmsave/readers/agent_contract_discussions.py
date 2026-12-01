@@ -20,10 +20,9 @@ AGENT_DISCUSSIONS_SCHEMA = 24
 
 _LIST_PREFIX = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
 _LIST_SUFFIX = bytes(8) + b"\x07\x1e"
-_LIST_ANCHOR = re.compile(
-    re.escape(_LIST_PREFIX) + rb"(?P<count>.{4})(?=\x12\x00|" + re.escape(_LIST_SUFFIX) + rb")",
-    re.DOTALL,
-)
+_LIST_ANCHOR = re.compile(re.escape(_LIST_PREFIX))
+_ROW_TAG = b"\x12\x00"
+_ROW_HEADER_BYTES = 34
 _HEADER = re.compile(
     rb"\x12\x00....(?P<parties>.{8})(?P<kind>.{5}).{4}\x07\x08\x00(?P=parties)", re.DOTALL
 )
@@ -100,17 +99,31 @@ def read_agent_contract_discussions(
         for header in _HEADER.finditer(humans)
         if decode_date(humans, header.start() + _DATE_AT) is not None
     )
-    count_anchors = tuple(_LIST_ANCHOR.finditer(humans))
+    count_anchors: list[tuple[int, int]] = []
+    for anchor in _LIST_ANCHOR.finditer(humans):
+        first = anchor.end() + 4
+        if first > len(humans):
+            continue
+        count = read_u32(humans, anchor.end())
+        # Previous records can end with the same marker. Their next word is too large
+        # to fit a list, unlike a declared count even when its first header is damaged.
+        if count <= (len(humans) - first) // _ROW_HEADER_BYTES or humans.startswith(
+            _ROW_TAG, first
+        ):
+            count_anchors.append((first, count))
     if not count_anchors and not any(header.group("kind") == _RENEWAL_KIND for header in headers):
         return ()
     if (
         len(count_anchors) != 1
-        or read_u32(humans, count_anchors[0].start("count")) != len(headers)
-        or (headers and headers[0].start() != count_anchors[0].end())
+        or count_anchors[0][1] != len(headers)
+        or (headers and headers[0].start() != count_anchors[0][0])
+        or (not headers and not humans.startswith(_LIST_SUFFIX, count_anchors[0][0]))
     ):
         raise layout_mismatch(
             file_name, "the agent discussion list cannot be bounded", HUMANS_SECTION
         )
+    if not headers:
+        return ()
     return tuple(
         _read_discussion(humans, header, following.start() if following else None, file_name)
         for header, following in zip(headers, (*headers[1:], None), strict=True)
