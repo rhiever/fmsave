@@ -306,6 +306,7 @@ class _SponsorChainResult:
     suffix_start: int
     reversed_date_rows: frozenset[int] = frozenset()
     unsupported_amount_rows: frozenset[int] = frozenset()
+    amount_rejection_reasons: frozenset[str] = frozenset()
     rejection_reason: str | None = None
 
 
@@ -380,6 +381,7 @@ def _inspect_sponsor_chain(
     row_struct, index_by_name = _sponsor_row_struct(layout)
     reversed_date_rows: set[int] = set()
     unsupported_amount_rows: set[int] = set()
+    amount_rejection_reasons: set[str] = set()
     can_retain_neighbors = (
         layout.recover_neighbors_of_unsupported_amounts
         and counted_sponsor_count_at == primary_count_at
@@ -396,17 +398,15 @@ def _inspect_sponsor_chain(
             return replace(rejected, rejection_reason="row_date")
         total: int = row[index_by_name["total"]]
         annual: int = row[index_by_name["annual"]]
-        if total > layout.value_maximum or annual > total:
-            if not (
-                can_retain_neighbors and min(total, annual) >= _AMOUNT_HIGH_BIT and end >= start
-            ):
-                reason = (
-                    "total_above_maximum"
-                    if total > layout.value_maximum
-                    else "annual_exceeds_total"
-                )
+        total_above_maximum = total > layout.value_maximum
+        if total_above_maximum or annual > total:
+            reason = "total_above_maximum" if total_above_maximum else "annual_exceeds_total"
+            both_in_range = max(total, annual) <= layout.value_maximum
+            both_high_bit = min(total, annual) >= _AMOUNT_HIGH_BIT
+            if not (can_retain_neighbors and end >= start and (both_in_range or both_high_bit)):
                 return replace(rejected, rejection_reason=reason)
             unsupported_amount_rows.add(row_offset)
+            amount_rejection_reasons.add("unsupported_amount" if total_above_maximum else reason)
         if (end - start).days < layout.minimum_row_days:
             if not layout.recover_reversed_dates or end >= start:
                 return replace(rejected, rejection_reason="row_duration")
@@ -419,6 +419,7 @@ def _inspect_sponsor_chain(
             suffix_start=entries_end,
             reversed_date_rows=frozenset(reversed_date_rows),
             unsupported_amount_rows=frozenset(unsupported_amount_rows),
+            amount_rejection_reasons=frozenset(amount_rejection_reasons),
         )
     return _SponsorChainResult(first_row, row_count, valid=True, suffix_start=entries_end)
 
@@ -607,10 +608,8 @@ def read_club_finances(
         skipped_rows = sponsor_result.row_count - len(club_sponsors)
         if skipped_rows:
             sponsor_lists_rejected += 1
-            unsupported_amounts = len(sponsor_result.unsupported_amount_rows)
-            if unsupported_amounts:
-                sponsor_rejection_reasons["unsupported_amount"] += 1
-            if skipped_rows > unsupported_amounts:
+            sponsor_rejection_reasons.update(sponsor_result.amount_rejection_reasons)
+            if skipped_rows > len(sponsor_result.unsupported_amount_rows):
                 sponsor_rejection_reasons["unrecovered_reversed_dates"] += 1
         if club_sponsors:
             clubs_with_sponsors += 1

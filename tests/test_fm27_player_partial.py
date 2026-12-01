@@ -97,6 +97,7 @@ def test_fm27_players_carry_the_suspensions_the_search_found(tmp_path: Path) -> 
     [
         (0, "unknown"),
         (2, "extremely_poor"),
+        (3, "very_poor"),
         (4, "poor"),
         (6, "fairly_poor"),
         (7, "slightly_poor"),

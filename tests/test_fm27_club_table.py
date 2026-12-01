@@ -297,8 +297,12 @@ def _sponsor_with_amounts(total: int, annual: int) -> bytes:
         (PATCH_BUILD, FINANCE_EXTENSION, "counted", [90_000, 120_000]),
         (BUILD, b"", "unframed", []),
         (BUILD, b"", "one_high_bit", []),
+        (BUILD, b"", "annual_only_high_bit", []),
         (BUILD, b"", "bad_tag", []),
         (BUILD, b"", "combined", [90_000, 120_000]),
+        (PATCH_BUILD, FINANCE_EXTENSION, "annual_above_total", [90_000, 120_000]),
+        (BUILD, b"", "unframed_annual_above_total", []),
+        (BUILD, b"", "bad_tag_after_annual_above_total", []),
     ],
 )
 def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
@@ -306,15 +310,20 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
 ) -> None:
     high_total, high_annual = 2**32 - 3_000_000, 2**32 - 1_000_000
     bad = _sponsor_with_amounts(high_total, 1_000_000 if case == "one_high_bit" else high_annual)
+    if case == "annual_only_high_bit":
+        bad = _sponsor_with_amounts(1_000_000, high_annual)
+    annual_above_total = _sponsor_with_amounts(70_000, 100_000)
+    if case.endswith("annual_above_total"):
+        bad = annual_above_total
     after = _sponsor_with_amounts(120_000, 40_000)
-    if case == "bad_tag":
+    if case.startswith("bad_tag"):
         after = b"\x03" + after[1:]
     before = _sponsor_with_amounts(90_000, 30_000)
     sponsor_rows = (before, bad, after)
     if case == "combined":
         bad_dates = before[:2] + packed_date(1, 2034) + packed_date(1, 2031) + before[10:]
-        sponsor_rows = (before, bad, bad_dates, bad, after)
-    if case == "unframed":
+        sponsor_rows = (before, bad, bad_dates, bad, annual_above_total, after)
+    if case.startswith("unframed"):
         game_db = game_db_body(
             [
                 club_record_bytes(
@@ -353,8 +362,16 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
             "counted": ("unsupported_amount",),
             "unframed": ("total_above_maximum",),
             "one_high_bit": ("total_above_maximum",),
+            "annual_only_high_bit": ("annual_exceeds_total",),
             "bad_tag": ("row_tag",),
-            "combined": ("unsupported_amount", "unrecovered_reversed_dates"),
+            "combined": (
+                "unsupported_amount",
+                "annual_exceeds_total",
+                "unrecovered_reversed_dates",
+            ),
+            "annual_above_total": ("annual_exceeds_total",),
+            "unframed_annual_above_total": ("annual_exceeds_total",),
+            "bad_tag_after_annual_above_total": ("row_tag",),
         }[case]
         assert {
             key: count
@@ -367,8 +384,17 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
         save.sponsorships()
 
 
-def test_sponsor_recovery_requires_the_exact_declared_count_offset() -> None:
-    bad_row = _sponsor_with_amounts(2**32 - 3_000_000, 2**32 - 1_000_000)
+@pytest.mark.parametrize(
+    ("total", "annual", "reason"),
+    [
+        (2**32 - 3_000_000, 2**32 - 1_000_000, "total_above_maximum"),
+        (70_000, 100_000, "annual_exceeds_total"),
+    ],
+)
+def test_sponsor_recovery_requires_the_exact_declared_count_offset(
+    total: int, annual: int, reason: str
+) -> None:
+    bad_row = _sponsor_with_amounts(total, annual)
     data = chain_gap_bytes() + sponsor_chain_bytes((bad_row,))
     layouts = find_finance_layouts(4000, BUILD)
     result = _inspect_sponsor_chain(
@@ -377,6 +403,7 @@ def test_sponsor_recovery_requires_the_exact_declared_count_offset() -> None:
     assert result is not None
     assert result.first_row == 140
     assert not result.valid
+    assert result.rejection_reason == reason
     assert not result.unsupported_amount_rows
 
 

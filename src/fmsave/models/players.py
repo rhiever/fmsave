@@ -21,6 +21,7 @@ from fmsave.models.suspensions import PlayerSuspension
 
 _MORALE_LABELS = {
     2: "extremely_poor",
+    3: "very_poor",
     4: "poor",
     6: "fairly_poor",
     7: "slightly_poor",
