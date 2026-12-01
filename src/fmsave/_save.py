@@ -693,7 +693,8 @@ class Save:
 
         Available on FM27 with a supported interaction schema. A save with no human
         manager or no managed club returns an empty table. The table gives the dates and
-        kind of each stored promise. The UI's progress, position, and role are unavailable.
+        kind of each stored promise. FM27 27.1.1+2511875 also gives the stored position and
+        role for preferred-position-and-role promises, with labels for the supported pairs.
 
         Raises:
             UnsupportedGameError: The game or interaction schema is unsupported.
@@ -720,7 +721,7 @@ class Save:
         if owner is None or owner[1] is None:
             return Table((), PlayerPromise)
         with context.section(INTERACTION_MANAGER_SECTION) as interactions:
-            promises = read_human_promises(interactions, owner[1], info.file_name)
+            promises = read_human_promises(interactions, owner[1], info.file_name, build=info.build)
         if not promises or not (managed_clubs := self.managed_clubs()):
             return Table((), PlayerPromise)
         club_uid = managed_clubs[0].club_uid

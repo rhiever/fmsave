@@ -530,6 +530,10 @@
         'kind_code',
         'made_on',
         'deadline',
+        'position',
+        'position_code',
+        'role',
+        'role_code',
       ]),
       'PlayerSeasonHistory': list([
         'player_uid',

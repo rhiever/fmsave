@@ -7,9 +7,11 @@ from collections.abc import Collection, Iterator, Sequence
 from datetime import date
 from typing import NamedTuple
 
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._scan import decode_date, read_u32
 from fmsave.models.common import CodedValue
 from fmsave.models.promises import PlayerPromise, PromiseKind
+from fmsave.models.tactics import TacticPosition
 from fmsave.readers._common import INTERACTION_MANAGER_SECTION, layout_mismatch
 from fmsave.readers.player_scan import PlayerRecords
 
@@ -25,6 +27,16 @@ _EXTENDED_ROW_MARKER = b"\x0a\x01"
 _EXTENDED_ROW_BYTES = 16
 _FOOTER_HEADER_BYTES = 8
 _FOOTER_ROW_BYTES = 8
+_ROLE_CODE_OFFSET = 29
+_POSITION_MASK_OFFSET = 33
+_POSITION_LABELS = {
+    1 << TacticPosition.DEFENDER_CENTRE: TacticPosition.DEFENDER_CENTRE,
+    1 << TacticPosition.ATTACKING_MIDFIELDER_LEFT: TacticPosition.ATTACKING_MIDFIELDER_LEFT,
+}
+_ROLE_LABELS = {
+    (TacticPosition.DEFENDER_CENTRE, 24): "Ball-Playing Centre-Back",
+    (TacticPosition.ATTACKING_MIDFIELDER_LEFT, 45): "Wide Forward",
+}
 
 
 class StoredPromise(NamedTuple):
@@ -33,6 +45,7 @@ class StoredPromise(NamedTuple):
     kind_code: int
     made_on: date | None
     deadline: date | None
+    preferred_position_and_role: tuple[int, int] | None
 
 
 def _count_offsets(section: bytes) -> Iterator[int]:
@@ -97,20 +110,31 @@ def _promise_payloads(section: bytes, file_name: str) -> tuple[int, ...]:
 
 
 def read_human_promises(
-    section: bytes, manager_selector: int, file_name: str
+    section: bytes, manager_selector: int, file_name: str, *, build: str
 ) -> tuple[StoredPromise, ...]:
     """Read promises by this manager after binding the complete list to the section footer."""
-    return tuple(
-        StoredPromise(
-            player_selector=read_u32(section, at + 8),
-            team_id=read_u32(section, at + 17),
-            kind_code=section[at + 26],
-            made_on=decode_date(section, at),
-            deadline=decode_date(section, at + 4),
+    promises: list[StoredPromise] = []
+    for at in _promise_payloads(section, file_name):
+        if read_u32(section, at + 12) != manager_selector:
+            continue
+        kind_code = section[at + 26]
+        preferred_position_and_role = None
+        if build == FM27_27_1_1_BUILD and kind_code == PromiseKind.PREFERRED_POSITION_AND_ROLE:
+            preferred_position_and_role = (
+                read_u32(section, at + _POSITION_MASK_OFFSET),
+                read_u32(section, at + _ROLE_CODE_OFFSET),
+            )
+        promises.append(
+            StoredPromise(
+                player_selector=read_u32(section, at + 8),
+                team_id=read_u32(section, at + 17),
+                kind_code=kind_code,
+                made_on=decode_date(section, at),
+                deadline=decode_date(section, at + 4),
+                preferred_position_and_role=preferred_position_and_role,
+            )
         )
-        for at in _promise_payloads(section, file_name)
-        if read_u32(section, at + 12) == manager_selector
-    )
+    return tuple(promises)
 
 
 def build_player_promises(
@@ -124,14 +148,23 @@ def build_player_promises(
     for promise in promises:
         if promise.team_id not in team_ids:
             continue
-        position = records.position_by_pindex.get(promise.player_selector - 1)
+        player_index = records.position_by_pindex.get(promise.player_selector - 1)
+        position = role = role_code = None
+        if promise.preferred_position_and_role is not None:
+            position_mask, role_code = promise.preferred_position_and_role
+            position_label = _POSITION_LABELS.get(position_mask, TacticPosition.UNKNOWN)
+            position = CodedValue(position_label, position_mask)
+            role = _ROLE_LABELS.get((position_label, role_code))
         rows.append(
             PlayerPromise(
                 club_uid=club_uid,
-                player_uid=None if position is None else records.uids[position],
+                player_uid=None if player_index is None else records.uids[player_index],
                 kind=CodedValue.from_raw(PromiseKind, promise.kind_code),
                 made_on=promise.made_on,
                 deadline=promise.deadline,
+                position=position,
+                role=role,
+                role_code=role_code,
             )
         )
     return tuple(rows)
