@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-30
+
 ### Added
 
 - Add the unused monthly fee to submitted FM27 loan bids when the save stores it in a supported layout.
