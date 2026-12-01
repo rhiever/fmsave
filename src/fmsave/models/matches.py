@@ -27,7 +27,7 @@ class MatchPosition(IntEnum):
     """Position labels used by the per-match reader.
 
     A member's value is its bit index in the match record's 16-bit position mask. FM27 build
-    27.1.1+2511875 with game database schema 4000 labels the goalkeeper and 9 outfield positions.
+    27.1.1+2511875 with game database schema 4000 labels the goalkeeper and 11 outfield positions.
     Other supported layouts label the goalkeeper. Zero, combined, and unnamed masks read as
     UNKNOWN with their raw values kept.
     """
@@ -38,6 +38,8 @@ class MatchPosition(IntEnum):
     DEFENDER_LEFT = 3
     DEFENDER_CENTRE = 4
     DEFENSIVE_MIDFIELDER = 7
+    MIDFIELDER_RIGHT = 8
+    MIDFIELDER_LEFT = 9
     MIDFIELDER_CENTRE = 10
     ATTACKING_MIDFIELDER_RIGHT = 11
     ATTACKING_MIDFIELDER_LEFT = 12

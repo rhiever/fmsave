@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Changed
+
+- Label right and left midfield positions in player match histories on the matching FM27 27.1.1 layout.
+
+Thanks to @spencergilbert for the report. Refs #149.
+
 ## [0.16.0] - 2026-11-30
 
 ### Added
