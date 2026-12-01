@@ -199,7 +199,7 @@ fmsave export career.fm agent-contract-discussions --managed-club --format json
 
 Each row gives the player UID, discussion date, requested end date, weekly wage range, and
 requested playing time. Wages use the save's base currency. The discussion date shows when
-the terms were recorded. A record can remain in the history after the conversation ends.
+the terms were recorded. The game can remove past discussions as the career advances.
 
 
 ## Submitted FM27 loan bids

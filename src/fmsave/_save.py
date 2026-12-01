@@ -21,6 +21,7 @@ from fmsave._container import (
 from fmsave._context import SaveContext, closed_save_error
 from fmsave._errors import (
     CorruptSaveError,
+    FmsaveError,
     ReaderCheckError,
     ReaderCheckWarning,
     UnsupportedGameError,
@@ -734,8 +735,8 @@ class Save:
         """Saved renewal discussions for the human manager's current club.
 
         Available for single-manager FM27 saves on build 27.1.1+2511875 with humans schema 24.
-        Each record gives the agent's requested terms on the discussion date. The history can
-        include discussions from earlier in the career.
+        Each record gives the agent's requested terms on the discussion date. The saved list can
+        change as the career advances.
 
         Raises:
             UnsupportedGameError: The build, schema, or number of human managers is unsupported.
@@ -745,8 +746,7 @@ class Save:
             AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
         )
 
-    def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
-        context = self._context
+    def _agent_contract_discussion_layout(self) -> HumansLayout | None:
         info = self._info
         schema = info.section_schemas.get(HUMANS_SECTION)
         if (
@@ -754,11 +754,36 @@ class Save:
             or info.build != FM27_27_1_1_BUILD
             or schema != AGENT_DISCUSSIONS_SCHEMA
         ):
+            return None
+        return find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
+
+    def _has_agent_contract_discussion_scope(self) -> bool:
+        try:
+            layout = self._agent_contract_discussion_layout()
+            if layout is None:
+                return False
+            with self._context.section(HUMANS_SECTION) as humans:
+                owner = first_human(humans, layout, self._info.file_name)
+            return (
+                owner is not None
+                and owner[0] == 1
+                and owner[1] is not None
+                and bool(self.managed_clubs())
+            )
+        except FmsaveError:
+            # The managed-clubs pass already reports damage to its scope inputs.
+            return False
+
+    def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
+        context = self._context
+        info = self._info
+        layout = self._agent_contract_discussion_layout()
+        if layout is None:
+            schema = info.section_schemas.get(HUMANS_SECTION)
             raise UnsupportedGameError(
                 f"agent contract discussions have no supported layout for {info.game} "
                 f"build {info.build} and humans schema {schema}"
             )
-        layout = find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
         with context.section(HUMANS_SECTION) as humans:
             owner = first_human(humans, layout, info.file_name)
             if owner is None:

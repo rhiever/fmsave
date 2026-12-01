@@ -154,3 +154,51 @@ def test_discussions_reject_conflicting_framing(tmp_path: Path, bad_count: bool)
         save = fmsave.open(path, strict=True)
     with save, pytest.raises(fmsave.ReaderCheckError, match="discussion"):
         save.agent_contract_discussions()
+
+
+@pytest.mark.parametrize(
+    ("offset", "replacement"),
+    [(19, 0), (26, PLAYER_A_PINDEX + 2)],
+    ids=["invalid-discussion-date", "conflicting-player-reference"],
+)
+def test_malformed_only_discussion_is_not_treated_as_empty(
+    tmp_path: Path, offset: int, replacement: int
+) -> None:
+    record = bytearray(discussion_record())
+    pack_into("<I", record, offset, replacement)
+    path = career(tmp_path, bytes(record))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="discussion list"):
+        save.agent_contract_discussions()
+
+
+def test_checks_declared_count_with_only_other_conversation_kinds(tmp_path: Path) -> None:
+    path = career(tmp_path, discussion_record(kind=219), declared_count=2)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="discussion list"):
+        save.agent_contract_discussions()
+
+
+@pytest.mark.parametrize(
+    ("build", "humans", "kind", "expected"),
+    [
+        (BUILD, 1, 12, [("ok", 1)]),
+        (BUILD, 1, 219, [("ok", 0)]),
+        (BUILD, 2, 12, []),
+        ("27.0.0+2486695", 1, 12, []),
+    ],
+    ids=["renewal", "other-kind", "multiple-managers", "other-build"],
+)
+def test_validation_only_runs_agent_discussions_on_the_supported_single_manager_layout(
+    tmp_path: Path, build: str, humans: int, kind: int, expected: list[tuple[str, int]]
+) -> None:
+    path = career(tmp_path, discussion_record(kind=kind), build=build, humans=humans)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        rows = fmsave.validate_save(save).readers
+    assert [
+        (row.status, row.record_count) for row in rows if row.reader == "agent_contract_discussions"
+    ] == expected

@@ -248,6 +248,7 @@ SELECTIONS_READER = "selections"
 SQUAD_PLANNER_READER = "squad_planner"
 BOARD_REQUESTS_READER = "board_requests"
 PLAYER_PROMISES_READER = "player_promises"
+AGENT_CONTRACT_DISCUSSIONS_READER = "agent_contract_discussions"
 TRAINING_READER = "training"
 MENTORING_READER = "mentoring"
 
@@ -3190,7 +3191,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     competitions, fixtures, officials, league tables, transfer windows, competition rules, per-match
     player stats, stadiums, finances, sponsorships, affiliates, job vacancies, staff, staff
     lists, injury types, injury history, training, mentoring, tactics, set pieces, selections,
-    club facilities, on FM27 the squad planner, player promises, and board requests when available,
+    club facilities, on FM27 the squad planner, player promises, board requests, and saved agent
+    contract discussions when available,
     and on a save with a match report store,
     the team match stats. The order puts each reader after the ones whose work it reuses, so a shared
     decode that fails is reported where it failed: stadiums follow the fixtures whose calendar
@@ -3259,7 +3261,10 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         (FACILITIES_READER, career_save.facilities),
     )
     if save_info.game == "FM27":
-        reader_tables += ((SQUAD_PLANNER_READER, career_save.squad_planner),)
+        reader_tables += (
+            (SQUAD_PLANNER_READER, career_save.squad_planner),
+            (AGENT_CONTRACT_DISCUSSIONS_READER, career_save.agent_contract_discussions),
+        )
         if save_info.section_schemas.get(MANAGER_MANAGER_SECTION) == BOARD_REQUESTS_SCHEMA:
             reader_tables += ((BOARD_REQUESTS_READER, career_save.board_requests),)
         if save_info.section_schemas.get(INTERACTION_MANAGER_SECTION) == PROMISES_SCHEMA:
@@ -3280,6 +3285,11 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ReaderCheckWarning)
         for reader_name, read_table in reader_tables:
+            if (
+                reader_name == AGENT_CONTRACT_DISCUSSIONS_READER
+                and not career_save._has_agent_contract_discussion_scope()  # pyright: ignore[reportPrivateUsage]
+            ):
+                continue
             shared_pass = _READER_PASSES.get(reader_name)
             if save_info.game == "FM27" and reader_name == STADIUMS_READER:
                 # FM27 reads the authenticated stadium table independently;

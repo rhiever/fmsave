@@ -20,6 +20,10 @@ AGENT_DISCUSSIONS_SCHEMA = 24
 
 _LIST_PREFIX = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
 _LIST_SUFFIX = bytes(8) + b"\x07\x1e"
+_LIST_ANCHOR = re.compile(
+    re.escape(_LIST_PREFIX) + rb"(?P<count>.{4})(?=\x12\x00|" + re.escape(_LIST_SUFFIX) + rb")",
+    re.DOTALL,
+)
 _HEADER = re.compile(
     rb"\x12\x00....(?P<parties>.{8})(?P<kind>.{5}).{4}\x07\x08\x00(?P=parties)", re.DOTALL
 )
@@ -96,13 +100,13 @@ def read_agent_contract_discussions(
         for header in _HEADER.finditer(humans)
         if decode_date(humans, header.start() + _DATE_AT) is not None
     )
-    if not any(header.group("kind") == _RENEWAL_KIND for header in headers):
+    count_anchors = tuple(_LIST_ANCHOR.finditer(humans))
+    if not count_anchors and not any(header.group("kind") == _RENEWAL_KIND for header in headers):
         return ()
-    count_at = headers[0].start() - 4
     if (
-        count_at < len(_LIST_PREFIX)
-        or not humans.startswith(_LIST_PREFIX, count_at - len(_LIST_PREFIX))
-        or read_u32(humans, count_at) != len(headers)
+        len(count_anchors) != 1
+        or read_u32(humans, count_anchors[0].start("count")) != len(headers)
+        or (headers and headers[0].start() != count_anchors[0].end())
     ):
         raise layout_mismatch(
             file_name, "the agent discussion list cannot be bounded", HUMANS_SECTION
