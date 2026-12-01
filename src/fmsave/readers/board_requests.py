@@ -1,4 +1,4 @@
-"""Find the managed club's request list through its counted goals and team footer."""
+"""Read the managed club's saved objectives and requests."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from datetime import date
 from fmsave._scan import decode_date, read_u16, read_u32
 from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
 from fmsave.models.common import CodedValue
+from fmsave.models.competition_objectives import CompetitionObjective, CompetitionObjectiveKind
 from fmsave.readers._common import MANAGER_MANAGER_SECTION, layout_mismatch
+from fmsave.readers.competitions import CompetitionIndex
 
 BOARD_REQUESTS_SCHEMA = 35
 
@@ -17,6 +19,7 @@ _CLUB_MARKER = b"\x01\x05"
 _GOAL_EXTENSION = b"\x01\x07"
 _PRESENT_DESCRIPTOR = b"\x01\x04"
 _GOAL_BYTES = 35
+_COMPETITION_REFERENCE = 25
 _DESCRIPTOR_BYTES = 24
 _REQUEST_MARKER = b"\x08\x07"
 _REQUEST_BYTES = 147
@@ -26,7 +29,9 @@ _TEAM_FOOTER_ITEM_BYTES = 28
 _NULL_DATE = b"\x01\x00\x6c\x07"
 
 
-def _goals_end(data: bytes, offset: int, count: int) -> int | None:
+def _goals_end(
+    data: bytes, offset: int, count: int, *, core_offsets: list[int] | None = None
+) -> int | None:
     for _ in range(count):
         if data.startswith(_GOAL_EXTENSION, offset):
             offset += len(_GOAL_EXTENSION)
@@ -45,6 +50,8 @@ def _goals_end(data: bytes, offset: int, count: int) -> int | None:
             return None
         if data[offset + 2] not in (1, 2) or data[offset + 15] != 2 or data[offset + 18] != 1:
             return None
+        if core_offsets is not None:
+            core_offsets.append(offset)
         offset = next_goal
     return offset
 
@@ -80,32 +87,33 @@ def _team_matches(data: bytes, footer: int, team_id: int) -> bool:
     return at + 4 <= len(data) and read_u32(data, at) == team_id
 
 
-def _club_request_offsets(
-    data: bytes, club_selector: int, team_id: int, file_name: str
-) -> tuple[int, ...]:
+def _club_board_offsets(
+    data: bytes, club_selector: int, team_id: int, file_name: str, list_name: str
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Find both counted lists through the club selector and its senior team footer."""
     marker = _CLUB_MARKER + struct.pack("<I", club_selector)
-    found: tuple[int, ...] | None = None
+    found: tuple[tuple[int, ...], tuple[int, ...]] | None = None
     offset = data.find(marker)
     while offset >= 0:
         clock_at = offset + len(marker)
         if clock_at + 5 <= len(data) and decode_date(data, clock_at) is not None:
-            goals_end = _goals_end(data, clock_at + 5, data[clock_at + 4])
-            framed = None if goals_end is None else _request_offsets(data, goals_end)
-            if framed is not None:
-                rows, footer = framed
-                if _team_matches(data, footer, team_id):
+            goals: list[int] = []
+            goals_end = _goals_end(data, clock_at + 5, data[clock_at + 4], core_offsets=goals)
+            if goals_end is not None:
+                requests = _request_offsets(data, goals_end)
+                if requests is not None and _team_matches(data, requests[1], team_id):
                     if found is not None:
                         raise layout_mismatch(
                             file_name,
-                            "the board request list is ambiguous",
+                            f"the {list_name} is ambiguous",
                             MANAGER_MANAGER_SECTION,
                         )
-                    found = rows
+                    found = tuple(goals), requests[0]
         offset = data.find(marker, offset + 1)
     if found is None:
         raise layout_mismatch(
             file_name,
-            "no bounded board request list was found",
+            f"no bounded {list_name} was found",
             MANAGER_MANAGER_SECTION,
             share_detail=True,
         )
@@ -122,7 +130,10 @@ def read_board_requests(
     file_name: str,
 ) -> tuple[BoardRequest, ...]:
     rows: list[BoardRequest] = []
-    for at in _club_request_offsets(data, club_selector, senior_team, file_name):
+    _, requests = _club_board_offsets(
+        data, club_selector, senior_team, file_name, "board request list"
+    )
+    for at in requests:
         kind = CodedValue.from_raw(BoardRequestKind, read_u16(data, at + 105))
         first = decode_date(data, at + 107)
         due = decode_date(data, at + 111)
@@ -150,5 +161,38 @@ def read_board_requests(
         ):
             rows.append(
                 BoardRequest(club_uid, kind, BoardRequestStatus.IN_PROGRESS, None, None, first, due)
+            )
+    return tuple(rows)
+
+
+def read_competition_objectives(
+    data: bytes,
+    club_uid: int,
+    club_selector: int,
+    senior_team: int,
+    competitions: CompetitionIndex,
+    file_name: str,
+) -> tuple[CompetitionObjective, ...]:
+    goals, _ = _club_board_offsets(
+        data, club_selector, senior_team, file_name, "competition objective list"
+    )
+    rows: list[CompetitionObjective] = []
+    for at in goals:
+        if data[at + 22] != _COMPETITION_REFERENCE:
+            continue
+        kind_code = read_u16(data, at + 16)
+        if kind_code not in CompetitionObjectiveKind:
+            continue
+        competition_id = int.from_bytes(data[at + 19 : at + 22], "little")
+        competition = competitions.competition_by_id.get(competition_id)
+        if competition is not None:
+            rows.append(
+                CompetitionObjective(
+                    club_uid,
+                    CodedValue(CompetitionObjectiveKind(kind_code), kind_code),
+                    competition.id,
+                    competition.name,
+                    data[at + 2],
+                )
             )
     return tuple(rows)

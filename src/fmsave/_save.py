@@ -51,6 +51,7 @@ from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
+from fmsave.models.competition_objectives import CompetitionObjective
 from fmsave.models.competitions import Competition, Stage
 from fmsave.models.contracts import Contract
 from fmsave.models.facilities import ClubFacilities
@@ -108,7 +109,11 @@ from fmsave.readers.agent_contract_discussions import (
     build_agent_contract_discussions,
     read_agent_contract_discussions,
 )
-from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA, read_board_requests
+from fmsave.readers.board_requests import (
+    BOARD_REQUESTS_SCHEMA,
+    read_board_requests,
+    read_competition_objectives,
+)
 from fmsave.readers.clubs import ClubIndex
 from fmsave.readers.facilities import find_facility_layout, read_club_facilities
 from fmsave.readers.finances import find_finance_layouts, read_club_finances
@@ -699,6 +704,72 @@ class Save:
                 data, club_uid, selector, senior, team_ids, clock, info.file_name
             )
         return Table(rows, BoardRequest)
+
+    def competition_objectives(self) -> Table[CompetitionObjective]:
+        """Saved competition objective definitions for the current managed club.
+
+        Available for FM27 build 27.1.1+2511875 with one human manager and a supported
+        manager section. Returns rows with a verified kind and a competition that
+        resolves in the save. A competition can have several rows, and stored rows can
+        come from different seasons. Club Vision can display additional objectives,
+        importance, and assessments.
+
+        Raises:
+            UnsupportedGameError: The build, schema, or number of human managers is unsupported.
+            ReaderCheckError: The managed club or its objective list cannot be located.
+            CorruptSaveError: A required section is damaged.
+            SaveClosedError: The save is closed.
+            SaveChangedError: The file changed on disk after it was opened.
+        """
+        return self._context.cached(
+            "table:competition_objectives", self._read_competition_objectives
+        )
+
+    def _read_competition_objectives(self) -> Table[CompetitionObjective]:
+        context = self._context
+        info = self._info
+        schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
+        humans_layout = self._fm27_27_1_1_humans_layout()
+        if humans_layout is None or schema != BOARD_REQUESTS_SCHEMA:
+            raise UnsupportedGameError(
+                f"competition objectives have no supported layout for {info.game} "
+                f"build {info.build}, manager schema {schema}, "
+                f"and humans schema {info.section_schemas.get(HUMANS_SECTION)}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+        if owner is None:
+            return Table((), CompetitionObjective)
+        if owner[0] != 1:
+            raise UnsupportedGameError("competition objectives require one human manager")
+        if owner[1] is None:
+            return Table((), CompetitionObjective)
+        with context.section(GAME_DB_SECTION):
+            managed = self.managed_clubs()
+            if not managed:
+                return Table((), CompetitionObjective)
+            club_uid = managed[0].club_uid
+            index = context.club_index()
+            selector = next(
+                (i for i, uid in index.uid_by_club_index.items() if uid == club_uid), None
+            )
+            teams = index.club_by_uid[club_uid].teams
+            senior = next(
+                (team.team_id for team in teams if team.slot == 0 and not team.is_affiliate), None
+            )
+            if selector is None or senior is None:
+                raise layout_mismatch(
+                    info.file_name,
+                    "the competition objective club cannot be located",
+                    MANAGER_MANAGER_SECTION,
+                )
+            self.competitions()
+            competitions = context.competition_index()
+        with context.section(MANAGER_MANAGER_SECTION) as data:
+            rows = read_competition_objectives(
+                data, club_uid, selector, senior, competitions, info.file_name
+            )
+        return Table(rows, CompetitionObjective)
 
     def player_promises(self) -> Table[PlayerPromise]:
         """Saved promises to players from the first human manager at their current club.

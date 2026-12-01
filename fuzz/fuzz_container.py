@@ -23,6 +23,7 @@ READER_NAMES = (
     "suspensions",
     "managed_clubs",
     "board_requests",
+    "competition_objectives",
     "player_promises",
     "agent_contract_discussions",
     "pending_contract_renewals",
@@ -74,7 +75,13 @@ def seed_inputs() -> list[bytes]:
     ]
     from tests.test_agent_contract_discussions import career as discussion_path
     from tests.test_agent_contract_discussions import discussion_record
-    from tests.test_board_requests import club_block, request, requests_path
+    from tests.test_board_requests import (
+        OBJECTIVE_BUILD,
+        club_block,
+        competition_goal,
+        request,
+        requests_path,
+    )
     from tests.test_fm27_span_integration import span_fragment
     from tests.test_pending_contract_renewals import career as pending_renewal_path
     from tests.test_pending_contract_renewals import marker as pending_renewal_marker
@@ -84,7 +91,8 @@ def seed_inputs() -> list[bytes]:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         seeds.append(span_fragment(root).read_bytes())
-        seeds.append(requests_path(root, club_block(request(3014))).read_bytes())
+        board = club_block(request(3014), goals=(competition_goal(2565, extended=True),))
+        seeds.append(requests_path(root, board, build=OBJECTIVE_BUILD).read_bytes())
         seeds.append(promises_path(root, interaction_body(promise_row())).read_bytes())
         seeds.append(discussion_path(root, discussion_record()).read_bytes())
         seeds.append(

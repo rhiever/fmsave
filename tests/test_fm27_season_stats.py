@@ -30,6 +30,7 @@ from tests.test_fm27_experimental import UNREGISTERED_BUILD
 from tests.test_fm27_player_partial import fm27_player_path
 
 VERIFIED_FIELDS = ("player_of_the_match", "saves_held", "saves_parried", "saves_tipped")
+MATCHED_SEASON_COUNTS = ("starts", "minutes", "goals", "assists", "clean_sheets", "goals_allowed")
 PRESSURE_FIELDS = (
     "pressures_attempted",
     "pressures_completed",
@@ -161,6 +162,7 @@ def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Pat
     ),
     (
         (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 0, "verified"),
         (BASE_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (PATCH_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (UNREGISTERED_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
@@ -177,7 +179,7 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     row_count: int | None,
     field_status_expected: str,
 ) -> None:
-    season_body = bytearray(extended_body(key=101))
+    season_body = bytearray(extended_body(key=102 if row_count == 0 else 101))
     struct.pack_into("<H", season_body, 6, season_schema)
     path = fm27_player_path(
         tmp_path,
@@ -195,6 +197,12 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     assert season_stats.record_count == row_count
     for field_name in VERIFIED_FIELDS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == field_status_expected
+    match_status = field_status_expected if build == LATEST_BUILD and row_count else "unconfirmed"
+    for field_name in MATCHED_SEASON_COUNTS:
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == match_status
+        assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
+    for field_name in ("substitute_appearances", "average_rating", "expected_assists"):
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "unconfirmed"
     for field_name in PRESSURE_FIELDS:
         assert field_status(PlayerSeasonStats, field_name) == "verified"
         expected = field_status_expected if build == LATEST_BUILD else "unconfirmed"

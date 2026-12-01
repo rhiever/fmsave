@@ -33,17 +33,13 @@ class CorporateFacilities(IntEnum):
     A member's value is one code its word was displayed against; every code the word covers
     reads as that member and keeps its own raw number.
 
-    **Nineteen codes are named by a screen.** One club's Facilities screen per code displayed
-    that word against that exact stored number. FM26 screens named fifteen: 1 and 2 Basic, 5
+    **Twenty codes are named by a screen.** A club's Facilities screen displayed each word
+    against that exact stored number. FM26 screens named fifteen: 1 and 2 Basic, 5
     Fairly Basic, 6, 7 and 9 Adequate, 10, 11 and 12 Average, 13 and 15 Good, and 17, 18, 19
-    and 20 Excellent. FM27 screens named four more: 0 None, 3 and 4 Fairly Basic, and 16
-    Excellent. Those four fit the order the FM26 words rise in, but no FM26 screen has shown
-    them, and no FM27 screen has yet shown the other fifteen.
+    and 20 Excellent. FM27 screens also show 0 None, 3 and 4 Fairly Basic, 14 Good, and
+    16 Excellent. FM27 checks reproduced several of the FM26 labels.
 
-    **Two more are named by bracketing, which is not band inference.** Code 8 sits between 7
-    and 9, both displayed Adequate, and code 14 between 13 and 15, both displayed Good, so on
-    a scale whose words rise with the number each of those can only be the word its
-    neighbours carry. Nothing else is filled in that way.
+    Code 8 sits between 7 and 9, both displayed Adequate, so it takes the same label.
 
     **NONE is 0.** The club whose screen showed None stores a zero in an otherwise empty block,
     which is how a club that has no corporate facilities at all reads.
@@ -64,8 +60,7 @@ class CorporateFacilities(IntEnum):
         return _FURTHER_CODES.get(value) if isinstance(value, int) else None
 
 
-# Every code other than a word's own member value that the same word covers: those a screen
-# displayed that word against, and the two the clubs either side of them bracket.
+# Additional codes that share an observed label, including the bracketed code 8.
 _FURTHER_CODES: Mapping[int, CorporateFacilities] = MappingProxyType(
     {
         2: CorporateFacilities.BASIC,
@@ -151,7 +146,7 @@ class ClubFacilities:
     training_stadium_uid: int | None = None
 
 
-# The global registry describes FM26. FM27 validation can verify the academy and venue fields.
+# The global registry describes FM26. FM27 validation checks its build and schemas separately.
 register_field_statuses(
     ClubFacilities,
     verified=("corporate_facilities",),

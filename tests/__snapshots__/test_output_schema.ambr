@@ -61,6 +61,14 @@
         'name',
         'stage_ids',
       ]),
+      'CompetitionObjective': list([
+        'club_uid',
+        'kind',
+        'kind_code',
+        'competition_id',
+        'competition_name',
+        'audience_code',
+      ]),
       'CompetitionRules': list([
         'kind',
         'competition_id',

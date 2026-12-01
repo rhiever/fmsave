@@ -176,6 +176,16 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
         "PlayerSeasonStats.saves_tipped",
     }
 )
+_FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.starts",
+        "PlayerSeasonStats.minutes",
+        "PlayerSeasonStats.goals",
+        "PlayerSeasonStats.assists",
+        "PlayerSeasonStats.clean_sheets",
+        "PlayerSeasonStats.goals_allowed",
+    }
+)
 _FM27_PRESSURES_VERIFIED_FIELDS = frozenset(
     {
         "PlayerSeasonStats.pressures_attempted",
@@ -3376,12 +3386,23 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         if FinanceChainLayout in matching_layout_types:
             fm27_verified |= _FM27_FINANCE_VERIFIED_FIELDS
         # The season statistics reader checks its unlisted frame's schema as it reads.
-        if {PlayerRecordLayout, PersonBlockLayout} <= matching_layout_types and any(
-            report.reader == SEASON_STATS_READER and report.status == "ok" for report in validations
-        ):
+        season_stats_report = next(
+            (
+                report
+                for report in validations
+                if report.reader == SEASON_STATS_READER and report.status == "ok"
+            ),
+            None,
+        )
+        if {
+            PlayerRecordLayout,
+            PersonBlockLayout,
+        } <= matching_layout_types and season_stats_report is not None:
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
             if save_info.build == FM27_27_1_1_BUILD:
                 fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
+                if (season_stats_report.record_count or 0) > 0:
+                    fm27_verified |= _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS
         if planner_has_resolved_rank and any(
             validation.reader == SQUAD_PLANNER_READER
             and validation.status == "ok"
@@ -3404,7 +3425,22 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 for validation in validations
             )
         ):
-            fm27_verified |= {"LoanOffer.status"}
+            fm27_verified |= {
+                "LoanOffer.status",
+                "LoanOffer.playing_monthly_fee",
+                "LoanOffer.unused_monthly_fee",
+            }
+        if (
+            save_info.build == FM27_27_1_1_BUILD
+            and game_db_schema == 4000
+            and any(
+                validation.reader == FACILITIES_READER
+                and validation.status == "ok"
+                and validation.coverage.get("corporate_facilities_code", 0) > 0
+                for validation in validations
+            )
+        ):
+            fm27_verified |= {"ClubFacilities.corporate_facilities"}
     if save_info.known_build:
         fm27_verified |= _FM27_REFEREE_VERIFIED_FIELDS
     if save_info.game == "FM27" and any(

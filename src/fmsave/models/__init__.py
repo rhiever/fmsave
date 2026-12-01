@@ -5,6 +5,7 @@ from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
 from fmsave.models.clubs import Club, ClubGender, Team
 from fmsave.models.common import CodedValue, ContractEndSource, TransferValueState
+from fmsave.models.competition_objectives import CompetitionObjective, CompetitionObjectiveKind
 from fmsave.models.competitions import Competition, CompetitionRound, Stage
 from fmsave.models.contracts import (
     Clause,
@@ -123,6 +124,8 @@ __all__ = [
     "CoachingCategory",
     "CodedValue",
     "Competition",
+    "CompetitionObjective",
+    "CompetitionObjectiveKind",
     "CompetitionRound",
     "CompetitionRules",
     "Contract",

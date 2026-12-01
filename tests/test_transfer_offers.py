@@ -530,7 +530,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     ],
     ids=["verified-build-and-schema", "schema-mismatch", "build-mismatch"],
 )
-def test_loan_status_verification_requires_the_observed_build_and_schema(
+def test_loan_field_verification_requires_the_observed_build_and_schema(
     tmp_path: Path,
     build: str,
     transfer_schema: int,
@@ -550,9 +550,11 @@ def test_loan_status_verification_requires_the_observed_build_and_schema(
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 1)
         assert validation.field_statuses["LoanOffer.status"] == status
+        assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == status
+        assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == status
 
 
-def test_empty_loan_table_leaves_loan_status_unconfirmed(tmp_path: Path) -> None:
+def test_empty_loan_table_leaves_loan_fields_unconfirmed(tmp_path: Path) -> None:
     path = _career(tmp_path, build="27.1.1+2511875")
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
@@ -561,6 +563,8 @@ def test_empty_loan_table_leaves_loan_status_unconfirmed(tmp_path: Path) -> None
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 0)
         assert validation.field_statuses["LoanOffer.status"] == "unconfirmed"
+        assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == "unconfirmed"
+        assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == "unconfirmed"
 
 
 @pytest.mark.parametrize(

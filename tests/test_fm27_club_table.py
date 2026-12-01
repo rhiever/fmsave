@@ -246,21 +246,27 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
 
 
 @pytest.mark.parametrize(
-    ("schema", "extension", "finance_types", "expected"),
+    ("build", "schema", "extension", "finance_types", "expected", "corporate_status"),
     [
-        (4000, b"", (0, 1, 2), "verified"),
-        (4000, FINANCE_EXTENSION, (0, 1, 2), "verified"),
-        (4001, b"", (0, 1, 2), "unconfirmed"),
-        (4000, b"", (0, 2), "unconfirmed"),
+        (UNKNOWN_BUILD, 4000, b"", (0, 1, 2), "verified", "unconfirmed"),
+        (LATEST_BUILD, 4000, FINANCE_EXTENSION, (0, 1, 2), "verified", "verified"),
+        (LATEST_BUILD, 4001, FINANCE_EXTENSION, (0, 1, 2), "unconfirmed", "unconfirmed"),
+        (LATEST_BUILD, 4000, b"", (0, 2), "unconfirmed", "unconfirmed"),
     ],
 )
 def test_fm27_validation_requires_a_matching_schema_and_a_facilities_decode(
-    tmp_path: Path, schema: int, extension: bytes, finance_types: tuple[int, ...], expected: str
+    tmp_path: Path,
+    build: str,
+    schema: int,
+    extension: bytes,
+    finance_types: tuple[int, ...],
+    expected: str,
+    corporate_status: str,
 ) -> None:
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
     path = fm27_fragment(
         tmp_path,
-        build=UNKNOWN_BUILD,
+        build=build,
         game_db_schema=schema,
         game_db=_club_table(extension, finance_types, youth_ratings=(11, 15)),
         extra_sections=(humans,),
@@ -273,6 +279,7 @@ def test_fm27_validation_requires_a_matching_schema_and_a_facilities_decode(
     assert facilities.coverage.get("academy_coaching_code", 0) == int(1 in finance_types)
     assert report.field_statuses["ClubFacilities.academy_coaching"] == expected
     assert report.field_statuses["ClubFacilities.youth_recruitment"] == expected
+    assert report.field_statuses["ClubFacilities.corporate_facilities"] == corporate_status
 
 
 def _sponsor_with_amounts(total: int, annual: int) -> bytes:
