@@ -14,6 +14,8 @@ MATCH_RECORDS = replace(
         (2, "DEFENDER_RIGHT"),
         (3, "DEFENDER_LEFT"),
         (4, "DEFENDER_CENTRE"),
+        (5, "WING_BACK_RIGHT"),
+        (6, "WING_BACK_LEFT"),
         (7, "DEFENSIVE_MIDFIELDER"),
         (8, "MIDFIELDER_RIGHT"),
         (9, "MIDFIELDER_LEFT"),
