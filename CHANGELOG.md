@@ -17,7 +17,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Changed
 
 - Label right and left midfield and wing-back positions in player match histories on the matching FM27 27.1.1 layout.
-- Mark both monthly loan fees, Corporate Facilities, and 6 season statistics verified on matching FM27 27.1.1 layouts.
+- Mark both monthly loan fees, Corporate Facilities, and 7 current-season statistics (including substitute appearances) verified on matching FM27 27.1.1 layouts.
 - Explain that a low FM26 suspension share can reflect a small suspension list or missed entries.
 
 ### Fixed

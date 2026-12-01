@@ -30,7 +30,15 @@ from tests.test_fm27_experimental import UNREGISTERED_BUILD
 from tests.test_fm27_player_partial import fm27_player_path
 
 VERIFIED_FIELDS = ("player_of_the_match", "saves_held", "saves_parried", "saves_tipped")
-MATCHED_SEASON_COUNTS = ("starts", "minutes", "goals", "assists", "clean_sheets", "goals_allowed")
+MATCHED_SEASON_COUNTS = (
+    "starts",
+    "substitute_appearances",
+    "minutes",
+    "goals",
+    "assists",
+    "clean_sheets",
+    "goals_allowed",
+)
 PRESSURE_FIELDS = (
     "pressures_attempted",
     "pressures_completed",
@@ -144,7 +152,7 @@ def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Pat
     with fmsave.open(career_save_path) as save:
         report = fmsave.validate_save(save)
     assert report.game == "FM26"
-    for field_name in VERIFIED_FIELDS:
+    for field_name in (*VERIFIED_FIELDS, "substitute_appearances"):
         assert field_status(PlayerSeasonStats, field_name) == "verified"
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "verified"
     assert field_status(PlayerSeasonStats, "shots_on_target_faced") == "unconfirmed"
@@ -201,7 +209,7 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     for field_name in MATCHED_SEASON_COUNTS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == match_status
         assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
-    for field_name in ("substitute_appearances", "average_rating", "expected_assists"):
+    for field_name in ("average_rating", "expected_assists"):
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "unconfirmed"
     for field_name in PRESSURE_FIELDS:
         assert field_status(PlayerSeasonStats, field_name) == "verified"

@@ -179,6 +179,7 @@ _FM27_SEASON_STATS_VERIFIED_FIELDS = frozenset(
 _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS = frozenset(
     {
         "PlayerSeasonStats.starts",
+        "PlayerSeasonStats.substitute_appearances",
         "PlayerSeasonStats.minutes",
         "PlayerSeasonStats.goals",
         "PlayerSeasonStats.assists",

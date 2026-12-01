@@ -101,11 +101,10 @@ FM27 current-season rows include pressures attempted (`Pres A`) and completed (`
 with full match detail and stayed flat when match detail was off. Other saves contain values
 higher than the player's total goals, so a season count cannot be trusted as-is.
 
-On FM27 build `27.1.1+2511875`, starts, minutes, goals, assists, clean sheets, and goals
-allowed matched the game and a comparison using retained match histories and fixture results.
-Validation marks these fields verified when the player database schema matches and the season
-statistics reader passes its checks and returns rows. Substitute appearances also matched
-the retained match histories. That field is unconfirmed against the game screen.
+On FM27 build `27.1.1+2511875`, starts, substitute appearances, minutes, goals, assists,
+clean sheets, and goals allowed matched the game and a comparison using retained match
+histories and fixture results. Validation marks these fields verified when the player database
+schema matches and the season statistics reader passes its checks and returns rows.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerSeasonStats
