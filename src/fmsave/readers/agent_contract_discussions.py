@@ -1,0 +1,139 @@
+"""Read saved agent discussions about renewals from the human manager's conversation list."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from datetime import date
+from struct import Struct
+from typing import NamedTuple
+
+from fmsave._scan import decode_date, read_u32
+from fmsave.models.agent_contract_discussions import AgentContractDiscussion
+from fmsave.models.common import CodedValue
+from fmsave.models.contracts import SquadStatus
+from fmsave.readers._common import HUMANS_SECTION, layout_mismatch
+from fmsave.readers.clubs import ClubIndex
+from fmsave.readers.player_scan import PlayerRecords
+
+AGENT_DISCUSSIONS_SCHEMA = 24
+
+_LIST_PREFIX = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
+_LIST_SUFFIX = bytes(8) + b"\x07\x1e"
+_HEADER = re.compile(
+    rb"\x12\x00....(?P<parties>.{8})(?P<kind>.{5}).{4}\x07\x08\x00(?P=parties)", re.DOTALL
+)
+_RENEWAL_KIND = b"\x01\x00\x00\x0c\x00"
+_DATE_AT = 19
+_FOOTER = re.compile(rb".{4}(?P<end_date>.{4}).{5}\x7d\x02(?P=end_date)\x01.{4}", re.DOTALL)
+_DATES_FROM_END = 24
+_WAGES_FROM_END = 67
+_WAGES_AND_PLAYING_TIME = Struct("<IIIIH")
+
+
+class StoredAgentDiscussion(NamedTuple):
+    player_selector: int
+    club_index: int
+    discussed_on: date
+    proposed_end: date
+    weekly_wage_min: int
+    weekly_wage_max: int
+    playing_time: int
+
+
+def _read_discussion(
+    humans: bytes, header: re.Match[bytes], following_start: int | None, file_name: str
+) -> StoredAgentDiscussion:
+    start = header.start()
+    date_at = start + _DATE_AT
+    discussion_date = humans[date_at : date_at + 4]
+    footer_start = header.end() + _WAGES_FROM_END - _DATES_FROM_END
+    matches = [
+        footer
+        for footer in _FOOTER.finditer(humans, footer_start, following_start or len(humans))
+        if humans.startswith(discussion_date, footer.start())
+        and (
+            humans.startswith(_LIST_SUFFIX, footer.end())
+            if following_start is None
+            else footer.end() == following_start
+        )
+    ]
+    if len(matches) != 1:
+        raise layout_mismatch(file_name, "an agent discussion has no unique footer", HUMANS_SECTION)
+    footer = matches[0]
+    discussed = decode_date(humans, date_at)
+    proposed = decode_date(humans, footer.start("end_date"))
+    minimum, maximum, min_copy, max_copy, playing_time = _WAGES_AND_PLAYING_TIME.unpack_from(
+        humans, footer.end() - _WAGES_FROM_END
+    )
+    if (
+        discussed is None
+        or proposed is None
+        or proposed < discussed
+        or minimum > maximum
+        or (minimum, maximum) != (min_copy, max_copy)
+    ):
+        raise layout_mismatch(
+            file_name, "an agent discussion has conflicting terms", HUMANS_SECTION
+        )
+    return StoredAgentDiscussion(
+        read_u32(humans, start + 6),
+        read_u32(humans, start + 10),
+        discussed,
+        proposed,
+        minimum,
+        maximum,
+        playing_time,
+    )
+
+
+def read_agent_contract_discussions(
+    humans: bytes, file_name: str
+) -> tuple[StoredAgentDiscussion, ...]:
+    """Require the list's declared count and the repeated references in the record headers."""
+    headers = tuple(
+        header
+        for header in _HEADER.finditer(humans)
+        if decode_date(humans, header.start() + _DATE_AT) is not None
+    )
+    if not any(header.group("kind") == _RENEWAL_KIND for header in headers):
+        return ()
+    count_at = headers[0].start() - 4
+    if (
+        count_at < len(_LIST_PREFIX)
+        or not humans.startswith(_LIST_PREFIX, count_at - len(_LIST_PREFIX))
+        or read_u32(humans, count_at) != len(headers)
+    ):
+        raise layout_mismatch(
+            file_name, "the agent discussion list cannot be bounded", HUMANS_SECTION
+        )
+    return tuple(
+        _read_discussion(humans, header, following.start() if following else None, file_name)
+        for header, following in zip(headers, (*headers[1:], None), strict=True)
+        if header.group("kind") == _RENEWAL_KIND
+    )
+
+
+def build_agent_contract_discussions(
+    discussions: Sequence[StoredAgentDiscussion],
+    club_uid: int,
+    clubs: ClubIndex,
+    records: PlayerRecords,
+) -> tuple[AgentContractDiscussion, ...]:
+    rows: list[AgentContractDiscussion] = []
+    for discussion in discussions:
+        if clubs.uid_by_club_index.get(discussion.club_index) != club_uid:
+            continue
+        position = records.position_by_pindex.get(discussion.player_selector - 1)
+        rows.append(
+            AgentContractDiscussion(
+                club_uid,
+                None if position is None else records.uids[position],
+                discussion.discussed_on,
+                discussion.proposed_end,
+                discussion.weekly_wage_min,
+                discussion.weekly_wage_max,
+                CodedValue.from_raw(SquadStatus, discussion.playing_time),
+            )
+        )
+    return tuple(rows)

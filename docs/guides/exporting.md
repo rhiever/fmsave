@@ -187,6 +187,21 @@ on the next sale. All amounts use the save's currency. An empty table means the 
 matching bids.
 
 
+## FM27 contract renewal discussions
+
+Use `Save.agent_contract_discussions()` or the export command to see saved conversations with
+agents about renewals at the human manager's current club. This export supports single-manager
+FM27 saves from build `27.1.1+2511875` with `humans` schema 24.
+
+```console
+fmsave export career.fm agent-contract-discussions --managed-club --format json
+```
+
+Each row gives the player UID, discussion date, requested end date, weekly wage range, and
+requested playing time. Wages use the save's base currency. The discussion date shows when
+the terms were recorded. A record can remain in the history after the conversation ends.
+
+
 ## Submitted FM27 loan bids
 
 Use `Save.loan_offers()` or the export command to see loan bids awaiting a response that involve

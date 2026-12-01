@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from struct import pack, pack_into
+
+import pytest
+
+import fmsave
+from fmsave import cli
+from tests.fixtures.career import (
+    MANAGER_SELECTOR,
+    NORTHBRIDGE_UID,
+    PLAYER_A_PINDEX,
+    PLAYER_A_UID,
+    PLAYER_B_PINDEX,
+    PLAYER_B_UID,
+    career_game_db,
+)
+from tests.fixtures.container import SectionFrame, packed_date, section_body
+from tests.test_fm27_experimental import fm27_fragment
+
+BUILD = "27.1.1+2511875"
+DISCUSSED = packed_date(190 | (8 << 9), 2032)
+PROPOSED_END = packed_date(181, 2035)
+
+
+def discussion_record(
+    *,
+    club_index: int = 1,
+    person: int = PLAYER_A_PINDEX + 1,
+    lower: int = 13_740,
+    upper: int = 20_120,
+    playing_time: int = 1,
+    kind: int = 12,
+    size: int = 325,
+) -> bytes:
+    record = bytearray(size)
+    parties = pack("<II", person, club_index)
+    record[:34] = (
+        pack("<HI", 18, 25110)
+        + parties
+        + pack("<BHH", 1, 0, kind)
+        + DISCUSSED
+        + b"\x07\x08\x00"
+        + parties
+    )
+    pack_into("<IIIIH", record, size - 67, lower, upper, lower, upper, playing_time)
+    record[-24:] = DISCUSSED + PROPOSED_END + bytes(5) + b"\x7d\x02" + PROPOSED_END + b"\x01abcd"
+    return bytes(record)
+
+
+def career(
+    folder: Path,
+    *records: bytes,
+    build: str = BUILD,
+    schema: int = 24,
+    humans: int = 1,
+    declared_count: int | None = None,
+) -> Path:
+    count = len(records) if declared_count is None else declared_count
+    body = pack("<HI", humans, MANAGER_SELECTOR) + bytes(8)
+    if records or count:
+        body += b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
+        body += pack("<I", count) + b"".join(records) + bytes(8) + b"\x07\x1e"
+    return fm27_fragment(
+        folder,
+        build=build,
+        game_db=career_game_db()[8:],
+        managed_club=("Northbridge", NORTHBRIDGE_UID),
+        extra_sections=(SectionFrame("humans", section_body(".dat", schema, body)),),
+    )
+
+
+def test_saved_discussions_keep_the_managed_club_history_and_export_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = career(
+        tmp_path,
+        discussion_record(kind=0),
+        discussion_record(),
+        discussion_record(club_index=2),
+        discussion_record(person=PLAYER_B_PINDEX + 1, playing_time=2, lower=11_510, upper=15_440),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        table = save.agent_contract_discussions()
+        assert save.agent_contract_discussions() is table
+        assert [row.player_uid for row in table] == [PLAYER_A_UID, PLAYER_B_UID]
+        assert all(row.club_uid == NORTHBRIDGE_UID for row in table)
+        assert [row.discussed_on for row in table] == [date(2032, 7, 8)] * 2
+        assert [row.proposed_end for row in table] == [date(2035, 6, 30)] * 2
+        assert [(row.weekly_wage_min, row.weekly_wage_max) for row in table] == [
+            (13_740, 20_120),
+            (11_510, 15_440),
+        ]
+        assert [row.playing_time.label for row in table] == [
+            fmsave.SquadStatus.STAR_PLAYER,
+            fmsave.SquadStatus.IMPORTANT_PLAYER,
+        ]
+
+    assert (
+        cli.main(
+            [
+                "export",
+                str(path),
+                "agent-contract-discussions",
+                "--managed-club",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["weekly_wage_min"] for row in rows] == [13_740, 11_510]
+    assert [row["playing_time"] for row in rows] == ["star_player", "important_player"]
+
+
+@pytest.mark.parametrize("records", [(), (discussion_record(kind=0),)])
+def test_no_renewal_discussions_returns_empty_table(
+    tmp_path: Path, records: tuple[bytes, ...]
+) -> None:
+    path = career(tmp_path, *records)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert len(save.agent_contract_discussions()) == 0
+
+
+@pytest.mark.parametrize(
+    ("build", "schema", "humans"),
+    [("27.0.0+2486695", 24, 1), (BUILD, 25, 1), (BUILD, 24, 2)],
+)
+def test_discussions_reject_unobserved_layouts(
+    tmp_path: Path, build: str, schema: int, humans: int
+) -> None:
+    path = career(tmp_path, discussion_record(), build=build, schema=schema, humans=humans)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.UnsupportedGameError, match="discussion"):
+        save.agent_contract_discussions()
+
+
+@pytest.mark.parametrize("bad_count", [True, False], ids=["count", "conflicting-wages"])
+def test_discussions_reject_conflicting_framing(tmp_path: Path, bad_count: bool) -> None:
+    record = bytearray(discussion_record())
+    if not bad_count:
+        pack_into("<I", record, len(record) - 59, 40_430)
+    path = career(tmp_path, bytes(record), declared_count=2 if bad_count else 1)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="discussion"):
+        save.agent_contract_discussions()

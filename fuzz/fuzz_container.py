@@ -24,6 +24,7 @@ READER_NAMES = (
     "managed_clubs",
     "board_requests",
     "player_promises",
+    "agent_contract_discussions",
     "stages",
     "competitions",
     "nations",
@@ -70,6 +71,8 @@ def seed_inputs() -> list[bytes]:
         career_fragment(duplicate_club_name=True).content,
         career_fragment(manager_between_jobs=True).content,
     ]
+    from tests.test_agent_contract_discussions import career as discussion_path
+    from tests.test_agent_contract_discussions import discussion_record
     from tests.test_board_requests import club_block, request, requests_path
     from tests.test_fm27_span_integration import span_fragment
     from tests.test_player_promises import interaction_body, promise_row, promises_path
@@ -79,6 +82,7 @@ def seed_inputs() -> list[bytes]:
         seeds.append(span_fragment(root).read_bytes())
         seeds.append(requests_path(root, club_block(request(3014))).read_bytes())
         seeds.append(promises_path(root, interaction_body(promise_row())).read_bytes())
+        seeds.append(discussion_path(root, discussion_record()).read_bytes())
     return seeds
 
 

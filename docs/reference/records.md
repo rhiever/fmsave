@@ -168,6 +168,15 @@ creation date, and deadline. The progress label and position or role are unavail
 .. autoclass:: fmsave.PlayerPromise
 ```
 
+## Contract renewal discussions
+
+`agent_contract_discussions()` returns saved renewal discussions with agents for the human
+manager's current club on the supported single-manager FM27 layout.
+
+```{eval-rst}
+.. autoclass:: fmsave.AgentContractDiscussion
+```
+
 ## Board requests
 
 `board_requests()` returns pending requests and scheduled work for the managed club in FM27.

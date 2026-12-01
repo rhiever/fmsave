@@ -8,6 +8,16 @@
         'club_uids',
         'club_names',
       ]),
+      'AgentContractDiscussion': list([
+        'club_uid',
+        'player_uid',
+        'discussed_on',
+        'proposed_end',
+        'weekly_wage_min',
+        'weekly_wage_max',
+        'playing_time',
+        'playing_time_code',
+      ]),
       'BoardRequest': list([
         'club_uid',
         'kind',

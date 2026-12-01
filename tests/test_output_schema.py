@@ -23,6 +23,7 @@ TABLE_RECORD_TYPES = (
     fmsave.ManagedClub,
     fmsave.BoardRequest,
     fmsave.PlayerPromise,
+    fmsave.AgentContractDiscussion,
     fmsave.Stage,
     fmsave.Competition,
     fmsave.Nation,

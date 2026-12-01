@@ -43,9 +43,11 @@ from fmsave._layouts import (
     SuspensionLayout,
     find_layout,
 )
+from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
 from fmsave._version import read_save_info
 from fmsave.models.affiliates import AffiliateGroup
+from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
 from fmsave.models.clubs import Club
 from fmsave.models.competitions import Competition, Stage
@@ -98,6 +100,11 @@ from fmsave.readers.affiliates import (
     build_affiliate_groups,
     find_affiliate_layout,
     walk_affiliate_groups,
+)
+from fmsave.readers.agent_contract_discussions import (
+    AGENT_DISCUSSIONS_SCHEMA,
+    build_agent_contract_discussions,
+    read_agent_contract_discussions,
 )
 from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA, read_board_requests
 from fmsave.readers.clubs import ClubIndex
@@ -254,6 +261,7 @@ STAFF_LISTS_TABLE_CACHE_KEY = "table:staff_lists"
 SQUAD_PLANNER_TABLE_CACHE_KEY = "table:squad_planner"
 SQUAD_PLANNER_TEAM_TABLES_CACHE_KEY = "table:squad_planner_teams"
 PLAYER_PROMISES_TABLE_CACHE_KEY = "table:player_promises"
+AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY = "table:agent_contract_discussions"
 TACTICS_TABLE_CACHE_KEY = "table:tactics"
 SET_PIECES_TABLE_CACHE_KEY = "table:set_pieces"
 SELECTIONS_TABLE_CACHE_KEY = "table:selections"
@@ -720,6 +728,51 @@ class Save:
         team_ids = {team.team_id for team in club.teams}
         rows = build_player_promises(promises, club_uid, team_ids, context.player_records())
         return Table(rows, PlayerPromise)
+
+    def agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
+        """Saved renewal discussions for the human manager's current club.
+
+        Available for single-manager FM27 saves on build 27.1.1+2511875 with humans schema 24.
+        Each record gives the agent's requested terms on the discussion date. The history can
+        include discussions from earlier in the career.
+
+        Raises:
+            UnsupportedGameError: The build, schema, or number of human managers is unsupported.
+            ReaderCheckError: The stored discussion list or terms cannot be read consistently.
+        """
+        return self._context.cached(
+            AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
+        )
+
+    def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
+        context = self._context
+        info = self._info
+        schema = info.section_schemas.get(HUMANS_SECTION)
+        if (
+            info.game != "FM27"
+            or info.build != FM27_27_1_1_BUILD
+            or schema != AGENT_DISCUSSIONS_SCHEMA
+        ):
+            raise UnsupportedGameError(
+                f"agent contract discussions have no supported layout for {info.game} "
+                f"build {info.build} and humans schema {schema}"
+            )
+        layout = find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, layout, info.file_name)
+            if owner is None:
+                return Table((), AgentContractDiscussion)
+            if owner[0] != 1:
+                raise UnsupportedGameError("agent contract discussions require one human manager")
+            if owner[1] is None:
+                return Table((), AgentContractDiscussion)
+            discussions = read_agent_contract_discussions(humans, info.file_name)
+        if not discussions or not (managed := self.managed_clubs()):
+            return Table((), AgentContractDiscussion)
+        rows = build_agent_contract_discussions(
+            discussions, managed[0].club_uid, context.club_index(), context.player_records()
+        )
+        return Table(rows, AgentContractDiscussion)
 
     def stages(self) -> Table[Stage]:
         """Every stage of every competition, in the order the save's stage table stores them.

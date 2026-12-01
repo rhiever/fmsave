@@ -7,6 +7,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Added
 
 - Add the unused monthly fee to submitted FM27 loan bids when the save stores it in a supported layout.
+- Export saved discussions with agents about renewing player contracts on the supported single-manager FM27 layout.
 - Label verified FM27 player morale values in player and scouting exports.
 - Report aggregate sponsorship rejection reasons in FM27 validation reports.
 
