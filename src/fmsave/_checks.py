@@ -774,15 +774,11 @@ def evaluate_suspensions(
 ) -> tuple[GateResult, ...]:
     """The suspension reader's checks, in a fixed order.
 
-    The first two apply whenever the section is large enough, including when the search found
-    no entry at all: an empty result scores below the share's lower bound and leaves the clock
-    check with no rate, so an entry layout that has moved fails here rather than reporting a
-    save whose players are never banned. These population signals are advisory. The scope
-    check also warns because decoded entries can retain an unknown scope code. It judges what the entries that were
-    found say rather than how many there are, so it is not applied when there are none and
-    the first check is what fails then. `suspension_entries_minimum` counts the entries
-    themselves, which is what judges an empty search on a build whose share has no floor
-    because a small ban list in a large database is ordinary there.
+    When the section is large enough, an empty search falls below the FM26 share floor and
+    leaves the clock check with no rate. The minimum-entry check also warns on an empty search
+    and applies when the share has no floor, as on FM27. These population checks are advisory.
+    A low nonzero share can reflect a small suspension list or missed entries. The scope check
+    applies only when entries exist and warns when too few have a recognized scope code.
 
     `issued_after_clock` judges the bans covering ONE COMPETITION alone. A ban referencing a
     nation carries a date ahead of the in-game date as ordinary career state, so over
@@ -2893,9 +2889,16 @@ def _format_bound(value: float | None) -> str:
     return "" if value is None else _format_number(value)
 
 
-def _likely_cause(gate_name: str) -> str:
-    """ "; likely <cause>" for a check whose failure has one likely cause, else ""."""
-    cause = _LIKELY_CAUSES.get(gate_name)
+def _failure_hint(result: GateResult) -> str:
+    """An explanation appended to the bounds of a failed check when one is available."""
+    if (
+        result.name == "suspension_share_of_players"
+        and result.minimum is not None
+        and result.observed is not None
+        and 0 < result.observed < result.minimum
+    ):
+        return ", a small suspension list or missed entries can produce a low share"
+    cause = _LIKELY_CAUSES.get(result.name)
     return "" if cause is None else f"; likely {cause}"
 
 
@@ -2906,7 +2909,7 @@ def _failure_summary(
     failures = [
         f"{'advisory: ' if result.advisory else ''}{result.name}={_format_number(result.observed)} "
         f"(expected {_format_bound(result.minimum)}..{_format_bound(result.maximum)}"
-        f"{_likely_cause(result.name)})"
+        f"{_failure_hint(result)})"
         for result in results
         if result.applied and not result.passed and (not blocking_only or not result.advisory)
     ]

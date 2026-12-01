@@ -10,12 +10,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Export saved discussions with agents about renewing player contracts on the supported single-manager FM27 layout.
 - Label verified FM27 player morale values in player and scouting exports.
 - Report sponsorship rejection counts by reason in Python and JSON validation reports for FM26 and FM27.
+- Export the saved position and role codes and their verified labels for FM27 preferred-position promises.
 
 ### Changed
 
-- Label right and left midfield positions in player match histories on the matching FM27 27.1.1 layout.
+- Label right and left midfield and wing-back positions in player match histories on the matching FM27 27.1.1 layout.
+- Explain that a low FM26 suspension share can reflect a small suspension list or missed entries.
 
-Thanks to @JR-4B3 for the reports and the feature request, and to @rdutra7 and @spencergilbert for the reports. Refs #133, #139, #142, #149.
+Thanks to @hostlund for the report, @jeohist for help testing, @JR-4B3 for the reports and the feature request, and @rdutra7 and @spencergilbert for the reports. Refs #8, #133, #139, #140, #142, #149.
 
 ## [0.16.0] - 2026-11-30
 
