@@ -20,10 +20,23 @@ from fmsave.models.contracts import Contract
 from fmsave.models.suspensions import PlayerSuspension
 
 _MORALE_LABELS = {
+    2: "extremely_poor",
+    4: "poor",
+    6: "fairly_poor",
+    7: "slightly_poor",
     8: "fair",
+    9: "fairly_okay",
+    10: "okay",
     11: "fairly_good",
     12: "quite_good",
+    13: "good",
     14: "really_good",
+    15: "very_good",
+    16: "extremely_good",
+    17: "excellent",
+    18: "superb",
+    19: "exceptional",
+    20: "perfect",
 }
 
 
