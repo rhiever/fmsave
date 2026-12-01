@@ -162,7 +162,9 @@ The field meanings are unconfirmed.
 
 `player_promises()` returns the stored promises made by the human manager at the
 club returned by `managed_clubs()`. The FM27 reader returns the player UID, promise kind,
-creation date, and deadline. The progress label and position or role are unavailable.
+creation date, and deadline. On FM27 build `27.1.1+2511875`, preferred position and role
+promises also return their stored codes and any verified labels. The progress label
+remains unavailable.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerPromise
