@@ -95,11 +95,10 @@ per-season and total amounts. The panel's Duration in years matched `total_value
 where the annual value was positive. An FM27 comparison also found a running deal outside the
 panel's income figure.
 
-At another FM27 club, the panel's Total Sponsorships Income matched the sponsorship income
-recorded in the Income tab through the save date. The displayed annual deal amounts added up
-to a different figure. When comparing the screens, use the same date range and currency,
-including any part of the current month covered by the panel. The income comparison
-across a season rollover and on FM26 remains unconfirmed.
+On the FM26 and FM27 clubs checked, Total Sponsorships Income matched the sponsorship income
+recorded in the Income tab through the save date. In the FM27 comparison, the displayed annual
+deal amounts added up to a different figure. When comparing the screens, use the same date
+range and currency, including any part of the current month covered by the panel.
 
 Some finance histories still fail continuity checks. See [Trusting a number](trust.md) before
 using these fields in an analysis.

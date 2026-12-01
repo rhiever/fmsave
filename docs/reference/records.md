@@ -97,7 +97,9 @@ For player match histories, `position_code` keeps the full stored mask. See
 `player_season_stats()`: each player's current season, one row per competition type and team.
 
 FM27 current-season rows include pressures attempted (`Pres A`) and completed (`Pres C`).
-`goals_outside_box` remains empty.
+`goals_outside_box` is empty on FM26 and FM27. In an FM26 comparison, the stored count advanced
+with full match detail and stayed flat when match detail was off. Other saves contain values
+higher than the player's total goals, so a season count cannot be trusted as-is.
 
 ```{eval-rst}
 .. autoclass:: fmsave.PlayerSeasonStats

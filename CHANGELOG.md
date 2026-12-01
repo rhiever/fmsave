@@ -18,7 +18,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Label right and left midfield and wing-back positions in player match histories on the matching FM27 27.1.1 layout.
 - Explain that a low FM26 suspension share can reflect a small suspension list or missed entries.
 
-Thanks to @hostlund for the report, @jeohist for help testing, @JR-4B3 for the reports and the feature request, and @rdutra7 and @spencergilbert for the reports. Refs #8, #133, #139, #140, #142, #149.
+Thanks to @hostlund for the report, @jeohist for help testing, @JR-4B3 for the reports and the feature request, @kestavanik for researching match statistics, and @rdutra7 and @spencergilbert for the reports. Refs #8, #11, #48, #133, #139, #140, #142, #149.
 
 ## [0.16.0] - 2026-11-30
 
