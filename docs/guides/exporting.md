@@ -204,9 +204,10 @@ FM27 saves from build `27.1.1+2511875` with `humans` schema 24.
 fmsave export career.fm agent-contract-discussions --managed-club --format json
 ```
 
-Each row gives the player UID, discussion date, requested end date, weekly wage range, and
-requested playing time. Wages use the save's base currency. The discussion date shows when
-the terms were recorded. The game can remove past discussions as the career advances.
+Each row gives the discussion date, requested end date, weekly wage range, and requested playing
+time. It includes the player UID when the saved player reference resolves. Wages use the save's
+base currency. The discussion date shows when the terms were recorded. The game can remove past
+discussions as the career advances.
 
 
 ## Pending FM27 contract renewals

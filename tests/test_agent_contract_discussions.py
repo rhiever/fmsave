@@ -122,6 +122,31 @@ def test_saved_discussions_keep_the_managed_club_history_and_export_it(
     assert [row["playing_time"] for row in rows] == ["star_player", "important_player"]
 
 
+def test_other_conversation_can_end_a_mixed_list(tmp_path: Path) -> None:
+    other = bytearray(discussion_record(kind=0))
+    other[-24:-20] = packed_date(191, 2032)
+    path = career(tmp_path, discussion_record(), bytes(other))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert [row.player_uid for row in save.agent_contract_discussions()] == [PLAYER_A_UID]
+
+
+@pytest.mark.parametrize(
+    "list_ending", [b"", bytes(8) + b"\x07\x1e"], ids=["eof", "bare-list-suffix"]
+)
+def test_terminal_other_conversation_requires_its_footer(
+    tmp_path: Path, list_ending: bytes
+) -> None:
+    path = career(
+        tmp_path, discussion_record(), discussion_record(kind=0)[:34], list_ending=list_ending
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="discussion"):
+        save.agent_contract_discussions()
+
+
 @pytest.mark.parametrize("records", [(), (discussion_record(kind=0),)])
 def test_no_renewal_discussions_returns_empty_table(
     tmp_path: Path, records: tuple[bytes, ...]

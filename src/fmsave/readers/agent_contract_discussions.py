@@ -124,6 +124,19 @@ def read_agent_contract_discussions(
         )
     if not headers:
         return ()
+    last = headers[-1]
+    # Other conversation kinds share the footer framing, but their dates can differ.
+    if (
+        last.group("kind") != _RENEWAL_KIND
+        and sum(
+            humans.startswith(_LIST_SUFFIX, footer.end())
+            for footer in _FOOTER.finditer(humans, last.end())
+        )
+        != 1
+    ):
+        raise layout_mismatch(
+            file_name, "the agent discussion list has no unique footer", HUMANS_SECTION
+        )
     return tuple(
         _read_discussion(humans, header, following.start() if following else None, file_name)
         for header, following in zip(headers, (*headers[1:], None), strict=True)
