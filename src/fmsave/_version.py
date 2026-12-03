@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import NamedTuple
 
 import fmsave
 from fmsave._container import (
@@ -134,10 +135,16 @@ class SummaryFacts:
     time_slot: int = 0
 
 
-def read_summary_clock(
-    summary: bytes, layout: SaveSummaryLayout, version: GameVersion
-) -> tuple[date, int] | None:
-    """Read the structured summary clock, never a date-shaped byte scan.
+class StructuredSummary(NamedTuple):
+    game_date: date
+    time_slot: int
+    profiles: tuple[tuple[str, str, int], ...]
+
+
+def read_structured_summary(
+    summary: bytes, layout: SaveSummaryLayout, build: str
+) -> StructuredSummary | None:
+    """Read the manager profiles and the clock that follows them.
 
     The clock follows the setup and division list, and the manager profiles. FM27 can
     store multiple profiles before the clock. A fresh career can have this date before
@@ -150,7 +157,7 @@ def read_summary_clock(
         stored_version, offset = read_length_prefixed_string(
             summary, offset, layout.max_version_bytes
         )
-        if stored_version != version.build:
+        if stored_version != build:
             return None
         division_count = read_u32(summary, offset)
         if division_count > layout.max_divisions:
@@ -164,16 +171,20 @@ def read_summary_clock(
         count_offset = layout.manager_count_offset
         manager_count = 1 if count_offset is None else max(1, summary[offset + count_offset])
         offset = profiles_at
+        profiles: list[tuple[str, str, int]] = []
         for _ in range(manager_count):
-            for _ in range(2):  # Manager and club names
-                _, offset = read_length_prefixed_string(
-                    summary, offset, layout.max_summary_name_bytes
-                )
+            manager, offset = read_length_prefixed_string(
+                summary, offset, layout.max_summary_name_bytes
+            )
+            club, offset = read_length_prefixed_string(
+                summary, offset, layout.max_summary_name_bytes
+            )
+            profiles.append((manager, club, read_u32(summary, offset)))
             offset += layout.club_uid_bytes
         game_date = decode_date(summary, offset)
         if game_date is None:
             return None
-        return game_date, decode_time_slot(summary, offset)
+        return StructuredSummary(game_date, decode_time_slot(summary, offset), tuple(profiles))
     except CorruptSaveError:
         return None
 
@@ -217,8 +228,8 @@ def read_summary_facts(container_index: ContainerIndex) -> SummaryFacts:
         summary_schema,
         version.build if version.major == 27 else "",
     ).layout
-    clock = read_summary_clock(summary, summary_layout, version)
-    if version.major == 27 and clock is None:
+    structured = read_structured_summary(summary, summary_layout, version.build)
+    if version.major == 27 and structured is None:
         raise ReaderCheckError(
             f"{file_name}: FM27 summary does not fit its structured clock layout. "
             f"Please report it at {ISSUES_URL}"
@@ -226,8 +237,8 @@ def read_summary_facts(container_index: ContainerIndex) -> SummaryFacts:
     return SummaryFacts(
         version,
         read_summary_strings(summary, strings_layout),
-        None if clock is None else clock[0],
-        0 if clock is None else clock[1],
+        None if structured is None else structured.game_date,
+        0 if structured is None else structured.time_slot,
     )
 
 

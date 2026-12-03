@@ -7,9 +7,9 @@ plus 1. Two routes link that manager to a club:
   with `ContractDecoder.decode_chain_record`, and takes the club of the best record whose team
   resolves to a club and whose contract has not ended before the in-game date: one with a
   parsed tail first, then the latest end.
-- Route 2 looks through the strings of `save_game_summary` for a club short name directly
-  followed by that club's uid. The string that ends exactly where it starts is the manager
-  name.
+- Route 2 looks through the strings of `save_game_summary` for a club short name followed by
+  that club's uid. An immediately preceding string gives the manager name. If no uid matches,
+  the structured FM27 manager profiles can link through an authenticated club database ID.
 
 Route 1 is the primary answer and route 2 checks it. With one human manager and one distinct
 summary club, a dated contract with parsed terms for that club takes precedence over other
@@ -142,7 +142,7 @@ def read_summary_strings(summary: bytes, layout: SummaryStringsLayout) -> tuple[
 
 
 class _SummaryLink(NamedTuple):
-    """A club short name in the summary followed by its club's uid, and the adjacent name."""
+    """A club identified by its short name and ID in the summary, and the adjacent name."""
 
     club: Club
     manager_name: str | None
@@ -151,7 +151,7 @@ class _SummaryLink(NamedTuple):
 def _summary_links(
     summary: bytes, layout: SummaryStringsLayout, club_index: ClubIndex
 ) -> list[_SummaryLink]:
-    """Route 2: every summary string that is followed by the uid of a club with that short name."""
+    """Route 2: find summary strings followed by a local uid for a club with that short name."""
     summary_length = len(summary)
     club_by_uid = club_index.club_by_uid
     links: list[_SummaryLink] = []
@@ -170,6 +170,21 @@ def _summary_links(
                 links.append(_SummaryLink(club, manager_name))
         previous_string = found_string
     return links
+
+
+def _profile_links(
+    profiles: Sequence[tuple[str, str, int]], club_index: ClubIndex
+) -> list[_SummaryLink]:
+    if not profiles or club_index.table_layout is None:
+        return []
+    # The counted table verifies that its footer IDs are unique.
+    club_by_database_id = {club.unique_id: club for club in club_index.clubs}
+    return [
+        _SummaryLink(club, manager_name or None)
+        for manager_name, short_name, database_id in profiles
+        if (club := club_by_database_id.get(database_id)) is not None
+        and club.short_name == short_name
+    ]
 
 
 def _chain_record_club(
@@ -339,6 +354,8 @@ def resolve_managed_clubs(
     layouts: ManagedClubLayouts,
     file_name: str,
     record_spans: Callable[[], Sequence[ClubRecordSpan]],
+    *,
+    summary_profiles: Sequence[tuple[str, str, int]] = (),
 ) -> ManagedClubsResult:
     """The club run by the save's first human manager, as a one-row tuple or (), with counts.
 
@@ -366,7 +383,9 @@ def resolve_managed_clubs(
     if human is None:
         return ManagedClubsResult((), ManagedStats(0, 0, 0, 0), None)
     human_count, selector = human
-    links = _summary_links(summary, layouts.summary_strings, club_index)
+    links = _summary_links(summary, layouts.summary_strings, club_index) or _profile_links(
+        summary_profiles, club_index
+    )
     linked_club_uids = sorted({link.club.uid for link in links})
     summary_club_uid = (
         linked_club_uids[0] if human_count == 1 and len(linked_club_uids) == 1 else None

@@ -44,9 +44,11 @@ def club_body(
     finance_details: bytes = bytes(4 + 72 + 67 + 1),
     youth_ratings: tuple[int, int] | None = None,
     training_ground: int = 0,
+    fa_nation: int = 3,
+    additional_nation: int = 3,
 ) -> bytes:
     prefix = bytes((12 if extended else 0,))
-    prefix += struct.pack("<4I", 3, 0xFFFFFFFF, 3, 3) + struct.pack("<I", 77) + bytes(6)
+    prefix += struct.pack("<5I", 3, 0xFFFFFFFF, fa_nation, additional_nation, 77) + bytes(6)
     prefix += bytes(4 if extended else 0)
     names = length_prefixed("Northbridge FC") + length_prefixed("Northbridge")
     if finance == 0:
@@ -125,6 +127,82 @@ def _club_table(
         )
         data += struct.pack("<III", ordinal, uid, uid)
     return data
+
+
+@pytest.mark.parametrize(
+    ("fa_nation", "additional_nation", "team_id", "accepted"),
+    [
+        (0xFFFFFFFF, 0xFFFFFFFF, 71002, True),
+        (3, 0xFFFFFFFF, 71002, True),
+        (0xFFFFFFFF, 3, 71002, True),
+        (1000, 0xFFFFFFFF, 71002, False),
+        (0xFFFFFFFF, 1000, 71002, False),
+        (0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, False),
+    ],
+)
+def test_fm27_counted_club_can_omit_either_secondary_nation(
+    tmp_path: Path, fa_nation: int, additional_nation: int, team_id: int, accepted: bool
+) -> None:
+    game_db = struct.pack("<IB", 2, 0)
+    game_db += club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
+    game_db += club_body(
+        finance=2, team_id=team_id, fa_nation=fa_nation, additional_nation=additional_nation
+    ) + struct.pack("<III", 1, 6200, 6200)
+    path = fm27_fragment(tmp_path, build=LATEST_BUILD, game_db=game_db)
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        clubs = save.clubs()
+    assert [club.uid for club in clubs] == ([0, 6101] if accepted else [0])
+    if accepted:
+        club = clubs[1]
+        assert club.nation_id == 3
+        assert club.fa_nation_id == (None if fa_nation == 0xFFFFFFFF else fa_nation)
+        assert club.unique_id == 6200
+        assert [(team.team_id, team.club_uid) for team in club.teams] == [(71002, 6101)]
+
+
+@pytest.mark.parametrize(
+    ("short_name", "summary_id", "has_trailing_profile", "expected_uid"),
+    [
+        ("Northbridge", 6200, False, 6101),
+        ("Elsewhere", 6200, False, None),
+        ("Northbridge", 6101, False, 6101),
+        ("Northbridge", 6101, True, 6101),
+        ("Elsewhere", 6200, True, None),
+    ],
+)
+def test_fm27_managed_club_summary_can_use_its_counted_footer_id(
+    tmp_path: Path,
+    short_name: str,
+    summary_id: int,
+    has_trailing_profile: bool,
+    expected_uid: int | None,
+) -> None:
+    humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
+    game_db = struct.pack("<IB", 3, 0)
+    game_db += club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
+    game_db += club_body(
+        finance=2, team_id=71002, fa_nation=0xFFFFFFFF, additional_nation=0xFFFFFFFF
+    ) + struct.pack("<III", 1, 6200, 6200)
+    third_id = 6300 if has_trailing_profile else 6101
+    game_db += club_body(finance=2, team_id=71003) + struct.pack("<III", 2, third_id, third_id)
+    tail = b""
+    if has_trailing_profile:
+        tail = length_prefixed("Morgan Example") + length_prefixed("Northbridge")
+        tail += struct.pack("<I", third_id)
+    path = fm27_fragment(
+        tmp_path,
+        build=LATEST_BUILD,
+        game_db=game_db,
+        managed_club=(short_name, summary_id),
+        summary_tail=tail,
+        extra_sections=(humans,),
+    )
+    with pytest.warns(UserWarning, match="FM27"), fmsave.open(path, strict=True) as save:
+        assert [(row.club_uid, row.manager_name) for row in save.managed_clubs()] == (
+            [] if expected_uid is None else [(expected_uid, "Alex Example")]
+        )
 
 
 @pytest.mark.parametrize(

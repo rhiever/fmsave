@@ -55,8 +55,8 @@ class Club:
             game stores no such nation, as for some school, university and amateur clubs
             (unconfirmed).
         fa_nation_id: Save-local id of the nation whose football association the club belongs to. It
-            differs from nation_id for a club that plays in another nation's league, and is
-            stored even where nation_id is None (unconfirmed).
+            can differ from nation_id and is None when the save stores no such association
+            (unconfirmed).
         city_id: Id of the club's city, or None when the save stores the missing-id marker
             instead (unconfirmed).
         teams: The club's own teams in stored order, including slots no player is registered
@@ -79,7 +79,7 @@ class Club:
     name: str
     short_name: str
     nation_id: int | None
-    fa_nation_id: int
+    fa_nation_id: int | None
     city_id: int | None
     teams: tuple[Team, ...]
     parent_club_uid: int | None

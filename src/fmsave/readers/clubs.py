@@ -192,10 +192,11 @@ class _ClubRecord:
     club_index: int
     uid: int
     nation_id: int | None
-    fa_nation_id: int
+    fa_nation_id: int | None
     city_id: int | None
     name: str
     short_name: str
+    additional_nation_missing: bool = False
     closing_header_at: int | None = None
     team_counts_start: int | None = None
     youth_ratings: tuple[int, int] | None = None
@@ -516,21 +517,25 @@ def _bind_club_table(
             record_layout,
             row.footer_start,
             identity=(ordinal, uid),
-            allow_missing_main_nation=ordinal != 0,
+            allow_missing_nations=ordinal != 0,
         )
-        if (
-            record is not None
-            and record.nation_id is None
-            and not _read_team_list(
+        if record is not None and (
+            record.nation_id is None
+            or record.fa_nation_id is None
+            or record.additional_nation_missing
+        ):
+            team_list = _read_team_list(
                 game_db,
                 start,
                 row.footer_start,
                 layouts.team_lists,
                 counts_start=row.team_counts_start,
-            ).team_ids
-        ):
-            teamless_without_main_nation += 1
-            record = None
+            )
+            if record.nation_id is None and not team_list.team_ids:
+                teamless_without_main_nation += 1
+                record = None
+            elif team_list is _NO_TEAM_LIST:
+                record = None
         if record is None:
             if ordinal == 0:
                 raise layout_mismatch(file_name, "the initial club has invalid fields")
@@ -628,26 +633,28 @@ def _accepted_record(
     buffer_length: int,
     *,
     identity: tuple[int, int] | None = None,
-    allow_missing_main_nation: bool = False,
+    allow_missing_nations: bool = False,
 ) -> _ClubRecord | None:
     """Check one candidate whose fixed header lies inside the buffer; None when it fails.
 
-    With `allow_missing_main_nation`, a record whose main nation is the missing-reference value
-    is accepted with `nation_id` None, as the game stores some school, university and amateur
-    clubs. Its other two nation references must still be in range and, even when `identity`
-    is given, its stored uid must equal its copy. The caller checks its team list.
+    A bounded row can store the missing-reference value in a nation field. If the main nation
+    is missing, its stored uid must still equal its copy and the caller checks its team list.
     """
     read_uint32 = _UINT32.unpack_from
     lowest_nation_id, highest_nation_id = layout.nation_id_range
     stored_nation_id: int = read_uint32(game_db, record_start + layout.nation_offset)[0]
-    main_nation_missing = allow_missing_main_nation and stored_nation_id == MISSING_REFERENCE
+    main_nation_missing = allow_missing_nations and stored_nation_id == MISSING_REFERENCE
     if not main_nation_missing and not lowest_nation_id <= stored_nation_id <= highest_nation_id:
         return None
     additional_nation_id: int = read_uint32(game_db, record_start + layout.nation_copy_offset)[0]
-    if not lowest_nation_id <= additional_nation_id <= highest_nation_id:
+    additional_nation_missing = allow_missing_nations and additional_nation_id == MISSING_REFERENCE
+    if not additional_nation_missing and not (
+        lowest_nation_id <= additional_nation_id <= highest_nation_id
+    ):
         return None
     fa_nation_id: int = read_uint32(game_db, record_start + layout.fa_nation_offset)[0]
-    if not lowest_nation_id <= fa_nation_id <= highest_nation_id:
+    fa_nation_missing = allow_missing_nations and fa_nation_id == MISSING_REFERENCE
+    if not fa_nation_missing and not lowest_nation_id <= fa_nation_id <= highest_nation_id:
         return None
     if identity is None or main_nation_missing:
         stored_uid: int = read_uint32(game_db, record_start + layout.uid_offset)[0]
@@ -666,10 +673,11 @@ def _accepted_record(
         club_index=identity[0],
         uid=identity[1],
         nation_id=None if main_nation_missing else stored_nation_id,
-        fa_nation_id=fa_nation_id,
+        fa_nation_id=None if fa_nation_missing else fa_nation_id,
         city_id=None if stored_city_id == MISSING_REFERENCE else stored_city_id,
         name=name,
         short_name=short_name,
+        additional_nation_missing=additional_nation_missing,
     )
 
 

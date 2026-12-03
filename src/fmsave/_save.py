@@ -38,6 +38,7 @@ from fmsave._layouts import (
     MatchReportLayout,
     MatchSummaryLayout,
     PersonBlockLayout,
+    SaveSummaryLayout,
     StadiumTableLayout,
     StaffLayout,
     StageResultLayout,
@@ -46,7 +47,7 @@ from fmsave._layouts import (
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
-from fmsave._version import read_save_info
+from fmsave._version import read_save_info, read_structured_summary
 from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
@@ -3314,6 +3315,15 @@ class Save:
             context.section(GAME_DB_SECTION) as game_db,
         ):
             club_index = context.club_index()
+            structured = None
+            if save_info.game == "FM27" and club_index.table_layout is not None:
+                summary_layout = find_layout(
+                    SaveSummaryLayout,
+                    SAVE_SUMMARY_SECTION,
+                    save_info.section_schemas.get(SAVE_SUMMARY_SECTION),
+                    save_info.build,
+                ).layout
+                structured = read_structured_summary(summary, summary_layout, save_info.build)
             managed_clubs, managed_stats, human_selector = resolve_managed_clubs(
                 humans,
                 game_db,
@@ -3323,6 +3333,7 @@ class Save:
                 layouts,
                 save_info.file_name,
                 context.own_club_record_spans,
+                summary_profiles=() if structured is None else structured.profiles,
             )
             game_db_length = len(game_db)
         managed_check = _checks.check_managed(managed_stats, gate_bounds, game_db_length)
