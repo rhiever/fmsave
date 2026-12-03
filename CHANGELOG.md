@@ -4,6 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-03
+
+### Changed
+
+- Compatibility: `Club.fa_nation_id` is now `int | None`. It is None when the save leaves a club's football association nation unset.
+
+### Fixed
+
+- Keep editor-created clubs when their additional nation or football association is unset, and resolve the manager when the save summary uses the club's database ID.
+
+Thanks to @junepaykim for the report. Refs #154.
+
 ## [0.17.0] - 2026-11-30
 
 ### Added

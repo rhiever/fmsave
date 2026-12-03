@@ -44,6 +44,7 @@ def fm27_fragment(
     game_db_schema: int = 4000,
     summary_schema: int = 31,
     summary_date: bytes = packed_date(190, 2032),
+    summary_tail: bytes = b"",
     managed_club: tuple[str, int] = ("Northbridge FC", 5001),
     extra_sections: tuple[SectionFrame, ...] = (),
 ) -> Path:
@@ -60,7 +61,7 @@ def fm27_fragment(
     summary += struct.pack("<I", 1) + length_prefixed("Example Division")
     club_name, club_uid = managed_club
     summary += bytes(8) + length_prefixed("Alex Example") + length_prefixed(club_name)
-    summary += struct.pack("<I", club_uid) + summary_date
+    summary += struct.pack("<I", club_uid) + summary_date + summary_tail
     return build_container_fragment(
         [
             SectionFrame("game_info", bytes(info)),
