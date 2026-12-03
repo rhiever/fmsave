@@ -10,6 +10,11 @@ Run 1 local save parser at a time across all worktrees. Wait for it to exit befo
 
 - Branch from a fresh `origin/main`: run `git fetch origin` first.
 - Land changes through a pull request, squash-merged.
+- Leave GitHub issues open after shipping unless the maintainer explicitly asks you to close one.
+  Use `Refs #123` in PR descriptions, commit messages, and release notes. Before merging, remove
+  closing keywords (for example, `Fixes #123`) from the PR description and squash commit message.
+  Run `gh pr view --json closingIssuesReferences --jq '.closingIssuesReferences'` and clear any
+  remaining issue links in the PR's Development section.
 - Check `Code scanning results / CodeQL` in PR Checks and inline annotations before merging, even when the check is advisory. Fix confirmed findings introduced by the PR and report any unresolved findings with the reason.
 - For dependency changes, check the advisory Dependency audit job in PR Checks before merging.
   Read warnings in the job summary or step log and report confirmed vulnerabilities to the maintainer.
