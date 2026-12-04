@@ -601,7 +601,7 @@ def read_club_finances(
         if sponsor_result.row_count == 0:
             clubs_with_empty_sponsor_lists += 1
             continue
-        club_sponsors = _club_sponsorships(
+        club_sponsors, date_rejections = _club_sponsorships(
             game_db, club.uid, club.name, sponsor_result, sponsor_layout, clock
         )
         # A recovered list satisfies the integrity check if every declared row was read.
@@ -609,8 +609,9 @@ def read_club_finances(
         if skipped_rows:
             sponsor_lists_rejected += 1
             sponsor_rejection_reasons.update(sponsor_result.amount_rejection_reasons)
-            if skipped_rows > len(sponsor_result.unsupported_amount_rows):
+            if date_rejections:
                 sponsor_rejection_reasons["unrecovered_reversed_dates"] += 1
+                sponsor_rejection_reasons.update(date_rejections)
         if club_sponsors:
             clubs_with_sponsors += 1
             sponsorships.extend(club_sponsors)
@@ -638,19 +639,23 @@ def read_club_finances(
     )
 
 
-def _can_reorder_sponsor_dates(
+def _sponsor_date_rejection(
     later: date | None, earlier: date | None, total: int, annual: int, clock: date
-) -> bool:
-    """Require the observed date pattern and a matching financial term."""
-    if later is None or earlier is None or later >= clock or annual == 0:
-        return False
+) -> str | None:
+    """Explain why a reversed-date row cannot be recovered, if any check fails."""
+    if later is None or earlier is None:
+        return "reversed_dates_invalid_date"
+    if later >= clock:
+        return "reversed_dates_not_historical"
+    if annual == 0:
+        return "reversed_dates_no_annual_amount"
     anniversary = later - timedelta(days=1)
     years = anniversary.year - earlier.year
-    return (
-        years > 0
-        and (anniversary.month, anniversary.day) == (earlier.month, earlier.day)
-        and abs(total - years * annual) * 366 <= annual
-    )
+    if years <= 0 or (anniversary.month, anniversary.day) != (earlier.month, earlier.day):
+        return "reversed_dates_non_anniversary"
+    if abs(total - years * annual) * 366 > annual:
+        return "reversed_dates_amount_mismatch"
+    return None
 
 
 def _club_sponsorships(
@@ -660,13 +665,14 @@ def _club_sponsorships(
     chain: _SponsorChainResult,
     layout: SponsorChainLayout,
     clock: date,
-) -> list[Sponsorship]:
+) -> tuple[list[Sponsorship], set[str]]:
     """One club's sponsor rows, in the order the save stores them."""
     row_struct, index_by_name = _sponsor_row_struct(layout)
     kind_labels = _sponsor_kind_labels(layout.kind_names)
     unpack_row = row_struct.unpack_from
     first_row, row_count = chain.first_row, chain.row_count
     rows: list[Sponsorship] = []
+    date_rejections: set[str] = set()
     for row_offset in range(first_row, first_row + layout.row_bytes * row_count, layout.row_bytes):
         if row_offset in chain.unsupported_amount_rows:
             continue
@@ -678,7 +684,9 @@ def _club_sponsorships(
         annual = row[index_by_name["annual"]]
         dates_reordered = row_offset in chain.reversed_date_rows
         if dates_reordered:
-            if not _can_reorder_sponsor_dates(start, end, total, annual, clock):
+            rejection = _sponsor_date_rejection(start, end, total, annual, clock)
+            if rejection is not None:
+                date_rejections.add(rejection)
                 continue
             start, end = end, start
         rows.append(
@@ -704,4 +712,4 @@ def _club_sponsorships(
                 dates_reordered=dates_reordered,
             )
         )
-    return rows
+    return rows, date_rejections

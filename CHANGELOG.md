@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-04
+
 ### Fixed
 
 - Resolve the first manager's club in FM27 multiplayer saves when the summary matches one club by save-local UID and another by database ID.
@@ -13,8 +15,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Accept an explicitly empty FM27 agent discussion list after another counted list.
 - Read submitted FM27 renewals when a preceding contract list contains groups of different lengths.
 - Label requests to improve youth facilities in FM27 board request exports.
+- Report why reversed sponsorship dates could not be recovered in FM27 validation.
 
-Thanks to @junepaykim for the report and @JR-4B3 for help testing. Refs #159, #138, #142.
+Thanks to @junepaykim and @rdutra7 for the reports and @JR-4B3 for help testing. Refs #159, #138, #142, #133.
 
 ## [0.17.1] - 2026-12-03
 

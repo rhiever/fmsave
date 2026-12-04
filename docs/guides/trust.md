@@ -107,6 +107,8 @@ game FM26, build 26.1.0+1234567
 For FM26 and FM27, `ReaderValidation.anomalies` counts rejected sponsorship lists by reason.
 The same counts appear under the `sponsorships` reader in the JSON report. A single list can
 count under multiple reasons when the reader skips rows for different reasons.
+For FM27, the report also says which recovery check failed for a row with reversed dates,
+such as the contract dates or the relationship between the annual and total amounts.
 
 The report contains checks, counts and rates, without names, uids or text from your save. Paste it
 into a [GitHub issue](https://github.com/rhiever/fmsave/issues) when a reader misbehaves. Never

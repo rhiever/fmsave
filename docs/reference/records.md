@@ -196,7 +196,8 @@ manager's current club on the supported single-manager FM27 layout.
 
 `board_requests()` returns pending requests and scheduled work for the managed club in FM27.
 Pending rows carry the request date. In-progress rows carry a start date and expected completion
-date. Coaches Allowed requests can also identify the team they concern.
+date. A request can still appear as in progress on its expected completion date after the game
+reports that the work is complete. Coaches Allowed requests can also identify the team they concern.
 
 ```{eval-rst}
 .. autoclass:: fmsave.BoardRequest

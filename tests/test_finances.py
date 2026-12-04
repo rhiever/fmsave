@@ -1069,18 +1069,19 @@ def test_sponsor_date_boundary_determines_which_rows_are_returned(
 
 
 @pytest.mark.parametrize(
-    ("clock", "start_day", "total", "annual", "recovered"),
+    ("clock", "start_day", "total", "annual", "rejection"),
     (
-        (CLOCK, 2, 3_000_017, 1_000_000, True),
-        (CLOCK, 2, 1_099, 366, True),
-        (CLOCK, 2, 1_100, 366, False),
-        (date(2023, 7, 1), 2, 3_000_017, 1_000_000, False),
-        (CLOCK, 2, 2_000_000, 1_000_000, False),
-        (CLOCK, 3, 3_000_017, 1_000_000, False),
+        (CLOCK, 2, 3_000_017, 1_000_000, None),
+        (CLOCK, 2, 1_099, 366, None),
+        (CLOCK, 2, 1_100, 366, "reversed_dates_amount_mismatch"),
+        (date(2023, 7, 1), 2, 3_000_017, 1_000_000, "reversed_dates_not_historical"),
+        (CLOCK, 2, 2_000_000, 1_000_000, "reversed_dates_amount_mismatch"),
+        (CLOCK, 3, 3_000_017, 1_000_000, "reversed_dates_non_anniversary"),
+        (CLOCK, 2, 3_000_017, 0, "reversed_dates_no_annual_amount"),
     ),
 )
 def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
-    clock: date, start_day: int, total: int, annual: int, recovered: bool
+    clock: date, start_day: int, total: int, annual: int, rejection: str | None
 ) -> None:
     from tests.fixtures.container import packed_date
 
@@ -1109,6 +1110,7 @@ def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
         find_finance_layouts(4000, "27.1.0+2505117"),
         True,
     )
+    recovered = rejection is None
     assert stats.sponsor_lists_rejected == int(not recovered)
     assert stats.clubs_with_sponsors == int(recovered)
     assert len(sponsors) == int(recovered)
@@ -1117,6 +1119,11 @@ def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
         assert sponsor.start == date(2021, 1, 1)
         assert sponsor.end == date(2024, 1, 2)
         assert record_to_dict(sponsor, json_ready=True)["dates_reordered"] is True
+    else:
+        assert dict(stats.sponsor_rejection_reasons) == {
+            "unrecovered_reversed_dates": 1,
+            rejection: 1,
+        }
 
 
 @pytest.mark.parametrize("game_db_bytes", (FRAGMENT_GAME_DB_BYTES, FULL_SIZE_GAME_DB_BYTES))

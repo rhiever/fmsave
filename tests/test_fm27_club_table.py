@@ -491,6 +491,7 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
                 "unsupported_amount",
                 "annual_exceeds_total",
                 "unrecovered_reversed_dates",
+                "reversed_dates_not_historical",
             ),
             "annual_above_total": ("annual_exceeds_total",),
             "unframed_annual_above_total": ("annual_exceeds_total",),
