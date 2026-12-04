@@ -10,11 +10,14 @@ Run 1 local save parser at a time across all worktrees. Wait for it to exit befo
 
 - Branch from a fresh `origin/main`: run `git fetch origin` first.
 - Land changes through a pull request, squash-merged.
-- Leave GitHub issues open after shipping unless the maintainer explicitly asks you to close one.
-  Use `Refs #123` in PR descriptions, commit messages, and release notes. Before merging, remove
-  closing keywords (for example, `Fixes #123`) from the PR description and squash commit message.
-  Run `gh pr view --json closingIssuesReferences --jq '.closingIssuesReferences'` and clear any
-  remaining issue links in the PR's Development section.
+- Use `Refs #123` in PR descriptions, commit messages, and release notes. Close issues only
+  with explicit maintainer approval.
+- Before publishing PR text, comments, or release notes, check the exact text with
+  `uv run --frozen python scripts/guard.py --commit-msg FILE`.
+- Immediately before merging, run
+  `uv run --frozen python scripts/guard.py --merge-pr N --subject "$subject" --body-file "$body_file"`.
+  If it passes, run `gh pr merge N --squash --subject "$subject" --body-file "$body_file" --match-head-commit SHA`
+  with the same subject and body and the SHA printed by the guard.
 - Check `Code scanning results / CodeQL` in PR Checks and inline annotations before merging, even when the check is advisory. Fix confirmed findings introduced by the PR and report any unresolved findings with the reason.
 - For dependency changes, check the advisory Dependency audit job in PR Checks before merging.
   Read warnings in the job summary or step log and report confirmed vulnerabilities to the maintainer.
@@ -51,8 +54,6 @@ else:
 6. Merge with co-author trailers, squash only:
    - Write the squash message to a file. Its last paragraph holds the trailers, one per person, as
      `Co-authored-by: <login> <ID+login@users.noreply.github.com>`, next to any other trailers.
-   - Run `uv run --frozen python scripts/guard.py --commit-msg FILE`. It can take a minute.
-   - Merge with `gh pr merge N --squash --body-file FILE`.
    - After `git fetch origin`, check
      `git log -1 --format='%(trailers:key=Co-authored-by)' origin/main` lists everyone. History is
      never rewritten, so a dropped trailer cannot be added later.

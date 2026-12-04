@@ -1685,3 +1685,137 @@ def test_a_figure_run_outside_the_published_prose_passes(repository: Path) -> No
     """A layout comment may carry a measured run; only what a reader is handed may not."""
     stage(repository, "src/example.py", "# 11,111 / 22,222 / 33,333 records accepted\n")
     assert run_guard(repository, "--staged") == 0
+
+
+@pytest.fixture
+def pull_request_metadata(repository: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    metadata: dict[str, object] = {
+        "title": "Keep the reported rows",
+        "body": "Refs #154",
+        "closingIssuesReferences": [],
+        "headRefOid": "abc123" * 6 + "abcd",
+    }
+
+    def pr_view(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        assert arguments[:4] == ["gh", "pr", "view", "155"]
+        assert set(arguments[5].split(",")) == metadata.keys()
+        assert kwargs["cwd"] == repository
+        return subprocess.CompletedProcess(arguments, 0, json.dumps(metadata).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", pr_view)
+    return metadata
+
+
+def run_merge_guard(repository: Path, subject: str, body: str) -> int:
+    message_path = repository.parent / "squash-body.txt"
+    message_path.write_text(body, encoding="utf-8")
+    return run_guard(
+        repository, "--merge-pr", "155", "--subject", subject, "--body-file", str(message_path)
+    )
+
+
+def test_merge_preflight_returns_head_for_refs(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run_merge_guard(repository, "Keep the reported rows", "Refs #154") == 0
+    output = capsys.readouterr()
+    assert output.out.strip() == pull_request_metadata["headRefOid"]
+    assert "structural checks only" in output.err
+
+
+def test_merge_preflight_rejects_stdin_as_the_squash_body(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(repository)
+    Path("-").write_text("Refs #154", encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        run_guard(repository, "--merge-pr", "155", "--subject", "Keep rows", "--body-file", "-")
+    assert error.value.code == 2
+    assert "--body-file needs a file path" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        ("Closes #154", ""),
+        ("Keep the reported rows", "Fixes: #154"),
+        ("Keep the reported rows", "RESOLVED example/project#154"),
+    ],
+)
+def test_merge_preflight_blocks_closing_keywords_in_squash_text(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+    subject: str,
+    body: str,
+) -> None:
+    assert run_merge_guard(repository, subject, body) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "closing keyword" in output.err
+
+
+def test_merge_preflight_blocks_github_closing_links(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pull_request_metadata["closingIssuesReferences"] = [{"number": 154}]
+    assert run_merge_guard(repository, "Keep the reported rows", "Refs #154") == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "closing links" in output.err
+
+
+def test_merge_preflight_blocks_pr_closing_keywords_even_without_links(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pull_request_metadata["body"] = "Fixes #154"
+    assert run_merge_guard(repository, "Keep the reported rows", "Refs #154") == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "pull request: has a closing keyword" in output.err
+
+
+def test_merge_preflight_rejects_incomplete_github_metadata(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pull_request_metadata["closingIssuesReferences"] = None
+    assert run_merge_guard(repository, "Keep the reported rows", "Refs #154") == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_merge_preflight_checks_public_pr_text_without_disclosing_private_material(
+    repository: Path,
+    pull_request_metadata: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_private(repository, "notes/example.md", PRIVATE_PARAGRAPH)
+    pull_request_metadata["body"] = PRIVATE_PARAGRAPH
+    assert run_merge_guard(repository, "Keep the reported rows", "Refs #154") == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "private file" in output.err
+    assert "notes/example.md" not in output.err
+    assert "Northbridge FC" not in output.err
+
+
+def test_outgoing_text_blocks_a_copy_from_private_material(
+    repository: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_private(repository, "notes/example.md", PRIVATE_PARAGRAPH)
+    message_path = tmp_path / "message.txt"
+    message_path.write_text(PRIVATE_PARAGRAPH, encoding="utf-8")
+    assert run_guard(repository, "--commit-msg", str(message_path)) == 1
+    output = capsys.readouterr()
+    assert "private file" in output.err
+    assert "notes/example.md" not in output.err
