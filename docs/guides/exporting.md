@@ -93,6 +93,10 @@ Supply exactly 1 scope supported by the table:
   club with no league nation (an empty `nation_id`) is in no nation's scope.
 - `--all`: every row.
 
+If `--managed-club` reports conflicting club UIDs, run the export with `--club UID` for
+each candidate you want to inspect. The table must support `--club` and be readable without
+identifying the human manager.
+
 The rest:
 
 - `--format {csv,json,jsonl}`, default `csv`.

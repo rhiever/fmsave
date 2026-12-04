@@ -7,7 +7,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Fixed
 
 - Resolve the first manager's club in FM27 multiplayer saves when the summary matches one club by save-local UID and another by database ID.
+- List the candidate club UIDs when the managed club cannot be resolved from the save summary.
 - Read a second FM27 agent renewal discussion layout, including its player, wage range, proposed end date, and playing time.
+- Read submitted FM27 renewals when a preceding contract list contains groups of different lengths.
 - Label requests to improve youth facilities in FM27 board request exports.
 
 Thanks to @junepaykim for the report and @JR-4B3 for help testing. Refs #159, #138, #142.

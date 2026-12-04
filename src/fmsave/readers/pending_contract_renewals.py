@@ -10,7 +10,7 @@ from struct import Struct
 from typing import NamedTuple
 
 from fmsave._errors import ReaderCheckError
-from fmsave._scan import decode_date, read_u32
+from fmsave._scan import decode_date, read_u16, read_u32
 from fmsave.models.common import CodedValue
 from fmsave.models.contracts import Clause, ClauseKind, ContractBonus, SquadStatus
 from fmsave.models.pending_contract_renewals import PendingContractRenewal
@@ -25,6 +25,8 @@ EDIT_SESSION_SCHEMA = 176
 
 _CONTRACT_HEADER = b"\x03\x01tad.\x0e\x00"
 _SESSION_HEADER = b"\x03\x01tad.\xb0\x00"
+_GROUP_HEADER_BYTES = 7
+_GROUP_ITEM_BYTES = 22
 _PENDING_ROW_BYTES = 62
 _PENDING_ROW_MARKER = 3
 _PENDING_FLAGS = b"\x01\x01\x01\x00\x00\x00\x05"
@@ -74,13 +76,33 @@ def _counted_end(data: bytes, start: int, width: int, file_name: str) -> int:
     return end
 
 
+def _preceding_groups_end(data: bytes, start: int, file_name: str) -> int:
+    if start + 4 > len(data):
+        raise _list_error(file_name)
+    group_count = read_u32(data, start)
+    start += 4
+    if group_count > (len(data) - start) // _GROUP_HEADER_BYTES:
+        raise _list_error(file_name)
+    for _ in range(group_count):
+        items = start + _GROUP_HEADER_BYTES
+        if items > len(data) or data[start] != 1:
+            raise _list_error(file_name)
+        end = items + read_u16(data, start + 5) * _GROUP_ITEM_BYTES
+        if end > len(data) or any(
+            data[offset] != 1 for offset in range(items, end, _GROUP_ITEM_BYTES)
+        ):
+            raise _list_error(file_name)
+        start = end
+    return start
+
+
 def read_pending_renewal_markers(data: bytes, file_name: str) -> tuple[PendingMarker, ...]:
     """Walk the counted lists around the pending renewal markers."""
     if not data.startswith(_CONTRACT_HEADER):
         raise _list_error(file_name)
-    start = len(_CONTRACT_HEADER)
-    for width in (8, 29, 10):
-        start = _counted_end(data, start, width, file_name)
+    start = _counted_end(data, len(_CONTRACT_HEADER), 8, file_name)
+    start = _preceding_groups_end(data, start, file_name)
+    start = _counted_end(data, start, 10, file_name)
     pending_end = _counted_end(data, start, _PENDING_ROW_BYTES, file_name)
     following_end = _counted_end(data, pending_end, 23, file_name)
     if data[following_end:] != bytes(8):

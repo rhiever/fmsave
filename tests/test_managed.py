@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import pickle
 import struct
 from dataclasses import dataclass
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import fmsave
-from fmsave import ManagedClub, Table
+from fmsave import ManagedClub, Table, cli
 from fmsave._layouts import StaffLayout, SummaryStringsLayout, find_layout
 from fmsave._status import field_status
 from fmsave.readers.managed import read_summary_strings
@@ -433,8 +434,26 @@ def test_links_to_two_clubs_without_a_contract_raise(tmp_path: Path) -> None:
     message = str(error_info.value)
     assert FILE_NAME in message
     assert "Private Folder" not in message
+    assert str(NORTHBRIDGE_UID) in message
+    assert str(ATHLETIC_UID) in message
     for name_text in (MANAGER_NAME, RIVAL_MANAGER_NAME, "Athletic", "Northbridge"):
         assert name_text not in message
+
+
+def test_cli_can_inspect_each_club_when_managed_scope_is_ambiguous(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_fragment(
+        tmp_path, game_db=example_game_db(chain_records=()), summary=TWO_LINK_SUMMARY
+    )
+    command = ["export", str(path), "clubs", "--format", "json"]
+    assert cli.main([*command, "--managed-club"]) != 0
+    error = capsys.readouterr().err
+    assert all(str(uid) in error for uid in (NORTHBRIDGE_UID, ATHLETIC_UID))
+    for uid in (NORTHBRIDGE_UID, ATHLETIC_UID):
+        assert cli.main([*command, "--club", str(uid)]) == 0
+        (club,) = json.loads(capsys.readouterr().out)
+        assert club["uid"] == uid
 
 
 def test_selector_zero_leaves_the_summary_to_decide_alone(tmp_path: Path) -> None:

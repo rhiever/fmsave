@@ -424,10 +424,11 @@ def resolve_managed_clubs(
         club = links[0].club
         manager_name = links[0].manager_name
     elif linked_club_uids:
+        candidates = ", ".join(str(club_uid) for club_uid in linked_club_uids)
         raise layout_mismatch(
             file_name,
             f"no contract links the first human manager to a club, and the save summary links "
-            f"the manager to {len(linked_club_uids)} clubs",
+            f"the manager to club uids {candidates}",
             HUMANS_SECTION,
         )
     else:
