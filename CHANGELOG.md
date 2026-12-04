@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- Resolve the first manager's club in FM27 multiplayer saves when the summary matches one club by save-local UID and another by database ID.
+- Read a second FM27 agent renewal discussion layout, including its player, wage range, proposed end date, and playing time.
+- Label requests to improve youth facilities in FM27 board request exports.
+
+Thanks to @junepaykim for the report and @JR-4B3 for help testing. Refs #159, #138, #142.
+
 ## [0.17.1] - 2026-12-03
 
 ### Changed

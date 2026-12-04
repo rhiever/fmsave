@@ -34,6 +34,8 @@ def discussion_record(
     upper: int = 20_120,
     playing_time: int = 1,
     kind: int = 12,
+    kind_bytes: bytes | None = None,
+    wages_from_end: int = 67,
     size: int = 325,
 ) -> bytes:
     record = bytearray(size)
@@ -41,12 +43,12 @@ def discussion_record(
     record[:34] = (
         pack("<HI", 18, 25110)
         + parties
-        + pack("<BHH", 1, 0, kind)
+        + (pack("<BHH", 1, 0, kind) if kind_bytes is None else kind_bytes)
         + DISCUSSED
         + b"\x07\x08\x00"
         + parties
     )
-    pack_into("<IIIIH", record, size - 67, lower, upper, lower, upper, playing_time)
+    pack_into("<IIIIH", record, size - wages_from_end, lower, upper, lower, upper, playing_time)
     record[-24:] = DISCUSSED + PROPOSED_END + bytes(5) + b"\x7d\x02" + PROPOSED_END + b"\x01abcd"
     return bytes(record)
 
@@ -59,11 +61,12 @@ def career(
     humans: int = 1,
     manager: int = MANAGER_SELECTOR,
     club: tuple[str, int] = ("Northbridge", NORTHBRIDGE_UID),
+    preceding_lists: bytes = b"",
     list_ending: bytes = bytes(8) + b"\x07\x1e",
     declared_count: int | None = None,
 ) -> Path:
     count = len(records) if declared_count is None else declared_count
-    body = pack("<HI", humans, manager) + bytes(8)
+    body = pack("<HI", humans, manager) + bytes(8) + preceding_lists
     if records or declared_count is not None:
         body += b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
         body += pack("<I", count) + b"".join(records) + list_ending
@@ -130,6 +133,47 @@ def test_other_conversation_can_end_a_mixed_list(tmp_path: Path) -> None:
         save = fmsave.open(path, strict=True)
     with save:
         assert [row.player_uid for row in save.agent_contract_discussions()] == [PLAYER_A_UID]
+
+
+@pytest.mark.parametrize("with_discussion", [False, True])
+def test_discussion_layout_with_a_preceding_list(tmp_path: Path, with_discussion: bool) -> None:
+    other = bytearray(discussion_record(kind_bytes=b"\x00\x00\x00\x28\x00"))
+    other[-24:-16] = bytes(8)
+    records = [bytes(other)]
+    if with_discussion:
+        records.append(
+            discussion_record(kind=4, person=PLAYER_B_PINDEX, wages_from_end=86, playing_time=11)
+        )
+    path = career(
+        tmp_path,
+        *records,
+        preceding_lists=b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
+        + pack("<I", 1)
+        + b"\x04\x00"
+        + bytes(32),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        rows = save.agent_contract_discussions()
+    if with_discussion:
+        (row,) = rows
+        assert row.player_uid == PLAYER_B_UID
+        assert row.proposed_end == date(2035, 6, 30)
+        assert (row.weekly_wage_min, row.weekly_wage_max) == (13_740, 20_120)
+        assert row.playing_time.label_text == "future_prospect"
+    else:
+        assert len(rows) == 0
+
+
+def test_alternate_renewal_layout_rejects_conflicting_wages(tmp_path: Path) -> None:
+    record = bytearray(discussion_record(kind=4, person=PLAYER_B_PINDEX, wages_from_end=86))
+    pack_into("<I", record, len(record) - 78, 7000)
+    path = career(tmp_path, bytes(record))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="conflicting terms"):
+        save.agent_contract_discussions()
 
 
 @pytest.mark.parametrize(

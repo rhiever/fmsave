@@ -22,20 +22,26 @@ _LIST_PREFIX = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03"
 _LIST_SUFFIX = bytes(8) + b"\x07\x1e"
 _LIST_ANCHOR = re.compile(re.escape(_LIST_PREFIX))
 _ROW_TAG = b"\x12\x00"
+_PRECEDING_LIST_ROW_TAG = b"\x04\x00"
 _ROW_HEADER_BYTES = 34
 _HEADER = re.compile(
     rb"\x12\x00....(?P<parties>.{8})(?P<kind>.{5}).{4}\x07\x08\x00(?P=parties)", re.DOTALL
 )
-_RENEWAL_KIND = b"\x01\x00\x00\x0c\x00"
+_RENEWAL_LAYOUTS = {
+    # Distance from the footer end to the wage pair, and stored selector minus player index.
+    b"\x01\x00\x00\x0c\x00": (67, 1),
+    b"\x01\x00\x00\x04\x00": (86, 0),
+}
 _DATE_AT = 19
 _FOOTER = re.compile(rb".{4}(?P<end_date>.{4}).{5}\x7d\x02(?P=end_date)\x01.{4}", re.DOTALL)
+_UNPAIRED_FOOTER_KIND = b"\x00\x00\x00\x28\x00"
+_UNPAIRED_FOOTER = re.compile(rb".{13}\x7d\x02(?P<end_date>.{4})\x01.{4}", re.DOTALL)
 _DATES_FROM_END = 24
-_WAGES_FROM_END = 67
 _WAGES_AND_PLAYING_TIME = Struct("<IIIIH")
 
 
 class StoredAgentDiscussion(NamedTuple):
-    player_selector: int
+    player_pindex: int
     club_index: int
     discussed_on: date
     proposed_end: date
@@ -48,9 +54,10 @@ def _read_discussion(
     humans: bytes, header: re.Match[bytes], following_start: int | None, file_name: str
 ) -> StoredAgentDiscussion:
     start = header.start()
+    wages_from_end, selector_adjustment = _RENEWAL_LAYOUTS[header.group("kind")]
     date_at = start + _DATE_AT
     discussion_date = humans[date_at : date_at + 4]
-    footer_start = header.end() + _WAGES_FROM_END - _DATES_FROM_END
+    footer_start = header.end() + wages_from_end - _DATES_FROM_END
     matches = [
         footer
         for footer in _FOOTER.finditer(humans, footer_start, following_start or len(humans))
@@ -67,7 +74,7 @@ def _read_discussion(
     discussed = decode_date(humans, date_at)
     proposed = decode_date(humans, footer.start("end_date"))
     minimum, maximum, min_copy, max_copy, playing_time = _WAGES_AND_PLAYING_TIME.unpack_from(
-        humans, footer.end() - _WAGES_FROM_END
+        humans, footer.end() - wages_from_end
     )
     if (
         discussed is None
@@ -80,7 +87,7 @@ def _read_discussion(
             file_name, "an agent discussion has conflicting terms", HUMANS_SECTION
         )
     return StoredAgentDiscussion(
-        read_u32(humans, start + 6),
+        read_u32(humans, start + 6) - selector_adjustment,
         read_u32(humans, start + 10),
         discussed,
         proposed,
@@ -111,7 +118,17 @@ def read_agent_contract_discussions(
             _ROW_TAG, first
         ):
             count_anchors.append((first, count))
-    if not count_anchors and not any(header.group("kind") == _RENEWAL_KIND for header in headers):
+    if len(count_anchors) > 1 and headers:
+        # A preceding counted list can use the same anchor with a different row tag.
+        count_anchors = [
+            anchor
+            for anchor in count_anchors
+            if anchor[0] >= headers[0].start()
+            or not humans.startswith(_PRECEDING_LIST_ROW_TAG, anchor[0])
+        ]
+    if not count_anchors and not any(
+        header.group("kind") in _RENEWAL_LAYOUTS for header in headers
+    ):
         return ()
     if (
         len(count_anchors) != 1
@@ -125,22 +142,26 @@ def read_agent_contract_discussions(
     if not headers:
         return ()
     last = headers[-1]
-    # Other conversation kinds share the footer framing, but their dates can differ.
-    if (
-        last.group("kind") != _RENEWAL_KIND
-        and sum(
+    last_kind = last.group("kind")
+    if last_kind not in _RENEWAL_LAYOUTS:
+        footer_count = sum(
             humans.startswith(_LIST_SUFFIX, footer.end())
             for footer in _FOOTER.finditer(humans, last.end())
         )
-        != 1
-    ):
-        raise layout_mismatch(
-            file_name, "the agent discussion list has no unique footer", HUMANS_SECTION
-        )
+        if footer_count == 0 and last_kind == _UNPAIRED_FOOTER_KIND:
+            footer_count = sum(
+                humans.startswith(_LIST_SUFFIX, footer.end())
+                and decode_date(humans, footer.start("end_date")) is not None
+                for footer in _UNPAIRED_FOOTER.finditer(humans, last.end())
+            )
+        if footer_count != 1:
+            raise layout_mismatch(
+                file_name, "the agent discussion list has no unique footer", HUMANS_SECTION
+            )
     return tuple(
         _read_discussion(humans, header, following.start() if following else None, file_name)
         for header, following in zip(headers, (*headers[1:], None), strict=True)
-        if header.group("kind") == _RENEWAL_KIND
+        if header.group("kind") in _RENEWAL_LAYOUTS
     )
 
 
@@ -154,7 +175,7 @@ def build_agent_contract_discussions(
     for discussion in discussions:
         if clubs.uid_by_club_index.get(discussion.club_index) != club_uid:
             continue
-        position = records.position_by_pindex.get(discussion.player_selector - 1)
+        position = records.position_by_pindex.get(discussion.player_pindex)
         rows.append(
             AgentContractDiscussion(
                 club_uid,

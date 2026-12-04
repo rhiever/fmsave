@@ -383,9 +383,10 @@ def resolve_managed_clubs(
     if human is None:
         return ManagedClubsResult((), ManagedStats(0, 0, 0, 0), None)
     human_count, selector = human
-    links = _summary_links(summary, layouts.summary_strings, club_index) or _profile_links(
-        summary_profiles, club_index
-    )
+    links = _summary_links(summary, layouts.summary_strings, club_index)
+    if human_count > 1 or not links:
+        # A local UID match can cover only one profile in a multiplayer summary.
+        links.extend(_profile_links(summary_profiles, club_index))
     linked_club_uids = sorted({link.club.uid for link in links})
     summary_club_uid = (
         linked_club_uids[0] if human_count == 1 and len(linked_club_uids) == 1 else None

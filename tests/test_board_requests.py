@@ -136,6 +136,13 @@ def test_empty_board_request_list(tmp_path: Path) -> None:
         assert len(save.board_requests()) == 0
 
 
+def test_board_requests_name_youth_facility_upgrades(tmp_path: Path) -> None:
+    path = requests_path(tmp_path, club_block(request(3005, first=YESTERDAY, finish=FUTURE)))
+    with open_fm27(path) as save:
+        (row,) = save.board_requests()
+    assert row.kind.label_text == "improve_youth_facilities"
+
+
 @pytest.mark.parametrize("data", [club_block(senior_team=44), club_block(declared_count=1)])
 def test_rejects_unbounded_board_requests(tmp_path: Path, data: bytes) -> None:
     with (
