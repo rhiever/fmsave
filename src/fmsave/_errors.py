@@ -41,6 +41,10 @@ class ReaderCheckError(FmsaveError):
     report_reason: str | None = None
 
 
+class ManagedClubAmbiguityError(ReaderCheckError):
+    """The available links do not establish which club the human manager runs."""
+
+
 class SaveChangedError(FmsaveError):
     """The save file changed on disk after it was opened."""
 

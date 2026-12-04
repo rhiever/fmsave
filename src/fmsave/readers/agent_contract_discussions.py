@@ -118,14 +118,27 @@ def read_agent_contract_discussions(
             _ROW_TAG, first
         ):
             count_anchors.append((first, count))
-    if len(count_anchors) > 1 and headers:
-        # A preceding counted list can use the same anchor with a different row tag.
-        count_anchors = [
-            anchor
-            for anchor in count_anchors
-            if anchor[0] >= headers[0].start()
-            or not humans.startswith(_PRECEDING_LIST_ROW_TAG, anchor[0])
-        ]
+    if len(count_anchors) > 1:
+        list_start = (
+            headers[0].start()
+            if headers
+            else next(
+                (
+                    start
+                    for start, count in count_anchors
+                    if count == 0 and humans.startswith(_LIST_SUFFIX, start)
+                ),
+                None,
+            )
+        )
+        if list_start is not None:
+            # A preceding counted list can use the same anchor with a different row tag.
+            count_anchors = [
+                anchor
+                for anchor in count_anchors
+                if anchor[0] >= list_start
+                or not humans.startswith(_PRECEDING_LIST_ROW_TAG, anchor[0])
+            ]
     if not count_anchors and not any(
         header.group("kind") in _RENEWAL_LAYOUTS for header in headers
     ):

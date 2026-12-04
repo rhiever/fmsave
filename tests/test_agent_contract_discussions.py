@@ -280,9 +280,15 @@ def test_validation_only_runs_agent_discussions_on_the_supported_single_manager_
 
 
 @pytest.mark.parametrize("valid", [True, False], ids=["valid-empty-list", "malformed-empty-footer"])
-def test_empty_anchored_list_requires_its_footer(tmp_path: Path, valid: bool) -> None:
+@pytest.mark.parametrize("preceded", [False, True], ids=["alone", "preceded-by-another-list"])
+def test_empty_anchored_list_requires_its_footer(
+    tmp_path: Path, valid: bool, preceded: bool
+) -> None:
     ending = bytes(8) + (b"\x07\x1e" if valid else b"\x07\x1f")
-    path = career(tmp_path, list_ending=ending, declared_count=0)
+    prefix = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03" + pack("<I", 1) + b"\x04\x00" + bytes(32)
+    path = career(
+        tmp_path, list_ending=ending, declared_count=0, preceding_lists=prefix if preceded else b""
+    )
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path, strict=True)
     with save:
@@ -291,6 +297,15 @@ def test_empty_anchored_list_requires_its_footer(tmp_path: Path, valid: bool) ->
         else:
             with pytest.raises(fmsave.ReaderCheckError, match="discussion list"):
                 save.agent_contract_discussions()
+
+
+def test_two_explicit_empty_discussion_lists_are_still_ambiguous(tmp_path: Path) -> None:
+    empty = b"\xff\xff\xff\xff\xff\x00\xff\xff\x00\x03" + bytes(12) + b"\x07\x1e"
+    path = career(tmp_path, declared_count=0, preceding_lists=empty)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="discussion list"):
+        save.agent_contract_discussions()
 
 
 def test_unemployed_manager_does_not_read_discussion_payloads(tmp_path: Path) -> None:

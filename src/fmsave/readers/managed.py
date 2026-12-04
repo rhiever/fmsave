@@ -32,7 +32,7 @@ from datetime import date
 from typing import NamedTuple
 
 from fmsave._container import damaged_part_error
-from fmsave._errors import CorruptSaveError
+from fmsave._errors import CorruptSaveError, ManagedClubAmbiguityError
 from fmsave._layouts import (
     ContractLayout,
     HumansLayout,
@@ -417,6 +417,7 @@ def resolve_managed_clubs(
                 f"save summary links the manager to club uid "
                 f"{', '.join(str(club_uid) for club_uid in linked_club_uids)}",
                 HUMANS_SECTION,
+                error_type=ManagedClubAmbiguityError,
             )
         club = chain_club
         manager_name = agreeing_links[0].manager_name if agreeing_links else None
@@ -430,6 +431,7 @@ def resolve_managed_clubs(
             f"no contract links the first human manager to a club, and the save summary links "
             f"the manager to club uids {candidates}",
             HUMANS_SECTION,
+            error_type=ManagedClubAmbiguityError,
         )
     else:
         return ManagedClubsResult(

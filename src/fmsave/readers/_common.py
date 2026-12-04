@@ -62,9 +62,10 @@ def layout_mismatch(
     section_name: str = GAME_DB_SECTION,
     *,
     share_detail: bool = False,
+    error_type: type[ReaderCheckError] = ReaderCheckError,
 ) -> ReaderCheckError:
     """Describe a layout mismatch. Share detail only when it contains no private values."""
-    error = ReaderCheckError(
+    error = error_type(
         f"{section_label(file_name, section_name)}: {detail}, so the save layout differs from "
         f"what fmsave expects. Please report it at {ISSUES_URL}"
     )

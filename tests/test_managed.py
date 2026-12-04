@@ -15,6 +15,7 @@ from fmsave._layouts import StaffLayout, SummaryStringsLayout, find_layout
 from fmsave._status import field_status
 from fmsave.readers.managed import read_summary_strings
 from fmsave.readers.players import PlayerDecoder
+from tests.fixtures.career import SPONSOR_A, career_finance_rows
 from tests.fixtures.container import (
     SectionFrame,
     build_container_fragment,
@@ -24,6 +25,7 @@ from tests.fixtures.container import (
     save_summary_body,
     section_body,
 )
+from tests.fixtures.finances import club_finance_bytes, sponsor_row_bytes
 from tests.fixtures.game_db import (
     NORMAL_STATUS_KIND,
     STUB_STATUS_KIND,
@@ -454,6 +456,27 @@ def test_cli_can_inspect_each_club_when_managed_scope_is_ambiguous(
         assert cli.main([*command, "--club", str(uid)]) == 0
         (club,) = json.loads(capsys.readouterr().out)
         assert club["uid"] == uid
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_club_finance_tables_do_not_require_a_managed_club_identity(
+    tmp_path: Path, strict: bool
+) -> None:
+    game_db = example_game_db(
+        northbridge_finance=club_finance_bytes(
+            rows=career_finance_rows(), sponsors=(sponsor_row_bytes(**SPONSOR_A),), facility_byte=17
+        )
+    )
+    path = write_fragment(
+        tmp_path, game_db=game_db, summary=linked_summary("Athletic", ATHLETIC_UID)
+    )
+    with fmsave.open(path, strict=strict) as save:
+        assert [row.club_uid for row in save.finances()] == [NORTHBRIDGE_UID] * 3
+        assert [row.club_uid for row in save.sponsorships()] == [NORTHBRIDGE_UID]
+        (row,) = save.facilities()
+        assert (row.club_uid, row.corporate_facilities.raw) == (NORTHBRIDGE_UID, 17)
+        with pytest.raises(fmsave.ReaderCheckError, match="save summary links"):
+            save.managed_clubs()
 
 
 def test_selector_zero_leaves_the_summary_to_decide_alone(tmp_path: Path) -> None:
