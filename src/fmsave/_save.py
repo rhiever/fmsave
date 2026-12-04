@@ -22,6 +22,7 @@ from fmsave._context import SaveContext, closed_save_error
 from fmsave._errors import (
     CorruptSaveError,
     FmsaveError,
+    ManagedClubAmbiguityError,
     ReaderCheckError,
     ReaderCheckWarning,
     UnsupportedGameError,
@@ -2322,6 +2323,13 @@ class Save:
     def _finance_tables(self) -> _FinanceTables:
         return self._context.cached(FINANCE_TABLES_CACHE_KEY, self._decode_finance_tables)
 
+    def _has_resolved_managed_club(self) -> bool:
+        """Apply managed-club coverage floors only when a club can be established."""
+        try:
+            return bool(self.managed_clubs())
+        except ManagedClubAmbiguityError:
+            return False
+
     def _sponsorships_table_entry_point(self) -> Table[Sponsorship]:
         tables = self._finance_tables()
         if self._info.game == "FM27":
@@ -2351,10 +2359,8 @@ class Save:
             # those bounds to something unmeetable must be reported on this call instead of
             # leaving it handing out names from an index whose checks never ran.
             self.clubs()
-            # Whether a managed club exists is what decides whether the series floor applies,
-            # and this reader hands out nothing of that table, but it is read through the same
-            # accessor for the borrow it shares.
-            managed_clubs = self.managed_clubs()
+            # A resolved managed club enables the series floor. The lookup shares this borrow.
+            has_managed_club = self._has_resolved_managed_club()
             club_index = context.club_index()
             months, sponsorships, finance_stats = read_club_finances(
                 game_db,
@@ -2362,7 +2368,7 @@ class Save:
                 context.own_club_record_spans(),
                 clock,
                 layouts.for_clubs(club_index),
-                len(managed_clubs) > 0,
+                has_managed_club,
             )
             game_db_length = len(game_db)
         # Sponsorships depend on locating the finance chains, so a finance failure stops the
@@ -2431,8 +2437,8 @@ class Save:
             # Every row carries a club name, so the club table is read through the reader that
             # enforces the club checks rather than through the index behind them.
             self.clubs()
-            # Whether a managed club exists is what decides whether the count floor applies.
-            managed_clubs = self.managed_clubs()
+            # A resolved managed club enables the count floor.
+            has_managed_club = self._has_resolved_managed_club()
             club_index = context.club_index()
             record_spans = context.own_club_record_spans()
             stadium_uid_by_ordinal = None
@@ -2450,7 +2456,7 @@ class Save:
                 record_spans,
                 finance_layouts.for_clubs(club_index),
                 layout,
-                len(managed_clubs) > 0,
+                has_managed_club,
                 stadium_uid_by_ordinal,
             )
             game_db_length = len(game_db)

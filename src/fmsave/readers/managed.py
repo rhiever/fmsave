@@ -32,7 +32,7 @@ from datetime import date
 from typing import NamedTuple
 
 from fmsave._container import damaged_part_error
-from fmsave._errors import CorruptSaveError
+from fmsave._errors import CorruptSaveError, ManagedClubAmbiguityError
 from fmsave._layouts import (
     ContractLayout,
     HumansLayout,
@@ -383,9 +383,10 @@ def resolve_managed_clubs(
     if human is None:
         return ManagedClubsResult((), ManagedStats(0, 0, 0, 0), None)
     human_count, selector = human
-    links = _summary_links(summary, layouts.summary_strings, club_index) or _profile_links(
-        summary_profiles, club_index
-    )
+    links = _summary_links(summary, layouts.summary_strings, club_index)
+    if human_count > 1 or not links:
+        # A local UID match can cover only one profile in a multiplayer summary.
+        links.extend(_profile_links(summary_profiles, club_index))
     linked_club_uids = sorted({link.club.uid for link in links})
     summary_club_uid = (
         linked_club_uids[0] if human_count == 1 and len(linked_club_uids) == 1 else None
@@ -416,6 +417,7 @@ def resolve_managed_clubs(
                 f"save summary links the manager to club uid "
                 f"{', '.join(str(club_uid) for club_uid in linked_club_uids)}",
                 HUMANS_SECTION,
+                error_type=ManagedClubAmbiguityError,
             )
         club = chain_club
         manager_name = agreeing_links[0].manager_name if agreeing_links else None
@@ -423,11 +425,13 @@ def resolve_managed_clubs(
         club = links[0].club
         manager_name = links[0].manager_name
     elif linked_club_uids:
+        candidates = ", ".join(str(club_uid) for club_uid in linked_club_uids)
         raise layout_mismatch(
             file_name,
             f"no contract links the first human manager to a club, and the save summary links "
-            f"the manager to {len(linked_club_uids)} clubs",
+            f"the manager to club uids {candidates}",
             HUMANS_SECTION,
+            error_type=ManagedClubAmbiguityError,
         )
     else:
         return ManagedClubsResult(

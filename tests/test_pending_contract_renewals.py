@@ -62,6 +62,11 @@ def terms(
     return head + amounts + timestamp + EXPIRES + clauses + awards + bytes(tail) + parties
 
 
+def preceding_group(count: int) -> bytes:
+    item = b"\x01" + bytes(10) + EXPIRES + bytes(7)
+    return pack("<BIH", 1, 99, count) + item * count
+
+
 def career(
     path: Path,
     markers: tuple[bytes, ...],
@@ -75,9 +80,11 @@ def career(
     edit_schema: int = 176,
     player_team: int = NORTHBRIDGE_TEAM_A,
     claimed_count: int | None = None,
+    preceding_groups: tuple[bytes, ...] = (preceding_group(1),),
 ) -> Path:
     count = len(markers) if claimed_count is None else claimed_count
-    lists = pack("<I8xI29xI10xI", 1, 1, 1, count) + b"".join(markers)
+    lists = pack("<I8xI", 1, len(preceding_groups)) + b"".join(preceding_groups)
+    lists += pack("<I10xI", 1, count) + b"".join(markers)
     lists += pack("<I23xII", 1, 0, 0)
     clubs = bytearray(pack("<IB", 3, 0))
     for index, name in enumerate((b"Eastborough", b"Northbridge", b"Southbridge")):
@@ -154,6 +161,39 @@ def test_draft_without_a_pending_marker_does_not_export(tmp_path: Path) -> None:
         save = fmsave.open(path, strict=True)
     with save:
         assert len(save.pending_contract_renewals()) == 0
+
+
+@pytest.mark.parametrize("submitted", [False, True])
+def test_preceding_groups_use_their_declared_item_counts(tmp_path: Path, submitted: bool) -> None:
+    path = career(
+        tmp_path,
+        (marker(),) if submitted else (),
+        (terms(),) * 3,
+        preceding_groups=(preceding_group(2), preceding_group(0), preceding_group(3)),
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        assert [row.player_uid for row in save.pending_contract_renewals()] == (
+            [PLAYER_A_UID] if submitted else []
+        )
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        preceding_group(2)[:-1],
+        b"\x02" + preceding_group(1)[1:],
+        preceding_group(1)[:7] + b"\x02" + preceding_group(1)[8:],
+    ],
+    ids=["truncated-item", "wrong-group-tag", "wrong-item-tag"],
+)
+def test_malformed_preceding_group_raises(tmp_path: Path, group: bytes) -> None:
+    path = career(tmp_path, (), preceding_groups=(group,))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="pending renewal list"):
+        save.pending_contract_renewals()
 
 
 def test_pending_bid_for_a_player_registered_at_another_club_is_excluded(tmp_path: Path) -> None:

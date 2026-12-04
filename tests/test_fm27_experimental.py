@@ -46,6 +46,7 @@ def fm27_fragment(
     summary_date: bytes = packed_date(190, 2032),
     summary_tail: bytes = b"",
     managed_club: tuple[str, int] = ("Northbridge FC", 5001),
+    additional_profiles: tuple[tuple[str, str, int], ...] = (),
     extra_sections: tuple[SectionFrame, ...] = (),
 ) -> Path:
     # Independent synthetic metadata: no save bytes, derived identities or real text.
@@ -60,8 +61,14 @@ def fm27_fragment(
     summary = length_prefixed("EXAMPLE,SETUP") + length_prefixed(build)
     summary += struct.pack("<I", 1) + length_prefixed("Example Division")
     club_name, club_uid = managed_club
-    summary += bytes(8) + length_prefixed("Alex Example") + length_prefixed(club_name)
-    summary += struct.pack("<I", club_uid) + summary_date + summary_tail
+    summary += bytes(7) + bytes((len(additional_profiles) + 1 if additional_profiles else 0,))
+    for manager, short_name, database_id in (
+        ("Alex Example", club_name, club_uid),
+        *additional_profiles,
+    ):
+        summary += length_prefixed(manager) + length_prefixed(short_name)
+        summary += struct.pack("<I", database_id)
+    summary += summary_date + summary_tail
     return build_container_fragment(
         [
             SectionFrame("game_info", bytes(info)),

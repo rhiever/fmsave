@@ -24,7 +24,7 @@ from tests.fixtures.finances import (
     sponsor_chain_bytes,
     sponsor_row_bytes,
 )
-from tests.fixtures.game_db import club_record_bytes, game_db_body
+from tests.fixtures.game_db import club_record_bytes, contract_bytes, game_db_body
 from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
 from tests.test_fm27_experimental import fm27_fragment
 
@@ -46,11 +46,12 @@ def club_body(
     training_ground: int = 0,
     fa_nation: int = 3,
     additional_nation: int = 3,
+    short_name: str = "Northbridge",
 ) -> bytes:
     prefix = bytes((12 if extended else 0,))
     prefix += struct.pack("<5I", 3, 0xFFFFFFFF, fa_nation, additional_nation, 77) + bytes(6)
     prefix += bytes(4 if extended else 0)
-    names = length_prefixed("Northbridge FC") + length_prefixed("Northbridge")
+    names = length_prefixed(short_name + " FC") + length_prefixed(short_name)
     if finance == 0:
         money = bytes(45) + sponsor_chain_bytes(())
     elif finance == 1:
@@ -203,6 +204,43 @@ def test_fm27_managed_club_summary_can_use_its_counted_footer_id(
         assert [(row.club_uid, row.manager_name) for row in save.managed_clubs()] == (
             [] if expected_uid is None else [(expected_uid, "Alex Example")]
         )
+
+
+@pytest.mark.parametrize("primary_name", ("Northbridge", "Elsewhere"))
+def test_fm27_multiplayer_can_combine_a_local_uid_and_a_database_id(
+    tmp_path: Path, primary_name: str
+) -> None:
+    humans = SectionFrame(
+        "humans", section_body(".dat", 24, struct.pack("<HI", 2, 500) + bytes(32))
+    )
+    clubs = struct.pack("<IB", 3, 0)
+    clubs += club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
+    clubs += club_body(finance=2, team_id=71002) + struct.pack("<III", 1, 6200, 6200)
+    clubs += club_body(finance=2, team_id=71003, short_name="Southport")
+    clubs += struct.pack("<III", 2, 6201, 6201)
+    first, _ = contract_bytes(
+        selector=500, team_id=71002, wage=5000, start=packed_date(190, 2031), tail=None
+    )
+    second, _ = contract_bytes(
+        selector=600, team_id=71003, wage=5000, start=packed_date(190, 2031), tail=None
+    )
+    path = fm27_fragment(
+        tmp_path,
+        build=LATEST_BUILD,
+        game_db=clubs + first + second,
+        managed_club=(primary_name, 6200),
+        additional_profiles=(("Morgan Example", "Southport", 6201),),
+        extra_sections=(humans,),
+    )
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        if primary_name == "Elsewhere":
+            with pytest.raises(fmsave.ReaderCheckError, match="save summary links"):
+                save.managed_clubs()
+        else:
+            (row,) = save.managed_clubs()
+            assert (row.club_uid, row.manager_name) == (6101, "Alex Example")
 
 
 @pytest.mark.parametrize(
@@ -453,6 +491,7 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
                 "unsupported_amount",
                 "annual_exceeds_total",
                 "unrecovered_reversed_dates",
+                "reversed_dates_not_historical",
             ),
             "annual_above_total": ("annual_exceeds_total",),
             "unframed_annual_above_total": ("annual_exceeds_total",),
