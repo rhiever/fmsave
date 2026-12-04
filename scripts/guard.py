@@ -55,6 +55,7 @@ Usage:
     python scripts/guard.py --tracked             # CI and manual runs
     python scripts/guard.py --history             # every blob, path and message in history
     python scripts/guard.py --commit-msg PATH     # a commit message or any text to publish
+    python scripts/guard.py --merge-pr N --subject SUBJECT --body-file PATH
 
 Checks that need local private files run only when those files exist, so CI runs
 the structural checks only. The private folder is looked up in the main worktree,
@@ -79,6 +80,12 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 MAX_FILE_BYTES = 1_000_000
+CLOSING_KEYWORD_PATTERN = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s+|:\s*)"
+    r"(?:(?:[\w.-]+/[\w.-]+)?#[0-9]+|"
+    r"https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/[0-9]+)",
+    re.IGNORECASE,
+)
 SAVE_MAGIC = bytes.fromhex("0201666d662e")
 SYMBOLIC_LINK_MODE = "120000"
 SUBMODULE_MODE = "160000"
@@ -223,7 +230,7 @@ class Finding:
 class PrivateReferences:
     """Reference data that exists only on the maintainer's machine."""
 
-    overlap_windows: dict[str, str] = field(default_factory=dict[str, str])
+    overlap_windows: set[str] = field(default_factory=set[str])
     denied_names: set[tuple[str, ...]] = field(default_factory=set[tuple[str, ...]])
     denied_name_lengths: set[int] = field(default_factory=set[int])
     denied_path_names: set[tuple[str, ...]] = field(default_factory=set[tuple[str, ...]])
@@ -410,7 +417,7 @@ def load_private_references(private_root: Path) -> PrivateReferences | None:
         ):
             source_lines = blank_code_fences(source_lines)
         for _, digest in iter_overlap_windows(source_lines):
-            references.overlap_windows.setdefault(digest, relative_name)
+            references.overlap_windows.add(digest)
     denylist_path = private_folder / DENYLIST_RELATIVE_PATH
     if denylist_path.is_file():
         load_denylist(denylist_path.read_text(encoding="utf-8-sig"), references)
@@ -615,9 +622,8 @@ def path_findings(location: str, path: str, references: PrivateReferences) -> li
 
 def overlap_findings(location: str, text: str, references: PrivateReferences) -> list[Finding]:
     for start_line, digest in iter_overlap_windows(text.splitlines()):
-        private_source = references.overlap_windows.get(digest)
-        if private_source is not None:
-            reason = f"shares {OVERLAP_WINDOW_LINES}+ lines with a private file ({private_source})"
+        if digest in references.overlap_windows:
+            reason = f"shares {OVERLAP_WINDOW_LINES}+ lines with a private file"
             return [Finding(f"{location}:{start_line}", reason)]
     return []
 
@@ -1137,6 +1143,78 @@ def history_message_findings(
     return findings
 
 
+def outgoing_text_findings(
+    location: str, content: str, references: PrivateReferences | None
+) -> list[Finding]:
+    findings = message_findings(location, content, references)
+    if references is not None:
+        findings.extend(overlap_findings(location, content, references))
+    findings.extend(
+        Finding(f"{location}:{line_number}", f"uses banned internal wording ({wording})")
+        for line_number, wording in banned_wording(content.splitlines())
+    )
+    return findings
+
+
+def check_merge(
+    repository_root: Path,
+    number: int,
+    subject: str,
+    body: str,
+    references: PrivateReferences | None,
+) -> tuple[str | None, list[Finding]]:
+    squash_message = f"{subject}\n\n{body}"
+    findings = outgoing_text_findings("squash message", squash_message, references)
+    if CLOSING_KEYWORD_PATTERN.search(squash_message):
+        findings.append(Finding("squash message", "has a closing keyword; use Refs instead"))
+    if findings:
+        return None, findings
+
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "pr",
+                "view",
+                str(number),
+                "--json",
+                "body,closingIssuesReferences,headRefOid,title",
+            ],
+            cwd=repository_root,
+            check=True,
+            capture_output=True,
+        )
+        pull_request = json_object(json.loads(result.stdout))
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None, [Finding("pull request", "could not read metadata with gh pr view")]
+
+    if pull_request is None:
+        return None, [Finding("pull request", "metadata is incomplete")]
+    head = pull_request.get("headRefOid")
+    title = pull_request.get("title")
+    description = pull_request.get("body")
+    closing_links = json_list(pull_request.get("closingIssuesReferences"))
+    if (
+        not isinstance(head, str)
+        or re.fullmatch(r"[0-9a-f]{40}", head) is None
+        or not isinstance(title, str)
+        or not isinstance(description, str)
+        or closing_links is None
+    ):
+        return None, [Finding("pull request", "metadata is incomplete")]
+    pr_message = f"{title}\n\n{description}"
+    if closing_links:
+        findings.append(
+            Finding(
+                "pull request", "has closing links; check its description and Development section"
+            )
+        )
+    elif CLOSING_KEYWORD_PATTERN.search(pr_message):
+        findings.append(Finding("pull request", "has a closing keyword; use Refs instead"))
+    findings.extend(outgoing_text_findings("pull request", pr_message, references))
+    return head, findings
+
+
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Block private or save-derived content.")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -1148,6 +1226,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--commit-msg", metavar="PATH", help="check a commit message or other text file"
     )
+    mode.add_argument(
+        "--merge-pr", type=int, metavar="N", help="check PR and squash text and print the PR head"
+    )
+    parser.add_argument("--subject", help="exact squash subject for --merge-pr")
+    parser.add_argument("--body-file", help="exact squash body file for --merge-pr")
     parser.add_argument(
         "--root",
         type=Path,
@@ -1159,7 +1242,26 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    arguments = build_argument_parser().parse_args(argv)
+    parser = build_argument_parser()
+    arguments = parser.parse_args(argv)
+    merge_pr: int | None = arguments.merge_pr
+    subject: str | None = arguments.subject
+    body_file: str | None = arguments.body_file
+    if merge_pr is not None:
+        if merge_pr < 1:
+            parser.error("--merge-pr needs a positive PR number")
+        if body_file == "-":
+            parser.error("--body-file needs a file path the merge command can reuse")
+        if (
+            not subject
+            or not subject.strip()
+            or "\n" in subject
+            or "\r" in subject
+            or body_file is None
+        ):
+            parser.error("--merge-pr requires a single-line --subject and a --body-file")
+    elif subject is not None or body_file is not None:
+        parser.error("--subject and --body-file require --merge-pr")
     root_argument: Path | None = arguments.root
     if root_argument is not None:
         repository_root = root_argument
@@ -1173,15 +1275,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         private_root = Path(common_directory.decode("utf-8").strip()).parent
     references = load_private_references(private_root)
+    merge_head = None
     findings: list[Finding] = []
     message_path: str | None = arguments.commit_msg
-    if message_path is not None:
-        message_text = Path(message_path).read_text(encoding="utf-8", errors="replace")
-        findings.extend(message_findings("message", message_text, references))
-        findings.extend(
-            Finding(f"message:{line_number}", f"uses banned internal wording ({wording})")
-            for line_number, wording in banned_wording(message_text.splitlines())
+    if merge_pr is not None and subject is not None and body_file is not None:
+        try:
+            merge_body = Path(body_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            parser.error("could not read the squash body file as UTF-8")
+        merge_head, findings = check_merge(
+            repository_root, merge_pr, subject, merge_body, references
         )
+    elif message_path is not None:
+        message_text = Path(message_path).read_text(encoding="utf-8", errors="replace")
+        findings = outgoing_text_findings("message", message_text, references)
     else:
         if arguments.staged:
             blobs = staged_blobs(repository_root)
@@ -1207,6 +1314,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "guard: ok (structural checks only -- private-folder checks did NOT run)",
             file=sys.stderr,
         )
+    if merge_head is not None:
+        print(merge_head)
     return 0
 
 
