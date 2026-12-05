@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import warnings
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -506,6 +507,51 @@ def test_only_a_counted_fm27_list_retains_rows_around_unsupported_amounts(
         save = fmsave.open(path, strict=True)
     with save, pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):
         save.sponsorships()
+
+
+@pytest.mark.parametrize("has_unsupported_amount", (False, True))
+def test_fm27_exports_inferred_sponsor_dates_with_a_warning(
+    tmp_path: Path, has_unsupported_amount: bool
+) -> None:
+    inferred = sponsor_row_bytes(
+        sponsor_type=1,
+        start=packed_date(18, 2030),
+        end=packed_date(1, 2027),
+        flag10=1,
+        total=90_000,
+        u15=0,
+        b17=0,
+        enum18=0,
+        b19=0,
+        annual=30_000,
+    )
+    ordinary = _sponsor_with_amounts(120_000, 40_000)
+    unsupported = (_sponsor_with_amounts(70_000, 100_000),) if has_unsupported_amount else ()
+    game_db = _club_table(FINANCE_EXTENSION, sponsors=(inferred, ordinary, inferred, *unsupported))
+    humans = SectionFrame("humans", section_body(".dat", 24, bytes(40)))
+    path = fm27_fragment(tmp_path, build=LATEST_BUILD, game_db=game_db, extra_sections=(humans,))
+
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save, warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", fmsave.ReaderCheckWarning)
+        sponsors = save.sponsorships()
+        assert [row.total_value for row in sponsors] == [90_000, 120_000, 90_000]
+        assert [row.dates_reordered for row in sponsors] == [True, False, True]
+        assert (sponsors[0].start, sponsors[0].end) == (date(2027, 1, 1), date(2030, 1, 18))
+        assert save.sponsorships() is sponsors
+        assert len(caught) == 1
+        assert "sponsor_lists_with_inferred_dates" in str(caught[0].message)
+
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        strict = fmsave.open(path, strict=True)
+    with strict:
+        with pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_with_inferred_dates"):
+            strict.sponsorships()
+        report = next(r for r in fmsave.validate_save(strict).readers if r.reader == "sponsorships")
+        assert report.status == "failed"
+        assert report.anomalies["sponsor_lists_with_inferred_dates"] == 1
+        assert report.anomalies["sponsor_lists_rejected"] == int(has_unsupported_amount)
 
 
 @pytest.mark.parametrize(

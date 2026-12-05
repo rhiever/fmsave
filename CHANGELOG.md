@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-04
+
+### Fixed
+
+- Return FM27 sponsorships with inferred date swaps when the anniversary check fails. The default reader warns, strict exports fail, and validation flags the affected lists.
+
+Thanks to @rdutra7 for the report. Refs #133.
+
 ## [0.17.2] - 2026-12-04
 
 ### Fixed

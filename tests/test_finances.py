@@ -1080,7 +1080,7 @@ def test_sponsor_date_boundary_determines_which_rows_are_returned(
         (CLOCK, 2, 3_000_017, 0, "reversed_dates_no_annual_amount"),
     ),
 )
-def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
+def test_fm27_checks_historical_sponsor_dates_before_reordering(
     clock: date, start_day: int, total: int, annual: int, rejection: str | None
 ) -> None:
     from tests.fixtures.container import packed_date
@@ -1110,14 +1110,16 @@ def test_fm27_only_reorders_ended_sponsor_dates_with_a_matching_term(
         find_finance_layouts(4000, "27.1.0+2505117"),
         True,
     )
-    recovered = rejection is None
+    inferred = rejection == "reversed_dates_non_anniversary"
+    recovered = rejection is None or inferred
     assert stats.sponsor_lists_rejected == int(not recovered)
+    assert stats.sponsor_lists_with_inferred_dates == int(inferred)
     assert stats.clubs_with_sponsors == int(recovered)
     assert len(sponsors) == int(recovered)
     if recovered:
         sponsor = sponsors[0]
         assert sponsor.start == date(2021, 1, 1)
-        assert sponsor.end == date(2024, 1, 2)
+        assert sponsor.end == date(2024, 1, start_day)
         assert record_to_dict(sponsor, json_ready=True)["dates_reordered"] is True
     else:
         assert dict(stats.sponsor_rejection_reasons) == {
@@ -1248,7 +1250,8 @@ def fm27_rejected_sponsors_path(
 def test_rejected_owned_sponsors_do_not_stop_fm27_finances(
     fm27_rejected_sponsors_path: tuple[Path, bool], first_reader: str
 ) -> None:
-    path, _ = fm27_rejected_sponsors_path
+    path, inferred_dates = fm27_rejected_sponsors_path
+    gate = "sponsor_lists_with_inferred_dates" if inferred_dates else "sponsor_lists_rejected"
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path, strict=True)
     with (
@@ -1258,14 +1261,14 @@ def test_rejected_owned_sponsors_do_not_stop_fm27_finances(
         ) as decode,
     ):
         if first_reader == "sponsorships":
-            with pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):
+            with pytest.raises(fmsave.ReaderCheckError, match=gate):
                 save.sponsorships()
 
         months = save.finances()
         assert [month.balance for month in months] == [
             values["balance"] for values in FINANCE_MONTH_VALUES
         ] * 2
-        with pytest.raises(fmsave.ReaderCheckError, match="sponsor_lists_rejected"):
+        with pytest.raises(fmsave.ReaderCheckError, match=gate):
             save.sponsorships()
         assert save.finances() is months
 
@@ -1273,7 +1276,7 @@ def test_rejected_owned_sponsors_do_not_stop_fm27_finances(
         assert reports["finances"].status == "ok"
         assert reports["finances"].record_count == 6
         assert reports["sponsorships"].status == "failed"
-        assert reports["sponsorships"].anomalies["sponsor_lists_rejected"] == 1
+        assert reports["sponsorships"].anomalies[gate] == 1
 
         decode.assert_called_once()
 
@@ -1281,15 +1284,20 @@ def test_rejected_owned_sponsors_do_not_stop_fm27_finances(
 def test_fm27_default_returns_available_sponsorships_with_a_warning(
     fm27_rejected_sponsors_path: tuple[Path, bool],
 ) -> None:
-    path, reversed_dates = fm27_rejected_sponsors_path
+    path, inferred_dates = fm27_rejected_sponsors_path
+    gate = "sponsor_lists_with_inferred_dates" if inferred_dates else "sponsor_lists_rejected"
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path)
     with save:
-        with pytest.warns(fmsave.ReaderCheckWarning, match="sponsor_lists_rejected"):
+        with pytest.warns(fmsave.ReaderCheckWarning, match=gate):
             sponsors = save.sponsorships()
         expected = (
-            [("Northbridge FC", SPONSOR_A["total"]), ("Northbridge FC", 4_500_000)]
-            if reversed_dates
+            [
+                ("Northbridge FC", SPONSOR_A["total"]),
+                ("Northbridge FC", SPONSOR_A["total"]),
+                ("Northbridge FC", 4_500_000),
+            ]
+            if inferred_dates
             else []
         )
         assert [(sponsor.club_name, sponsor.total_value) for sponsor in sponsors] == [
@@ -1304,9 +1312,12 @@ def test_fm27_default_returns_available_sponsorships_with_a_warning(
         reports = {reader.reader: reader for reader in fmsave.validate_save(save).readers}
         assert reports["finances"].status == "ok"
         assert reports["sponsorships"].status == "failed"
-        assert reports["sponsorships"].anomalies["sponsor_lists_rejected"] == 1
-        reason = "unrecovered_reversed_dates" if reversed_dates else "annual_exceeds_total"
-        assert reports["sponsorships"].anomalies[f"sponsor_lists_rejected_{reason}"] == 1
+        assert reports["sponsorships"].anomalies[gate] == 1
+        if not inferred_dates:
+            assert (
+                reports["sponsorships"].anomalies["sponsor_lists_rejected_annual_exceeds_total"]
+                == 1
+            )
 
 
 def test_fm27_finance_failure_preserves_sponsorship_diagnostics(
@@ -1314,7 +1325,8 @@ def test_fm27_finance_failure_preserves_sponsorship_diagnostics(
 ) -> None:
     from fmsave import _checks
 
-    path, reversed_dates = fm27_rejected_sponsors_path
+    path, inferred_dates = fm27_rejected_sponsors_path
+    gate = "sponsor_lists_with_inferred_dates" if inferred_dates else "sponsor_lists_rejected"
     monkeypatch.setattr(_checks, "evaluate_finances", failing_evaluate_finances)
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path, strict=True)
@@ -1322,8 +1334,8 @@ def test_fm27_finance_failure_preserves_sponsorship_diagnostics(
         reports = {reader.reader: reader for reader in fmsave.validate_save(save).readers}
         assert reports["finances"].status == "failed"
         assert reports["sponsorships"].status == "failed"
-        assert reports["sponsorships"].record_count == (3 if reversed_dates else 1)
-        assert reports["sponsorships"].anomalies["sponsor_lists_rejected"] == 1
+        assert reports["sponsorships"].record_count == (4 if inferred_dates else 1)
+        assert reports["sponsorships"].anomalies[gate] == 1
 
 
 FM27_BUILD = "27.0.0+2486695"

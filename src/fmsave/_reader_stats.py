@@ -517,8 +517,9 @@ class FinanceStats:
     `sponsor_lists_rejected` counts structurally owned lists with invalid or truncated rows;
     these are reported separately from absent prefixes. `sponsor_rejection_reasons` counts lists
     per reason, so a partially recovered list that skips rows for different reasons can count more
-    than once. `managed_club_exists` says whether the save lists a managed club, which is what
-    decides whether the series floor applies at all.
+    than once. `sponsor_lists_with_inferred_dates` counts lists with at least one returned row
+    whose dates were swapped without an anniversary match. `managed_club_exists` says whether the
+    save lists a managed club, which is what decides whether the series floor applies at all.
     """
 
     records_searched: int
@@ -537,6 +538,7 @@ class FinanceStats:
     sponsor_lists_rejected: int = 0
     sponsor_lists_strict: bool = False
     sponsor_rejection_reasons: tuple[tuple[str, int], ...] = ()
+    sponsor_lists_with_inferred_dates: int = 0
 
 
 @dataclass(frozen=True, slots=True)

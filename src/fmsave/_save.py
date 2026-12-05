@@ -2290,10 +2290,12 @@ class Save:
         `end` alone may differ from the game's displayed sponsorship income. On FM27, unreadable
         rows in an identified list cause a warning. The reader can retain valid rows around a
         reversed date. Ended contracts with reversed dates are also returned when their dates
-        match the financial term after reordering. Those rows set `dates_reordered`
-        to True. When the counted FM27 club table confirms the list boundary, the reader can
-        also retain valid rows around an unsupported amount row. Strict mode raises
-        `ReaderCheckError` if any row in an identified FM27 list cannot be read.
+        match the financial term after reordering. When the anniversary check fails for an
+        otherwise readable historical row, the default reader swaps the dates and warns that
+        they were inferred. Both kinds of swap set `dates_reordered` to True. When the counted
+        FM27 club table confirms the list boundary, the reader can also retain valid rows
+        around an unsupported amount row. Strict mode raises `ReaderCheckError` if any row in
+        an identified FM27 list is unreadable or has inferred dates.
 
         `kind` carries a label for codes confirmed on the sponsorship screen for the save's
         edition. Other codes read UNKNOWN and retain their raw number. Take a contract's length
