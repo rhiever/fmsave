@@ -515,6 +515,7 @@ def read_club_finances(
     clubs_with_sponsors = 0
     clubs_with_empty_sponsor_lists = 0
     sponsor_lists_rejected = 0
+    sponsor_lists_with_inferred_dates = 0
     sponsor_rejection_reasons: Counter[str] = Counter()
     for club in club_index.clubs:
         span = span_by_club_uid.get(club.uid)
@@ -601,10 +602,11 @@ def read_club_finances(
         if sponsor_result.row_count == 0:
             clubs_with_empty_sponsor_lists += 1
             continue
-        club_sponsors, date_rejections = _club_sponsorships(
+        club_sponsors, date_rejections, inferred_dates = _club_sponsorships(
             game_db, club.uid, club.name, sponsor_result, sponsor_layout, clock
         )
-        # A recovered list satisfies the integrity check if every declared row was read.
+        sponsor_lists_with_inferred_dates += inferred_dates
+        # Count skipped rows separately from dates inferred for returned rows.
         skipped_rows = sponsor_result.row_count - len(club_sponsors)
         if skipped_rows:
             sponsor_lists_rejected += 1
@@ -632,6 +634,7 @@ def read_club_finances(
             sponsor_rows=len(sponsorships),
             clubs_with_empty_sponsor_lists=clubs_with_empty_sponsor_lists,
             sponsor_lists_rejected=sponsor_lists_rejected,
+            sponsor_lists_with_inferred_dates=sponsor_lists_with_inferred_dates,
             sponsor_lists_strict=sponsor_layout.reject_invalid_lists,
             sponsor_rejection_reasons=tuple(sorted(sponsor_rejection_reasons.items())),
             managed_club_exists=managed_club_exists,
@@ -665,14 +668,15 @@ def _club_sponsorships(
     chain: _SponsorChainResult,
     layout: SponsorChainLayout,
     clock: date,
-) -> tuple[list[Sponsorship], set[str]]:
-    """One club's sponsor rows, in the order the save stores them."""
+) -> tuple[list[Sponsorship], set[str], bool]:
+    """Return one club's sponsor rows, skipped date reasons, and whether any dates were inferred."""
     row_struct, index_by_name = _sponsor_row_struct(layout)
     kind_labels = _sponsor_kind_labels(layout.kind_names)
     unpack_row = row_struct.unpack_from
     first_row, row_count = chain.first_row, chain.row_count
     rows: list[Sponsorship] = []
     date_rejections: set[str] = set()
+    inferred_dates = False
     for row_offset in range(first_row, first_row + layout.row_bytes * row_count, layout.row_bytes):
         if row_offset in chain.unsupported_amount_rows:
             continue
@@ -685,7 +689,9 @@ def _club_sponsorships(
         dates_reordered = row_offset in chain.reversed_date_rows
         if dates_reordered:
             rejection = _sponsor_date_rejection(start, end, total, annual, clock)
-            if rejection is not None:
+            if rejection == "reversed_dates_non_anniversary":
+                inferred_dates = True
+            elif rejection is not None:
                 date_rejections.add(rejection)
                 continue
             start, end = end, start
@@ -712,4 +718,4 @@ def _club_sponsorships(
                 dates_reordered=dates_reordered,
             )
         )
-    return rows, date_rejections
+    return rows, date_rejections, inferred_dates

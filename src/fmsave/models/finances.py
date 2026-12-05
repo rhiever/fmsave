@@ -116,9 +116,9 @@ class Sponsorship:
             row was left out of it. The screen can also show booked sponsorship income through
             the current date in its total.
         unknown: Numeric fields with no known meaning (unconfirmed).
-        dates_reordered: True when the reader reversed the stored dates of an ended FM27
-            contract based on its financial term. In this case, `end` is the stored start
-            and `start` is the stored end.
+        dates_reordered: True when the reader swapped the stored dates of an ended FM27
+            contract. In this case, `end` is the stored start and `start` is the stored end.
+            The reader warns if it inferred a swap without an anniversary match.
     """
 
     club_uid: int

@@ -2128,6 +2128,15 @@ def evaluate_sponsorships(
         if stats.sponsor_lists_strict
         else ()
     )
+    if stats.sponsor_lists_with_inferred_dates:
+        structural += (
+            _gate(
+                "sponsor_lists_with_inferred_dates",
+                stats.sponsor_lists_with_inferred_dates,
+                (None, 0),
+                True,
+            ),
+        )
     return structural + (
         _gate(
             "finance_clubs_with_sponsors",
@@ -2531,6 +2540,11 @@ def check_sponsorships(stats: FinanceStats, bounds: GateBounds, game_db_bytes: i
                 "clubs_without_sponsor_lists": stats.clubs_with_series
                 - stats.clubs_with_sponsors
                 - stats.clubs_with_empty_sponsor_lists,
+                **(
+                    {"sponsor_lists_with_inferred_dates": stats.sponsor_lists_with_inferred_dates}
+                    if stats.sponsor_lists_with_inferred_dates
+                    else {}
+                ),
                 **{
                     f"sponsor_lists_rejected_{reason}": count
                     for reason, count in stats.sponsor_rejection_reasons
