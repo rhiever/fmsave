@@ -14,6 +14,8 @@ a raw number is plainly incomplete.
 The counted FM27 club table also supplies both academy ratings when the club stores them.
 Each academy code keeps its raw value, with labels for the codes matched to screen text.
 A stored FM27 training ground can be joined to its UID in the stadium table.
+Recognized secondary club records in FM27 27.1.1 carry Training and Youth Facilities
+scores from 0 to 20 on the game's editor scale.
 """
 
 from __future__ import annotations
@@ -136,6 +138,10 @@ class ClubFacilities:
         youth_recruitment: The Youth Recruitment rating, or None when unavailable (unconfirmed).
         training_stadium_uid: UID of the Training Stadium in FM27, or None when unavailable
             (unconfirmed).
+        training_facilities: Training Facilities score from 0 to 20 on supported FM27
+            saves, or None when the club's grade is unavailable (unconfirmed).
+        youth_facilities: Youth Facilities score from 0 to 20 on supported FM27 saves,
+            or None when the club's grade is unavailable (unconfirmed).
     """
 
     club_uid: int
@@ -144,6 +150,8 @@ class ClubFacilities:
     academy_coaching: CodedValue[AcademyCoaching] | None = None
     youth_recruitment: CodedValue[YouthRecruitment] | None = None
     training_stadium_uid: int | None = None
+    training_facilities: int | None = None
+    youth_facilities: int | None = None
 
 
 # The global registry describes FM26. FM27 validation checks its build and schemas separately.
@@ -156,5 +164,7 @@ register_field_statuses(
         "academy_coaching",
         "youth_recruitment",
         "training_stadium_uid",
+        "training_facilities",
+        "youth_facilities",
     ),
 )

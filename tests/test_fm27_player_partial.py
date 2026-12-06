@@ -13,8 +13,10 @@ from fmsave import _checks
 from fmsave._checks import GateResult, ReaderCheck
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import GateBounds
+from fmsave._layouts.fm27_27_1_1 import BUILD as LATEST_FM27_BUILD
 from fmsave._reader_stats import PlayerStats
 from fmsave.export import record_to_dict
+from fmsave.readers import players as player_reader
 from tests.fixtures.career import career_fragment, player_bytes
 from tests.fixtures.container import SectionFrame, packed_date
 from tests.fixtures.game_db import name_pools_bytes, suspension_entry_bytes
@@ -33,6 +35,7 @@ def fm27_player_path(
     extra_sections: tuple[SectionFrame, ...] = (),
     morale_byte: int = 0,
     history_selector: int = 0xFFFFFFFF,
+    player_prefix: bytes = b"",
 ) -> Path:
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
     person = shifted_block(
@@ -51,7 +54,7 @@ def fm27_player_path(
         potential_ability=150,
         transfer_value_raw=500_000,
         height_cm=180,
-        trailing=person + ban,
+        trailing=player_prefix + person + ban,
     )
     morale_index = 26 + 97  # 26-byte fixture header, then the offset in the player record.
     player = player[:morale_index] + bytes([morale_byte]) + player[morale_index + 1 :]
@@ -90,6 +93,136 @@ def test_fm27_players_carry_the_suspensions_the_search_found(tmp_path: Path) -> 
         assert rows[0].suspensions == ()
         assert len(save.suspensions()) == 0
         assert len(save.contracts()) == 0
+
+
+def training_block(flags: int, name: bytes = b"") -> bytes:
+    empty_date = packed_date(1, 1900)
+    return (
+        struct.pack("<I", flags)
+        + bytes(6)
+        + empty_date
+        + b"\0"
+        + empty_date
+        + empty_date
+        + b"\xff\0"
+        + struct.pack("<I", len(name))
+        + name
+        + bytes(12)
+    )
+
+
+@pytest.mark.parametrize(("padding", "name"), [(0, b""), (7, b"Example")])
+@pytest.mark.parametrize(("flags", "expected"), [(0x10, False), (0x30, True), (0x1060, True)])
+def test_fm27_player_exports_weaker_foot_training(
+    tmp_path: Path, padding: int, name: bytes, flags: int, expected: bool
+) -> None:
+    path = fm27_player_path(tmp_path, player_prefix=bytes(padding) + training_block(flags, name))
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        players = save.players()
+        assert players[0].weaker_foot_training is expected
+        assert record_to_dict(players[0], json_ready=True)["weaker_foot_training"] is expected
+        assert players.to_columns()["weaker_foot_training"] == [expected]
+        assert players.coverage["weaker_foot_training"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        b"",
+        training_block(0x20)[:15] + struct.pack("<I", 2**32 - 1) + bytes(12),
+        training_block(0x20, b"\xff"),
+        training_block(0x10) + training_block(0x20),
+    ],
+)
+def test_fm27_player_leaves_unreadable_weaker_foot_training_unknown(
+    tmp_path: Path, prefix: bytes
+) -> None:
+    path = fm27_player_path(tmp_path, player_prefix=prefix)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        assert save.players()[0].weaker_foot_training is None
+        assert save.players().coverage["weaker_foot_training"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("build", "code", "expected"),
+    [
+        (LATEST_FM27_BUILD, 0, "half"),
+        (LATEST_FM27_BUILD, 1, "normal"),
+        (LATEST_FM27_BUILD, 2, "double"),
+        (LATEST_FM27_BUILD, 3, None),
+        (LATEST_FM27_BUILD, 0xFE, None),
+        (LATEST_FM27_BUILD, 0xFF, "automatic"),
+        (BUILD, 2, None),
+        (UNREGISTERED_BUILD, 2, None),
+    ],
+)
+def test_fm27_player_exports_observed_individual_training_intensity(
+    tmp_path: Path, build: str, code: int, expected: str | None
+) -> None:
+    prefix = bytes(19) + bytes((code,)) + bytes(4) + training_block(0x20, b"Example")
+    path = fm27_player_path(tmp_path, build=build, player_prefix=prefix)
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        players = save.players()
+        assert players[0].individual_training_intensity == expected
+        assert players[0].weaker_foot_training is True
+        assert (
+            record_to_dict(players[0], json_ready=True)["individual_training_intensity"] == expected
+        )
+        assert players.to_columns()["individual_training_intensity"] == [expected]
+        assert players.coverage["individual_training_intensity"] == float(expected is not None)
+        report = fmsave.validate_save(save)
+        status = "verified" if expected is not None else "unconfirmed"
+        assert report.field_statuses["Player.individual_training_intensity"] == status
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        bytes((2,)) + bytes(4),
+        bytes((2,)) + bytes(4) + training_block(0x20, b"\xff"),
+        bytes((2,)) + bytes(4) + training_block(0x20) + training_block(0x10),
+    ],
+)
+def test_fm27_player_intensity_requires_a_unique_training_trailer(
+    tmp_path: Path, prefix: bytes
+) -> None:
+    path = fm27_player_path(tmp_path, build=LATEST_FM27_BUILD, player_prefix=prefix)
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        assert save.players()[0].individual_training_intensity is None
+
+
+def test_fm27_player_intensity_does_not_use_a_byte_in_the_fixed_record() -> None:
+    fixed_prefix = bytes((2,)) + bytes(4)
+    data = fixed_prefix + training_block(0x20)
+    assert player_reader._individual_training(
+        data, len(fixed_prefix), len(data), has_verified_intensity=True
+    ) == (True, None)
+
+
+@pytest.mark.parametrize(
+    ("build", "prefix", "status"),
+    [
+        (BUILD, training_block(0x20), "unconfirmed"),
+        (LATEST_FM27_BUILD, training_block(0x20), "verified"),
+        (LATEST_FM27_BUILD, b"", "unconfirmed"),
+    ],
+)
+def test_fm27_training_validation_reports_only_verified_coverage(
+    tmp_path: Path, build: str, prefix: bytes, status: str
+) -> None:
+    path = fm27_player_path(tmp_path, build=build, player_prefix=prefix)
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save:
+        assert fmsave.validate_save(save).field_statuses["Player.weaker_foot_training"] == status
 
 
 @pytest.mark.parametrize(

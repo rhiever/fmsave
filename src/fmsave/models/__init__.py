@@ -3,6 +3,7 @@
 from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
+from fmsave.models.captaincy import Captaincy
 from fmsave.models.clubs import Club, ClubGender, Team
 from fmsave.models.common import CodedValue, ContractEndSource, TransferValueState
 from fmsave.models.competition_objectives import CompetitionObjective, CompetitionObjectiveKind
@@ -76,6 +77,7 @@ from fmsave.models.staff import (
     StaffJobRatings,
     StaffList,
     StaffPreferences,
+    StaffScoutingKnowledge,
 )
 from fmsave.models.suspensions import PlayerSuspension, Suspension, SuspensionScope
 from fmsave.models.tactics import (
@@ -115,6 +117,7 @@ __all__ = [
     "BoardRequest",
     "BoardRequestKind",
     "BoardRequestStatus",
+    "Captaincy",
     "Clause",
     "ClauseKind",
     "Club",
@@ -187,6 +190,7 @@ __all__ = [
     "StaffJobRatings",
     "StaffList",
     "StaffPreferences",
+    "StaffScoutingKnowledge",
     "Stage",
     "Suspension",
     "SuspensionScope",

@@ -399,6 +399,14 @@ class Player:
             None when the FM27 reader cannot establish suspension coverage.
         raw_morale: Stored squad morale number on supported FM27 layouts. None when the
             layout has no morale field (unconfirmed).
+        weaker_foot_training: Whether the player is assigned weaker-foot development.
+            None on FM26 or when the training block cannot be identified (unconfirmed).
+            A controlled test verified the field on FM27 27.1.1.
+        individual_training_intensity: The saved setting on FM27 build 27.1.1+2511875
+            (unconfirmed).
+            Manual settings read ``"half"``, ``"normal"``, or ``"double"``.
+            ``"automatic"`` means the game chooses the effective intensity. None means the
+            setting is unsupported, unreadable, or has an unrecognized code.
     """
 
     COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = ("morale",)
@@ -457,6 +465,8 @@ class Player:
     contract: Contract | None
     suspensions: tuple[PlayerSuspension, ...] | None
     raw_morale: int | None = field(default=None, kw_only=True)
+    weaker_foot_training: bool | None = field(default=None, kw_only=True)
+    individual_training_intensity: str | None = field(default=None, kw_only=True)
 
     @property
     def morale(self) -> str | None:
@@ -613,5 +623,7 @@ register_field_statuses(
         "loan_parent_club_name",
         "raw_morale",
         "morale",
+        "weaker_foot_training",
+        "individual_training_intensity",
     ),
 )

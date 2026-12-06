@@ -312,8 +312,8 @@ class FinanceChainLayout:
     is no evidence on its own.
 
     Rows run oldest first. `month_lag` is how many months before the save's clock month the
-    last row's month is, so a lag of 1 makes the last row the month before the clock's. A clock
-    on a month's last day counts as the day after it, since the game has closed that month.
+    last row's month is, so a lag of 1 makes the last row the month before the clock's. A
+    simulation clock on a month's last day counts as the day after it.
     """
 
     row_bytes: int
@@ -353,9 +353,8 @@ class SponsorChainLayout:
     count from each sponsor row; prefix offsets count from the finance chain's end, and
     suffix offsets count from the end of the preceding counted entries.
 
-    `kind_names` names stored sponsor kinds as `(code, SponsorType member name)` pairs, each
-    one a code a club's sponsorship screen displayed that type against on this build. Every
-    code the pairs leave out reads UNKNOWN and keeps its raw number.
+    `kind_names` names stored sponsor kinds as `(code, SponsorType member name)` pairs.
+    Every code the pairs leave out reads UNKNOWN and keeps its raw number.
 
     `balance_offset` is where the club's current balance, a signed 32-bit word, sits in that
     suffix; None on a build where no screen has pinned it.
@@ -1793,10 +1792,14 @@ class StaffLayout:
     candidate_entry_lead: bytes = b""
     candidate_entry_separator: bytes = b""
     candidate_block_trailer: bytes = b""
+    candidate_block_trailer_gap: int = 0
+    candidate_former_club_trailer: bool = False
     candidate_free_agent_supported: bool = False
     rated_block_slots: tuple[tuple[str, int], ...] = ()
     rated_preference_slots: tuple[tuple[str, int, int], ...] = ()
     job_ratings_offset_from_person: int | None = None
+    scouting_knowledge_offset_from_ability: int | None = None
+    scouting_knowledge_nation_count: int = 0
     secondary_job_supported: bool = False
     multiplayer_contracts_supported: bool = False
 

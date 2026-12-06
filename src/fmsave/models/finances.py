@@ -23,9 +23,9 @@ from fmsave.models.common import CodedValue
 
 
 class SponsorType(IntEnum):
-    """What kind of sponsorship a contract is, in the words of the game's sponsorship screen.
+    """The contract type shown in the game's sponsorship screen or editor.
 
-    Each layout labels the codes confirmed on its sponsorship screen. Unknown codes keep
+    Each layout provides names for the codes it recognizes. Unknown codes keep
     their original number. Multiple codes can share a label, as with Stadium on FM27.
     Use `CodedValue.raw` for the stored code.
     """
@@ -34,6 +34,7 @@ class SponsorType(IntEnum):
     MAIN_KIT = 1
     STADIUM = 3
     GENERAL = 4
+    OTHER_INCOME = 6
     AWAY_KIT = 8
     ADDITIONAL_KIT_SPONSOR = 9
     BACK_OF_SHIRT = 11
@@ -50,9 +51,8 @@ class FinanceMonth:
     Attributes:
         club_uid: Uid of the club (unconfirmed).
         club_name: Denormalised full name of club_uid (unconfirmed).
-        month: First day of the month the row covers, worked out from the save's own date: the
-            last row of a club is the month before the save's month, and a club's two oldest
-            rows landed on the months its own finance screen labelled them with.
+        month: First day of the closed month the row covers, worked out from the save clock.
+            At month-end, the simulation date can lag the date the game displays.
         balance: The club's balance at the end of the month. On most clubs whose series
             begins with the career, the oldest row instead holds the balance before that
             month's net: the next row's balance adds both months' nets to it.
@@ -100,7 +100,7 @@ class Sponsorship:
     Attributes:
         club_uid: Uid of the club (unconfirmed).
         club_name: Denormalised full name of club_uid (unconfirmed).
-        kind: What kind of sponsorship it is. Codes without a confirmed label for the
+        kind: What kind of sponsorship it is. Codes without a known label for the
             save's edition read UNKNOWN and keep their raw number.
         start: The day the contract starts.
         end: The day it ends.
@@ -112,8 +112,8 @@ class Sponsorship:
             still carry a non-zero annual value, often equal to its total value, so neither a
             zero nor a non-zero value says whether the contract is still running; compare
             `end` with the save's date for that. A running contract is not always counted
-            in the screen's sponsorship income either: on one FM27 club an unexpired kind 6
-            row was left out of it. The screen can also show booked sponsorship income through
+            in the screen's sponsorship income either. One unexpired FM27 `OTHER_INCOME` deal
+            was absent from the panel. The screen can show booked sponsorship income through
             the current date in its total.
         unknown: Numeric fields with no known meaning (unconfirmed).
         dates_reordered: True when the reader swapped the stored dates of an ended FM27

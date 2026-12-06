@@ -55,6 +55,17 @@ _DATE_CACHE_MISS = object()
 
 _UINT32 = struct.Struct("<I")
 
+# The flag word sits before this block of unset dates. Variable-length data earlier
+# in the record moves the block, even between saves from the same build.
+_UNSET_TRAINING_DATE = struct.pack("<HH", 1, 1900)
+_TRAINING_DATE_TRAILER = _UNSET_TRAINING_DATE + b"\0" + _UNSET_TRAINING_DATE * 2 + b"\xff"
+_TRAINING_FLAGS_DISTANCE = 10
+_WEAKER_FOOT_TRAINING = 0x20
+_TRAINING_INTENSITY_DISTANCE = 15
+_TRAINING_INTENSITY_LABELS = {0: "half", 1: "normal", 2: "double", 0xFF: "automatic"}
+_TRAINING_NAME_LENGTH_OFFSET = len(_TRAINING_DATE_TRAILER) + 1
+_TRAINING_NAME_TRAILER_BYTES = 12
+
 _SCALE_TABLE = bytes(round_attribute_for_display(raw_value) for raw_value in range(256))
 
 # The None/empty value for every person field, used when no person block validates.
@@ -103,6 +114,46 @@ def _transfer_value(raw_value: int, placeholder: int) -> tuple[int | None, Trans
     if raw_value == 0:
         return None, TransferValueState.ZERO
     return raw_value, TransferValueState.OK
+
+
+def _individual_training(
+    game_db: bytes, start: int, person_start: int | None, *, has_verified_intensity: bool
+) -> tuple[bool | None, str | None]:
+    """Read individual settings from one recognizable block within the player's record."""
+    if person_start is None:
+        return None, None
+    found: int | None = None
+    search_start = start + _TRAINING_FLAGS_DISTANCE
+    names_limit = person_start - _TRAINING_NAME_TRAILER_BYTES
+    while (trailer := game_db.find(_TRAINING_DATE_TRAILER, search_start, person_start)) >= 0:
+        search_start = trailer + len(_TRAINING_DATE_TRAILER)
+        # The date trailer is followed by an optional counted name and three references.
+        name_length_offset = trailer + _TRAINING_NAME_LENGTH_OFFSET
+        name_start = name_length_offset + _UINT32.size
+        if name_start > names_limit:
+            continue
+        name_length = _UINT32.unpack_from(game_db, name_length_offset)[0]
+        if name_length > names_limit - name_start:
+            continue
+        if name_length:
+            try:
+                name = game_db[name_start : name_start + name_length].decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if not name.isprintable():
+                continue
+        if found is not None:
+            return None, None
+        found = trailer
+    if found is None:
+        return None, None
+
+    weaker_foot = bool(game_db[found - _TRAINING_FLAGS_DISTANCE] & _WEAKER_FOOT_TRAINING)
+    intensity_offset = found - _TRAINING_INTENSITY_DISTANCE
+    intensity = None
+    if has_verified_intensity and intensity_offset >= start:
+        intensity = _TRAINING_INTENSITY_LABELS.get(game_db[intensity_offset])
+    return weaker_foot, intensity
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +219,8 @@ class PlayerDecoder:
     scale_table: bytes
     team_fields: Mapping[int, _TeamFields]
     contract_decoder: ContractDecoder
+    has_individual_training: bool
+    has_verified_training_intensity: bool
     date_cache: dict[int, date | None] = field(default_factory=_new_date_cache)
     edited_attribute_records: int = 0
 
@@ -350,6 +403,14 @@ class PlayerDecoder:
         person = self.decode_person(
             game_db, record_offset, record_window_end, closing_header, pindex=pindex, uid=uid
         )
+        weaker_foot_training = individual_training_intensity = None
+        if self.has_individual_training:
+            weaker_foot_training, individual_training_intensity = _individual_training(
+                game_db,
+                record_offset + layout.decode_extent,
+                self.person_decoder.last_block_start,
+                has_verified_intensity=self.has_verified_training_intensity,
+            )
         (
             name,
             first_name,
@@ -448,6 +509,8 @@ class PlayerDecoder:
             contract,
             suspensions,
             raw_morale=raw_morale,
+            weaker_foot_training=weaker_foot_training,
+            individual_training_intensity=individual_training_intensity,
         )
         return player, contract
 
@@ -599,6 +662,9 @@ def build_player_decoder(
     person_layout: PersonBlockLayout,
     contract_layout: ContractLayout,
     file_name: str,
+    *,
+    has_individual_training: bool = False,
+    has_verified_training_intensity: bool = False,
 ) -> PlayerDecoder:
     """Build the per-save decoder from the save's layout, its ClubIndex, name pools and clock."""
     team_fields: dict[int, _TeamFields] = {}
@@ -640,4 +706,6 @@ def build_player_decoder(
         scale_table=_SCALE_TABLE,
         team_fields=team_fields,
         contract_decoder=build_contract_decoder(contract_layout, club_index, clock, file_name),
+        has_individual_training=has_individual_training,
+        has_verified_training_intensity=has_verified_training_intensity,
     )

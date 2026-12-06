@@ -19,7 +19,7 @@ the standard readers and reports their results without raising or warning.
 
 ```{eval-rst}
 .. autoclass:: fmsave.Save
-   :members: info, closed, clubs, players, contracts, suspensions, managed_clubs, board_requests, competition_objectives, stages,
+   :members: info, closed, clubs, players, contracts, suspensions, managed_clubs, board_requests, captaincy, competition_objectives, stages,
        competitions, nations, fixtures, officials, stadiums, transfer_windows, transfer_offers, loan_offers, injury_types, injuries, affiliates,
        job_vacancies, league_tables, competition_rules, player_match_stats, team_match_stats,
        player_season_stats, player_season_history, finances, sponsorships, facilities, staff, staff_lists, staff_candidates, tactics,
@@ -36,11 +36,10 @@ table. The validation report includes only its numeric coverage counts, never ra
 
 ## FM27 finance interpretation
 
-FM27 support retains the prior-month interpretation of finance snapshots. It does
-not expose the current month's live income and expenditure. Snapshot timing and payroll
-semantics still need independent FM27 validation. Money is returned in the save's stored
-units without display-currency conversion; wages are weekly amounts. Comparing these rows
-with the game's current finance overview requires matching the period and units.
+FM27 finance snapshots cover closed months. On a month's last day, the display can get
+ahead of the simulation. fmsave uses the simulation date to recognize when the save still
+ends with the prior month. Money is returned in the save's stored units and wages are weekly
+amounts. Match the period and units when comparing the export with the game's finance overview.
 
 ## Save metadata
 

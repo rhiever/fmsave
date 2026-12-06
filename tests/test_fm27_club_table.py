@@ -328,6 +328,104 @@ def test_fm27_facilities_exports_youth_ratings_from_the_walked_club(
     assert row["youth_recruitment_code"] == ratings[1]
 
 
+def _secondary_facilities(
+    club_index: int,
+    training: int,
+    youth: int,
+    *,
+    list_length: int = 0,
+    extended: bool = False,
+    corrupt_calendar: bool = False,
+    extension_selector: int | None = None,
+) -> bytes:
+    null_date = packed_date(1, 1900)
+    calendar = b"".join(packed_date(day, 2032) for day in (21, 59, 79, 116, 172)) + null_date
+    prefix = struct.pack("<IBBBH", club_index, training, 13, 0, list_length)
+    prefix += b"".join(struct.pack("<I", 40 + i) for i in range(list_length))
+    prefix += b"\x01" + bytes(5) + struct.pack("<I", 40_000)
+    prefix += calendar + b"\x01" + (bytes(24) if corrupt_calendar else calendar)
+    prefix += struct.pack("<H", 5000) + null_date + b"\x00" + null_date * 2
+    prefix += bytes((extended,))
+    if extended:
+        repeated = club_index if extension_selector is None else extension_selector
+        prefix += struct.pack("<I", repeated) + packed_date(45, 2032) + bytes(11)
+    prefix += bytes(47)
+    footer = b"\x02" + b"\x01" * 7 + b"\x03" + b"\x01" * 10 + b"\x00" + b"\x01" * 4
+    footer += packed_date(186, 2032) + struct.pack("<II", 40_000, 750)
+    footer += bytes((youth, 12, 9, 0 if extended else 254)) + b"\xff" * 5
+    return prefix + footer
+
+
+@pytest.mark.parametrize(
+    ("build", "variant", "expected"),
+    [
+        (LATEST_BUILD, "compact", (3, 14)),
+        (LATEST_BUILD, "extended", (3, 14)),
+        (LATEST_BUILD, "missing", (None, None)),
+        (LATEST_BUILD, "other_club", (None, None)),
+        (LATEST_BUILD, "ambiguous", (None, None)),
+        (LATEST_BUILD, "bad_calendar", (None, None)),
+        (LATEST_BUILD, "different_extension_owner", (None, None)),
+        (LATEST_BUILD, "truncated_extension_owner", (None, None)),
+        (LATEST_BUILD, "truncated", (3, None)),
+        (LATEST_BUILD, "neighbor_after_truncation", (3, None)),
+        (LATEST_BUILD, "unmapped_neighbor_after_truncation", (3, None)),
+        (LATEST_BUILD, "out_of_range_youth", (3, None)),
+        (LATEST_BUILD, "other_schema", (None, None)),
+        (PATCH_BUILD, "compact", (None, None)),
+        (UNKNOWN_BUILD, "compact", (None, None)),
+    ],
+)
+def test_fm27_facilities_reads_only_structurally_matched_grades(
+    tmp_path: Path, build: str, variant: str, expected: tuple[int | None, int | None]
+) -> None:
+    row = _secondary_facilities(1, 3, 14, list_length=4, extended=variant == "extended")
+    unmapped_neighbor = bytearray(_secondary_facilities(7, 5, 7))
+    # Let the neighbor's prefix complete a plausible Youth group across the row boundary.
+    unmapped_neighbor[13:18] = b"\xff" * 5
+    secondary = {
+        "compact": row,
+        "extended": row,
+        "missing": b"",
+        "other_club": _secondary_facilities(2, 5, 7),
+        "ambiguous": row + _secondary_facilities(1, 16, 7),
+        "bad_calendar": _secondary_facilities(1, 3, 14, corrupt_calendar=True),
+        "different_extension_owner": _secondary_facilities(
+            1, 3, 14, extended=True, extension_selector=2
+        ),
+        "truncated_extension_owner": _secondary_facilities(1, 3, 14, extended=True)[:85],
+        "truncated": row[:-7],
+        "neighbor_after_truncation": row[:-30] + _secondary_facilities(2, 5, 7),
+        "unmapped_neighbor_after_truncation": _secondary_facilities(1, 3, 14)[:158]
+        + unmapped_neighbor,
+        "out_of_range_youth": _secondary_facilities(1, 3, 255),
+        "other_schema": row,
+    }[variant]
+    game_db = _club_table(FINANCE_EXTENSION) + bytes(250) + secondary
+    humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
+    path = fm27_fragment(
+        tmp_path,
+        build=build,
+        game_db=game_db,
+        game_db_schema=4001 if variant == "other_schema" else 4000,
+        extra_sections=(humans,),
+    )
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path, strict=True)
+    with save:
+        (club,) = save.facilities().to_dicts(json_ready=True)
+        report = fmsave.validate_save(save)
+    assert club["club_uid"] == 6101
+    assert club["corporate_facilities_code"] == 17
+    assert (club["training_facilities"], club["youth_facilities"]) == expected
+    facilities = next(reader for reader in report.readers if reader.reader == "facilities")
+    assert facilities.status == "ok"
+    for field, grade in zip(("training_facilities", "youth_facilities"), expected, strict=True):
+        assert report.field_statuses[f"ClubFacilities.{field}"] == (
+            "unconfirmed" if grade is None else "verified"
+        )
+
+
 @pytest.mark.parametrize(
     ("selector", "with_stadiums", "expected_uid"),
     ((14, True, 70013), (0xFFFFFFFF, True, None), (99, True, None), (14, False, None)),

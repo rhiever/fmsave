@@ -42,6 +42,7 @@ def fm27_fragment(
     info_schema: int = 47,
     game_db: bytes = bytes(64),
     game_db_schema: int = 4000,
+    game_info_date: bytes = packed_date(1, 1900),
     summary_schema: int = 31,
     summary_date: bytes = packed_date(190, 2032),
     summary_tail: bytes = b"",
@@ -56,7 +57,7 @@ def fm27_fragment(
     number = int(build.split("+")[1])
     struct.pack_into("<I", info, base + 38, number)
     struct.pack_into("<I", info, base + 167, 0)
-    info[base + 174 : base + 178] = packed_date(1, 1900)
+    info[base + 174 : base + 178] = game_info_date
     struct.pack_into("<II", info, base + 382, number, 0)
     summary = length_prefixed("EXAMPLE,SETUP") + length_prefixed(build)
     summary += struct.pack("<I", 1) + length_prefixed("Example Division")

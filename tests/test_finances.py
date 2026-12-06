@@ -4,6 +4,7 @@ import copy
 import dataclasses
 import pickle
 import struct
+import warnings
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -216,6 +217,52 @@ def test_a_clock_before_a_months_last_day_holds_the_month_before(clock: date) ->
     assert month_labels(clock, 1, 1) == (
         date(clock.year - (clock.month == 1), (clock.month - 2) % 12 + 1, 1),
     )
+
+
+@pytest.mark.parametrize(
+    ("displayed_clock", "simulation_date", "expected_latest", "info_schema"),
+    [
+        pytest.param((6, 30, 0), (6, 29), (5, 1), 47, id="month-end-midnight"),
+        pytest.param((6, 30, 13), (6, 29), (5, 1), 47, id="month-end-before-close"),
+        pytest.param((6, 30, 66), (6, 30), (6, 1), 47, id="month-end-after-close"),
+        pytest.param((7, 1, 0), (6, 30), (6, 1), 47, id="next-month-midnight"),
+        pytest.param((6, 30, 0), None, (6, 1), 47, id="missing-simulation-clock"),
+        pytest.param((6, 30, 0), (6, 29), (5, 1), 99, id="metadata-schema-fallback"),
+    ],
+)
+def test_finance_month_end_uses_the_simulation_clock(
+    tmp_path: Path,
+    displayed_clock: tuple[int, int, int],
+    simulation_date: tuple[int, int] | None,
+    expected_latest: tuple[int, int],
+    info_schema: int,
+) -> None:
+    from tests.fixtures.container import SectionFrame, packed_date, section_body
+    from tests.test_fm27_experimental import fm27_fragment
+
+    year = 2032
+    displayed = date(year, *displayed_clock[:2])
+    simulation = (
+        packed_date(date(year, *simulation_date).timetuple().tm_yday, year, 72)
+        if simulation_date is not None
+        else packed_date(1, 1900)
+    )
+    data = one_club_game_db(club_finance_bytes(rows=career_finance_rows(), sponsors=()))
+    path = fm27_fragment(
+        tmp_path,
+        game_db=data,
+        info_schema=info_schema,
+        game_info_date=simulation,
+        summary_date=packed_date(displayed.timetuple().tm_yday, year, displayed_clock[2]),
+        extra_sections=(SectionFrame("humans", section_body(".dat", 24, bytes(40))),),
+    )
+
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(path)
+    with save, warnings.catch_warnings():
+        warnings.simplefilter("error", fmsave.UnknownBuildWarning)
+        assert save.info.game_date == displayed
+        assert save.finances()[-1].month == date(year, *expected_latest)
 
 
 def own_spans(game_db: bytes, club_index: ClubIndex) -> tuple[ClubRecordSpan, ...]:
@@ -1339,11 +1386,11 @@ def test_fm27_finance_failure_preserves_sponsorship_diagnostics(
 
 
 FM27_BUILD = "27.0.0+2486695"
-# The kinds named by the FM27 sponsorship screen.
-FM27_NAMED_KINDS = (
+NAMED_SPONSOR_KINDS = (
     (1, "MAIN_KIT"),
     (3, "STADIUM"),
     (4, "GENERAL"),
+    (6, "OTHER_INCOME"),
     (8, "AWAY_KIT"),
     (9, "ADDITIONAL_KIT_SPONSOR"),
     (11, "BACK_OF_SHIRT"),
@@ -1353,7 +1400,7 @@ FM27_NAMED_KINDS = (
     (22, "KIT_MANUFACTURER"),
     (23, "STADIUM"),
 )
-UNNAMED_KIND = 6
+UNNAMED_KIND = 16
 
 
 def sponsors_of_kinds(kinds: Sequence[int], build: str) -> tuple[Sponsorship, ...]:
@@ -1361,7 +1408,10 @@ def sponsors_of_kinds(kinds: Sequence[int], build: str) -> tuple[Sponsorship, ..
         sponsor_row_bytes(**{**SPONSOR_A, "sponsor_type": kind})  # pyright: ignore[reportArgumentType]
         for kind in kinds
     )
-    data = one_club_game_db(club_finance_bytes(rows=career_finance_rows(), sponsors=rows))
+    extension = b"\x02\x01\x00\x6c\x07" if build == "27.1.1+2511875" else b""
+    data = one_club_game_db(
+        club_finance_bytes(rows=career_finance_rows(), sponsors=rows, finance_extension=extension)
+    )
     index = read_club_index(data, find_club_layouts(GAME_DB_SCHEMA, build), FILE_NAME)
     _, sponsors, _stats = read_club_finances(
         data, index, own_spans(data, index), CLOCK, find_finance_layouts(4000, build), True
@@ -1369,30 +1419,18 @@ def sponsors_of_kinds(kinds: Sequence[int], build: str) -> tuple[Sponsorship, ..
     return sponsors
 
 
-def test_fm27_sponsor_kinds_carry_the_type_their_screen_displayed() -> None:
-    kinds = [code for code, _label in FM27_NAMED_KINDS] + [UNNAMED_KIND]
-    sponsors = sponsors_of_kinds(kinds, FM27_BUILD)
+@pytest.mark.parametrize("build", ("26.1.0+2245540", BUILD_STRING, FM27_BUILD, "27.1.1+2511875"))
+def test_sponsor_kinds_keep_the_same_labels_across_builds(build: str) -> None:
+    kinds = [code for code, _label in NAMED_SPONSOR_KINDS] + [UNNAMED_KIND]
+    sponsors = sponsors_of_kinds(kinds, build)
     assert [(sponsor.kind.raw, sponsor.kind.label.name) for sponsor in sponsors] == [
-        *FM27_NAMED_KINDS,
+        *NAMED_SPONSOR_KINDS,
         (UNNAMED_KIND, "UNKNOWN"),
     ]
-
-
-def test_fm26_sponsor_kinds_use_only_labels_verified_for_fm26() -> None:
-    expected = [
-        (1, "MAIN_KIT"),
-        (4, "GENERAL"),
-        (8, "AWAY_KIT"),
-        (9, "ADDITIONAL_KIT_SPONSOR"),
-        (12, "SHORTS"),
-        (22, "KIT_MANUFACTURER"),
-        (3, "UNKNOWN"),
-        (13, "UNKNOWN"),
-        (16, "UNKNOWN"),
-        (19, "UNKNOWN"),
-    ]
-    sponsors = sponsors_of_kinds([code for code, _label in expected], BUILD_STRING)
-    assert [(sponsor.kind.raw, sponsor.kind.label.name) for sponsor in sponsors] == expected
+    other_income = next(sponsor for sponsor in sponsors if sponsor.kind.raw == 6)
+    exported = record_to_dict(other_income, json_ready=True)
+    assert (exported["kind"], exported["kind_code"]) == ("other_income", 6)
+    assert (exported["annual_value"], exported["total_value"]) == (1_000_000, 3_000_000)
 
 
 @pytest.mark.parametrize(

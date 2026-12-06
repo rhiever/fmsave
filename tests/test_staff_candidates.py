@@ -16,6 +16,8 @@ from fmsave.readers.staff import _read_ability_block
 from tests.fixtures.career import (
     MISSING_NAME_ID,
     NORTHBRIDGE_TEAM_A,
+    NORTHBRIDGE_UID,
+    PLAYER_A_PINDEX,
     SOUTHPORT_TEAM,
     STAFF_CONTRACTED_UID,
     STAFF_LISTED_ONLY_PERSON_ID,
@@ -276,6 +278,262 @@ def test_fm27_coherent_unlisted_profile_with_no_role_evidence_can_be_a_free_agen
     assert candidate.employment is fmsave.StaffEmployment.FREE_AGENT
     assert candidate.appointments == ()
     assert fmsave.field_status(fmsave.StaffCandidate, "employment") == "unconfirmed"
+
+
+@pytest.mark.parametrize("first_rating", [50, 101])
+def test_fm27_staff_discovery_checks_the_ability_block_with_a_shifted_trailer(
+    first_rating: int,
+) -> None:
+    from tests.test_fm27_staff import person_block
+
+    person = bytearray(
+        staff_object_bytes(
+            person_id=18,
+            uid=810_018,
+            block_40=(first_rating,) + (50,) * 25,
+            person_block=person_block("Example Coach"),
+        )
+    )
+    person[87:95] = struct.pack("<I", 2001) + b"\xff" * 4
+    closing = struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+    candidates = [row for row in _fm27_candidates(bytes(person) + closing) if row.uid == 810_018]
+    assert [(row.legal_name, row.employment) for row in candidates] == (
+        [("Example Coach", "free_agent")] if first_rating == 50 else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("team", "closing", "included"),
+    [
+        (NORTHBRIDGE_TEAM_A, True, True),
+        (SOUTHPORT_TEAM, True, False),
+        (NORTHBRIDGE_TEAM_A, False, False),
+    ],
+    ids=["matching-former-club", "mismatched-club-and-team", "missing-person-boundary"],
+)
+def test_fm27_staff_discovery_recovers_released_coach_with_former_club_trailer(
+    team: int, closing: bool, included: bool
+) -> None:
+    from tests.test_fm27_staff import person_block
+
+    person = bytearray(
+        staff_object_bytes(person_id=18, uid=810_018, person_block=person_block("Example Coach"))
+    )
+    person[87:103] = struct.pack("<IIII", 900, NORTHBRIDGE_UID, team, 0)
+    person[103:107] = b"\xff" * 4
+    if closing:
+        person += struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+
+    candidates = [row for row in _fm27_candidates(bytes(person)) if row.uid == 810_018]
+    assert [(row.legal_name, row.employment, row.appointments) for row in candidates] == (
+        [("Example Coach", "free_agent", ())] if included else []
+    )
+
+
+def test_fm27_incomplete_shifted_match_cannot_hide_an_existing_staff_candidate() -> None:
+    from tests.test_fm27_staff import person_with
+
+    decoy = bytearray(staff_object_bytes(person_id=40, uid=810_018))
+    decoy[87:95] = struct.pack("<I", 2001) + b"\xff" * 4
+    candidates = _fm27_candidates(person_with(b"") + bytes(decoy))
+
+    assert any(row.uid == 810_018 and row.legal_name == "Role Example" for row in candidates)
+
+
+def test_fm27_shifted_match_with_out_of_order_closing_uid_cannot_hide_existing_row() -> None:
+    from tests.test_fm27_staff import person_block
+
+    original = staff_object_bytes(
+        person_id=18, uid=810_018, person_block=person_block("Original Coach")
+    )
+    original += struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+    separator = staff_object_bytes(person_id=20, uid=810_020)
+    decoy = bytearray(
+        staff_object_bytes(person_id=40, uid=810_018, person_block=person_block("Decoy Coach"))
+    )
+    decoy[87:107] = struct.pack("<IIII", 900, NORTHBRIDGE_UID, NORTHBRIDGE_TEAM_A, 0) + b"\xff" * 4
+    decoy += struct.pack("<III", 41, 810_099, 810_099) + bytes(32)
+
+    candidates = _fm27_candidates(original + separator + bytes(decoy))
+    assert [row.legal_name for row in candidates if row.uid == 810_018] == ["Original Coach"]
+
+
+def _former_club_profile(person_id: int, uid: int, profile: bytes) -> bytes:
+    person = bytearray(staff_object_bytes(person_id=person_id, uid=uid, person_block=profile))
+    person[87:107] = struct.pack("<IIII", 900, NORTHBRIDGE_UID, NORTHBRIDGE_TEAM_A, 0) + b"\xff" * 4
+    return bytes(person)
+
+
+def test_fm27_adjacent_former_club_profiles_keep_their_own_names() -> None:
+    from tests.test_fm27_staff import person_block
+
+    first = _former_club_profile(18, 810_018, person_block("Example Coach"))
+    second = _former_club_profile(19, 810_019, person_block("Example Assistant"))
+    closing = struct.pack("<III", 20, 810_020, 810_020) + bytes(32)
+
+    candidates = _fm27_candidates(first + second + closing)
+    assert {row.uid: row.legal_name for row in candidates if row.uid in (810_018, 810_019)} == {
+        810_018: "Example Coach",
+        810_019: "Example Assistant",
+    }
+
+
+@pytest.mark.parametrize("retain_original", [False, True])
+def test_fm27_shifted_profile_cannot_close_at_newly_ambiguous_header(retain_original: bool) -> None:
+    from tests.test_fm27_staff import person_block
+
+    original = b""
+    if retain_original:
+        original = staff_object_bytes(
+            person_id=50, uid=810_018, person_block=person_block("Original Coach")
+        )
+        original += struct.pack("<III", 51, 810_019, 810_019) + bytes(32)
+    duplicate = staff_object_bytes(person_id=30, uid=810_019)
+    person = _former_club_profile(18, 810_018, person_block("Example Coach"))
+    next_person = _former_club_profile(19, 810_019, person_block("Example Assistant"))
+    closing = struct.pack("<III", 20, 810_020, 810_020) + bytes(32)
+
+    candidates = _fm27_candidates(original + duplicate + person + next_person + closing)
+    assert [row.legal_name for row in candidates if row.uid == 810_018] == (
+        ["Original Coach"] if retain_original else []
+    )
+    assert all(row.uid != 810_019 for row in candidates)
+
+
+def test_fm27_shifted_profile_with_player_index_cannot_hide_existing_row() -> None:
+    from tests.test_fm27_staff import person_block
+
+    original = staff_object_bytes(
+        person_id=18, uid=810_018, person_block=person_block("Original Coach")
+    )
+    original += struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+    separator = staff_object_bytes(person_id=20, uid=810_020)
+    decoy = _former_club_profile(PLAYER_A_PINDEX, 810_018, person_block("Decoy Coach"))
+    decoy += struct.pack("<III", PLAYER_A_PINDEX + 1, 810_019, 810_019) + bytes(32)
+
+    candidates = _fm27_candidates(original + separator + decoy)
+    assert [row.legal_name for row in candidates if row.uid == 810_018] == ["Original Coach"]
+
+
+def test_fm27_shifted_profile_cannot_close_at_duplicate_player_index() -> None:
+    from tests.test_fm27_staff import person_block
+
+    person = _former_club_profile(PLAYER_A_PINDEX - 1, 810_018, person_block("Example Coach"))
+    decoy = _former_club_profile(PLAYER_A_PINDEX, 810_019, person_block("Decoy Coach"))
+    closing = struct.pack("<III", PLAYER_A_PINDEX + 1, 810_020, 810_020) + bytes(32)
+
+    candidates = _fm27_candidates(person + decoy + closing)
+    assert {row.uid for row in candidates}.isdisjoint({810_018, 810_019})
+
+
+@pytest.mark.parametrize("former_club", [False, True], ids=["four-byte-gap", "former-club"])
+def test_fm27_shifted_match_cannot_borrow_profile_from_unconfirmed_neighbor(
+    former_club: bool,
+) -> None:
+    from tests.test_fm27_staff import person_block
+
+    def shifted(person_id: int, uid: int, profile: bytes = b"") -> bytes:
+        person = bytearray(staff_object_bytes(person_id=person_id, uid=uid, person_block=profile))
+        prefix = (
+            struct.pack("<IIII", 900, NORTHBRIDGE_UID, NORTHBRIDGE_TEAM_A, 0)
+            if former_club
+            else struct.pack("<I", 900)
+        )
+        person[87 : 91 + len(prefix)] = prefix + b"\xff" * 4
+        return bytes(person)
+
+    first = shifted(18, 810_018)
+    neighbor = shifted(16, 810_016, person_block("Borrowed Coach"))
+    closing = struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+
+    candidates = _fm27_candidates(first + neighbor + closing)
+    assert {row.uid for row in candidates}.isdisjoint({810_018, 810_016})
+
+
+def test_fm27_ordinary_staff_trailer_takes_priority_over_former_club_suffix() -> None:
+    from tests.test_fm27_staff import person_block
+
+    person = bytearray(
+        staff_object_bytes(person_id=18, uid=810_018, person_block=person_block("Example Coach"))
+    )
+    person[91:107] = struct.pack("<III", NORTHBRIDGE_UID, SOUTHPORT_TEAM, 0) + b"\xff" * 4
+    closing = struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+
+    candidates = _fm27_candidates(bytes(person) + closing)
+    assert any(row.uid == 810_018 and row.legal_name == "Example Coach" for row in candidates)
+
+
+@pytest.mark.parametrize("damage", [None, "kind", "duplicate", "count", "boundary", "non-nation"])
+def test_fm27_staff_candidate_reads_framed_nation_knowledge(damage: str | None) -> None:
+    from fmsave.export import record_to_dict
+    from tests.test_fm27_staff import person_block
+
+    person = bytearray(
+        staff_object_bytes(
+            person_id=18,
+            uid=810_018,
+            entries=((900, 1000),),
+            padding_before_contract=300,
+            person_block=person_block("Example Coach"),
+        )
+    )
+    count_at = 143
+    person[count_at - 2 : count_at] = b"\x01\x01"
+    struct.pack_into("<H", person, count_at, 2)
+    rows = bytearray()
+    for nation, raw_value in [(23, 75), (44, 100)]:
+        rows += struct.pack("<BII", 4, nation, 0)
+        rows += bytes(8) + b"\xff" * 8 + bytes([raw_value])
+        rows += packed_date(1, 2030) + b"\xff" * 8 + bytes(1)
+    if damage == "kind":
+        rows[0] = 5
+    elif damage == "duplicate":
+        struct.pack_into("<I", rows, 40, 23)
+    elif damage == "count":
+        struct.pack_into("<H", person, count_at, 0)
+    elif damage == "boundary":
+        struct.pack_into("<H", person, count_at, 500)
+    elif damage == "non-nation":
+        struct.pack_into("<I", rows, 40, 300)
+    person[count_at + 2 : count_at + 2 + len(rows)] = rows
+    closing = struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+    candidate = next(row for row in _fm27_candidates(bytes(person) + closing) if row.uid == 810_018)
+
+    expected = None
+    if damage in (None, "non-nation"):
+        expected = [{"nation_id": 23, "raw_knowledge": 75}]
+        if damage is None:
+            expected.append({"nation_id": 44, "raw_knowledge": 100})
+    assert record_to_dict(candidate, json_ready=True)["scouting_knowledge"] == expected
+    assert fmsave.field_status(fmsave.StaffCandidate, "scouting_knowledge") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Staff, "scouting_knowledge") == "unconfirmed"
+
+
+@pytest.mark.parametrize("valid_frame", [True, False])
+def test_fm27_staff_candidate_exports_owned_job_ratings(valid_frame: bool) -> None:
+    from fmsave.export import flat_rows
+    from tests.fixtures.game_db import CONTRACT_TAG
+    from tests.test_fm27_staff import person_block
+
+    profile = bytearray(person_block("Example Coach"))
+    profile[79:95] = bytes(range(1, 17))
+    if valid_frame:
+        profile[104:112] = CONTRACT_TAG * 2
+    person = staff_object_bytes(person_id=18, uid=810_018, person_block=bytes(profile))
+    closing = struct.pack("<III", 19, 810_019, 810_019) + bytes(32)
+    candidate = next(row for row in _fm27_candidates(person + closing) if row.uid == 810_018)
+
+    assert candidate.employment == "free_agent"
+    exported = next(flat_rows([candidate], fmsave.StaffCandidate))
+    if valid_frame:
+        assert candidate.job_ratings is not None
+        assert candidate.job_ratings.manager == 2
+        assert candidate.job_ratings.coach == 4
+        assert exported["job_ratings_coach"] == 4
+    else:
+        assert candidate.job_ratings is None
+        assert exported["job_ratings_coach"] is None
+    assert fmsave.field_status(fmsave.StaffCandidate, "job_ratings.coach") == "unconfirmed"
 
 
 @pytest.mark.parametrize("job", [16, 222], ids=["known-job", "unknown-job"])

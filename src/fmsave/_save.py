@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import os
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -48,10 +49,11 @@ from fmsave._layouts import (
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
-from fmsave._version import read_save_info, read_structured_summary
+from fmsave._version import read_save_metadata, read_structured_summary
 from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
+from fmsave.models.captaincy import Captaincy
 from fmsave.models.clubs import Club
 from fmsave.models.competition_objectives import CompetitionObjective
 from fmsave.models.competitions import Competition, Stage
@@ -112,6 +114,8 @@ from fmsave.readers.agent_contract_discussions import (
     read_agent_contract_discussions,
 )
 from fmsave.readers.board_requests import (
+    BOARD_REJECTION_NEWS_SCHEMA,
+    BOARD_REJECTION_NEWS_SECTION,
     BOARD_REQUESTS_SCHEMA,
     read_board_requests,
     read_competition_objectives,
@@ -218,9 +222,12 @@ from fmsave.readers.suspensions import (
     suspension_stats,
 )
 from fmsave.readers.tactics import (
+    CAPTAINCY_HUMANS_SCHEMAS,
+    CAPTAINCY_TACTICS_SCHEMA,
     build_selection_table,
     build_tactic_tables,
     find_tactics_layout,
+    read_captaincy,
     read_tactics_header,
     walk_tactic_blocks,
 )
@@ -453,7 +460,14 @@ class Save:
     are immutable, safe to share, and keep working after the Save is closed.
     """
 
-    __slots__ = ("_container_index", "_context", "_info", "_strict", "_warned_readers")
+    __slots__ = (
+        "_container_index",
+        "_context",
+        "_info",
+        "_simulation_date",
+        "_strict",
+        "_warned_readers",
+    )
 
     def __init__(
         self,
@@ -462,9 +476,11 @@ class Save:
         *,
         strict: bool = False,
         competition_names: FrozenMapping[int, str] = _EMPTY_COMPETITION_NAMES,
+        _simulation_date: datetime.date | None = None,
     ) -> None:
         self._container_index = container_index
         self._info = info
+        self._simulation_date = _simulation_date
         # Settled when the save is opened and never changed afterwards, which is what makes a
         # failed check safe to cache: the result cache remembers a build that raised the
         # library's own error and raises it again without rebuilding, so a reader that raised
@@ -703,9 +719,36 @@ class Save:
         team_ids = {team.team_id for team in teams}
         with context.section(MANAGER_MANAGER_SECTION) as data:
             rows = read_board_requests(
-                data, club_uid, selector, senior, team_ids, clock, info.file_name
+                data,
+                club_uid,
+                selector,
+                senior,
+                team_ids,
+                clock,
+                info.file_name,
+                time_slot=info.time_slot,
+                rejection_news=self._board_rejection_news,
             )
         return Table(rows, BoardRequest)
+
+    def _board_rejection_news(self) -> tuple[int, bytes] | None:
+        if (
+            self._info.section_schemas.get(BOARD_REJECTION_NEWS_SECTION)
+            != BOARD_REJECTION_NEWS_SCHEMA
+        ):
+            return None
+        layout = self._fm27_27_1_1_humans_layout()
+        if layout is None:
+            return None
+        try:
+            with self._context.section(HUMANS_SECTION) as humans:
+                owner = first_human(humans, layout, self._info.file_name)
+            if owner is None or owner[0] != 1 or owner[1] is None:
+                return None
+            with self._context.section(BOARD_REJECTION_NEWS_SECTION) as news:
+                return owner[1], news
+        except CorruptSaveError:
+            return None
 
     def competition_objectives(self) -> Table[CompetitionObjective]:
         """Saved competition objective definitions for the current managed club.
@@ -842,8 +885,10 @@ class Save:
         return find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
 
     def _has_agent_contract_discussion_scope(self) -> bool:
+        return self._has_single_managed_scope(self._fm27_27_1_1_humans_layout())
+
+    def _has_single_managed_scope(self, layout: HumansLayout | None) -> bool:
         try:
-            layout = self._fm27_27_1_1_humans_layout()
             if layout is None:
                 return False
             with self._context.section(HUMANS_SECTION) as humans:
@@ -1391,7 +1436,8 @@ class Save:
 
         The table gives the player, the borrowing and lending teams, and the status for bids
         awaiting a response. With `transfer_man` schema 36, it includes the playing and unused
-        monthly fees in the save's base currency. It shares a decode with `transfer_offers()`.
+        monthly fees in the save's base currency. FM27 build 27.1.1+2511875 also records the
+        playing and unused wage percentages. It shares a decode with `transfer_offers()`.
         A career with no matching bids returns an empty table.
 
         Raises:
@@ -1433,7 +1479,9 @@ class Save:
         ):
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
         with self._context.section(TRANSFER_SECTION) as data:
-            return read_active_transfer_bids(data, info.file_name)
+            return read_active_transfer_bids(
+                data, info.file_name, read_loan_wage_percentages=info.build == FM27_27_1_1_BUILD
+            )
 
     def _decode_transfer_offers(self) -> _TransferOfferTables:
         bids, loans = self._transfer_bids()
@@ -2257,10 +2305,10 @@ class Save:
         showed a budget well above it with almost none of it spent, so what the field is stays
         unnamed.
 
-        `month` is worked out from the save's own date rather than stored: the last row of a
-        club is the month before the save's month, which is the lag that put that club's two
-        oldest rows on the months its own screen labelled them with. Several useful figures are
-        arithmetic on these rows rather than fields: wage headroom is `wage_budget_weekly` less
+        `month` is worked out from the save clock. A save can show the last day of a month
+        while its simulation is still on the previous day. In that case the last row covers
+        the previous month. Several useful figures are arithmetic on these rows rather than
+        fields: wage headroom is `wage_budget_weekly` less
         `wage_payroll_weekly`, a yearly figure is a weekly one times 52, a club's latest month
         is its last row, and a club summary is its rows grouped by `club_uid`.
 
@@ -2297,11 +2345,12 @@ class Save:
         around an unsupported amount row. Strict mode raises `ReaderCheckError` if any row in
         an identified FM27 list is unreadable or has inferred dates.
 
-        `kind` carries a label for codes confirmed on the sponsorship screen for the save's
-        edition. Other codes read UNKNOWN and retain their raw number. Take a contract's length
+        `kind` carries a label for codes recognized by the save's layout. Other
+        codes read UNKNOWN and retain their raw number. Take a contract's length
         in years from `total_value / annual_value`, as the screen's Duration does, not from
         `start` and `end`. On one FM27 club the screen's total income was the sum of
-        `annual_value` over its running rows, except one unexpired kind 6 row it left out.
+        `annual_value` over its displayed running deals. An unexpired `OTHER_INCOME` deal
+        appeared in the editor and was absent from that panel.
         Money is a whole number in the save's base currency, as in `finances()`.
 
         Both readers share one decode and cache their results. On FM27, the sponsorship
@@ -2340,6 +2389,14 @@ class Save:
             self._store_reader_checks(checks)
         return tables.sponsorships
 
+    def _finance_month_label_clock(self, clock: datetime.date) -> datetime.date:
+        """Use the previous day's simulation clock when the displayed month-end is ahead."""
+        day = datetime.timedelta(days=1)
+        if (clock + day).day != 1:
+            return clock
+        previous_day = clock - day
+        return previous_day if self._simulation_date == previous_day else clock
+
     def _decode_finance_tables(self) -> _FinanceTables:
         context = self._context
         save_info = context.info
@@ -2353,6 +2410,7 @@ class Save:
         layouts = find_finance_layouts(
             save_info.section_schemas.get(GAME_DB_SECTION), save_info.build
         )
+        month_label_clock = self._finance_month_label_clock(clock)
         # One game_db borrow covers the club records, the club index and the managed club, so a
         # cold call decompresses that section once rather than once per reader.
         with context.section(GAME_DB_SECTION) as game_db:
@@ -2371,6 +2429,7 @@ class Save:
                 clock,
                 layouts.for_clubs(club_index),
                 has_managed_club,
+                month_label_clock=month_label_clock,
             )
             game_db_length = len(game_db)
         # Sponsorships depend on locating the finance chains, so a finance failure stops the
@@ -2408,6 +2467,8 @@ class Save:
         when a club record stores those ratings. Codes without a matched label retain their raw
         value as UNKNOWN. Missing ratings are None. `training_stadium_uid` joins the FM27
         Training Stadium to `stadiums()` and is None when the ground is unavailable.
+        `training_facilities` and `youth_facilities` are editor scores from 0 to 20 on FM27
+        27.1.1 when the club's rating can be identified. Missing grades are None.
 
         The table is read on the first call; later calls return the same table.
 
@@ -2460,6 +2521,7 @@ class Save:
                 layout,
                 has_managed_club,
                 stadium_uid_by_ordinal,
+                read_fm27_grades=save_info.build == FM27_27_1_1_BUILD and game_db_schema == 4000,
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)
@@ -2565,7 +2627,8 @@ class Save:
         """Return staff profiles and appointments by unambiguous person UID.
 
         Staff search includes readable profiles independently of club lists and contracts.
-        FM27 can infer free-agent status for some profiles. On FM26, a readable contract
+        FM27 can infer free-agent status for some profiles and includes Preferred Jobs
+        ratings when readable. On FM26, a readable contract
         can be an offer. FM26 profiles without a readable current contract have unknown
         employment. The table is decoded on demand and cached until the save closes.
         """
@@ -2788,6 +2851,72 @@ class Save:
             if track_reader_check:
                 self._store_reader_checks((check,))
         return Table(rows, SquadPlannerSlot)
+
+    def captaincy(self) -> Table[Captaincy]:
+        """The stored captain and vice-captain of the managed senior team.
+
+        Available for single-manager saves on FM26 26.1.0, 26.3.1, and 26.3.2 and FM27
+        27.0.0, 27.0.1, 27.1.0, and 27.1.1 with supported section schemas.
+        Returns no rows when the manager has no club or its senior team has no tactics block.
+        An unset or unresolved player assignment is None.
+        """
+        return self._context.cached("table:captaincy", self._read_captaincy)
+
+    def _captaincy_humans_layout(self) -> HumansLayout | None:
+        info = self._info
+        humans_schema = info.section_schemas.get(HUMANS_SECTION)
+        if (
+            humans_schema is None
+            or humans_schema != CAPTAINCY_HUMANS_SCHEMAS.get(info.build)
+            or info.section_schemas.get(TACTICS_SECTION) != CAPTAINCY_TACTICS_SCHEMA
+        ):
+            return None
+        return find_layout(HumansLayout, HUMANS_SECTION, humans_schema, info.build).layout
+
+    def _has_captaincy_scope(self) -> bool:
+        return self._has_single_managed_scope(self._captaincy_humans_layout())
+
+    def _read_captaincy(self) -> Table[Captaincy]:
+        context = self._context
+        info = self._info
+        humans_layout = self._captaincy_humans_layout()
+        schema = info.section_schemas.get(TACTICS_SECTION)
+        if humans_layout is None:
+            raise UnsupportedGameError(
+                f"captaincy has no supported layout for {info.game} build {info.build} "
+                f"with humans schema {info.section_schemas.get(HUMANS_SECTION)} "
+                f"and tactics schema {schema}"
+            )
+        with context.section(HUMANS_SECTION) as humans:
+            owner = first_human(humans, humans_layout, info.file_name)
+            if owner is None:
+                return Table((), Captaincy)
+            if owner[0] != 1:
+                raise UnsupportedGameError("captaincy requires one human manager")
+            if owner[1] is None:
+                return Table((), Captaincy)
+            layout = find_tactics_layout(schema, info.build)
+            with context.section(GAME_DB_SECTION), context.section(TACTICS_SECTION) as tactics:
+                managed = self.managed_clubs()
+                if not managed:
+                    return Table((), Captaincy)
+                uid = managed[0].club_uid
+                teams = context.club_index().club_by_uid[uid].teams
+                senior = next(
+                    (team for team in teams if team.slot == 0 and not team.is_affiliate), None
+                )
+                if senior is None:
+                    return Table((), Captaincy)
+                row = read_captaincy(
+                    tactics,
+                    layout,
+                    info.file_name,
+                    uid,
+                    senior.team_id,
+                    owner[1],
+                    context.player_records(),
+                )
+        return Table(() if row is None else (row,), Captaincy)
 
     def tactics(self) -> Table[Tactic]:
         """Every tactic the manager's teams store, by team and then in stored order.
@@ -3490,6 +3619,8 @@ class Save:
                 person_layout,
                 contract_layout,
                 save_info.file_name,
+                has_individual_training=save_info.game == "FM27" and game_db_schema == 4000,
+                has_verified_training_intensity=save_info.build == FM27_27_1_1_BUILD,
             )
             suspension_layout = find_layout(
                 SuspensionLayout, GAME_DB_SECTION, game_db_schema, save_info.build
@@ -3712,10 +3843,11 @@ def open_save(
     # of opening a save.
     names = _normalized_competition_names(competition_names)
     container_index = read_index(path)
-    info = read_save_info(container_index)
+    info, simulation_date = read_save_metadata(container_index)
     return Save(
         container_index,
         info,
         strict=strict,
         competition_names=names,
+        _simulation_date=simulation_date,
     )

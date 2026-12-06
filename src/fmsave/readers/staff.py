@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, cast
 
+from fmsave._errors import CorruptSaveError
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import (
     ContractLayout,
@@ -48,6 +49,7 @@ from fmsave.models.staff import (
     StaffJobRatings,
     StaffList,
     StaffPreferences,
+    StaffScoutingKnowledge,
 )
 from fmsave.readers._common import GAME_DB_SECTION, HUMANS_SECTION, build_gap_padded_struct
 from fmsave.readers.clubs import ClubIndex
@@ -67,7 +69,7 @@ from fmsave.readers.contracts import (
 )
 from fmsave.readers.managed import first_human
 from fmsave.readers.names import NamePools
-from fmsave.readers.persons import PersonTuple, build_person_block_decoder
+from fmsave.readers.persons import PersonBlockDecoder, PersonTuple, build_person_block_decoder
 from fmsave.readers.player_scan import ClosingPersonHeader, PlayerRecords, closing_person_header
 
 _UINT32 = struct.Struct("<I")
@@ -128,8 +130,17 @@ class StaffLayouts:
 def find_staff_layouts(section_schemas: Mapping[str, int], build: str) -> StaffLayouts:
     """Look up every layout the staff reader needs, falling back to the build."""
     game_db_schema = section_schemas.get(GAME_DB_SECTION)
+    match = find_layout(StaffLayout, GAME_DB_SECTION, game_db_schema, build)
+    staff = match.layout
+    if match.source_schema != game_db_schema:
+        staff = replace(
+            staff,
+            candidate_block_trailer_gap=0,
+            candidate_former_club_trailer=False,
+            scouting_knowledge_offset_from_ability=None,
+        )
     return StaffLayouts(
-        staff=find_layout(StaffLayout, GAME_DB_SECTION, game_db_schema, build).layout,
+        staff=staff,
         contracts=find_layout(ContractLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         person_blocks=find_layout(PersonBlockLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         team_lists=find_layout(TeamListLayout, GAME_DB_SECTION, game_db_schema, build).layout,
@@ -931,12 +942,23 @@ def _read_ability_block(
 
 
 def _read_job_ratings(
-    game_db: bytes, prefix_start: int, person_start: int | None, layouts: StaffLayouts
+    game_db: bytes,
+    header: int,
+    contract_tag: int | None,
+    person_start: int | None,
+    layouts: StaffLayouts,
 ) -> StaffJobRatings | None:
     """Read the ratings only in the framed prefix of an accepted staff person block."""
     relative = layouts.staff.job_ratings_offset_from_person
     if relative is None or person_start is None:
         return None
+    prefix_start = header
+    if contract_tag is not None:
+        contract = layouts.contracts
+        prefix_start = contract_tag + max(
+            contract.wage_offset + _UINT32.size,
+            contract.selector_offset + (layouts.staff.offer_marker_offset or 0) + len(contract.tag),
+        )
     start = person_start + relative
     if (
         start < prefix_start
@@ -947,6 +969,49 @@ def _read_job_ratings(
     slots = (7, 6, 15, 11, 4, 14, 9, 12, 1, 2, 3, 10, 5, 13)
     ratings = tuple(value if value <= 20 else None for value in (game_db[start + i] for i in slots))
     return StaffJobRatings(*ratings) if any(value is not None for value in ratings) else None
+
+
+def _read_scouting_knowledge(
+    game_db: bytes, header: int, end: int, block: _AbilityBlock, layout: StaffLayout
+) -> tuple[StaffScoutingKnowledge, ...] | None:
+    """Read a complete list of nation knowledge before the accepted person's boundary."""
+    relative = layout.scouting_knowledge_offset_from_ability
+    if relative is None:
+        return None
+    count_at = (
+        header
+        + layout.ability_base_offset
+        + layout.entry_bytes * block.unknown[_ENTRY_COUNT_KEY]
+        + relative
+    )
+    start = count_at + _UINT16.size
+    if start >= end or game_db[count_at - 2 : count_at] != b"\x01\x01":
+        return None
+    count = _UINT16.unpack_from(game_db, count_at)[0]
+    entry_bytes = 39
+    stop = start + count * entry_bytes
+    if count == 0 or stop >= end or game_db[stop] != 0:
+        return None
+    rows: list[StaffScoutingKnowledge] = []
+    nation_ids: set[int] = set()
+    for offset in range(start, stop, entry_bytes):
+        nation_id = _UINT32.unpack_from(game_db, offset + 1)[0]
+        raw_knowledge = game_db[offset + 25]
+        if (
+            not game_db.startswith(b"\x04", offset)
+            or not game_db.startswith(bytes(4), offset + 5)
+            or not game_db.startswith(b"\xff" * 8, offset + 17)
+            or not game_db.startswith(b"\xff" * 8, offset + 30)
+            or raw_knowledge > 100
+        ):
+            return None
+        if nation_id >= layout.scouting_knowledge_nation_count:
+            continue
+        if nation_id in nation_ids:
+            return None
+        nation_ids.add(nation_id)
+        rows.append(StaffScoutingKnowledge(nation_id, raw_knowledge))
+    return tuple(rows) if rows else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -961,6 +1026,7 @@ class _PersonObject:
     person: PersonTuple | None
     block: _AbilityBlock | None
     job_ratings: StaffJobRatings | None
+    scouting_knowledge: tuple[StaffScoutingKnowledge, ...] | None
 
 
 def _next_header_after(headers: Sequence[int], header: int) -> int | None:
@@ -977,14 +1043,16 @@ def _closing_header(
     next_header: int | None,
     layout: StaffLayout,
     ambiguous_headers: frozenset[int],
+    *,
+    limit: int | None = None,
 ) -> ClosingPersonHeader | None:
     """The database Unique ID and any validated closing offset for this person.
 
     The next known header limits the search window. Its UID helps disambiguate matches.
     """
     search_start = header + layout.kind_offset + 1
-    if next_header is None:
-        search_end = len(game_db)
+    if next_header is None or (limit is not None and next_header > limit):
+        search_end = len(game_db) if limit is None else limit
         uid_ceiling = None
     elif next_header in ambiguous_headers:
         search_end = next_header
@@ -1211,12 +1279,6 @@ def read_staff(
     codes_in_set = 0
     block_40_in_range = 0
     persons_with_block = 0
-    contract_fields_end = max(
-        layouts.contracts.wage_offset + _UINT32.size,
-        layouts.contracts.selector_offset
-        + (staff_layout.offer_marker_offset or 0)
-        + len(layouts.contracts.tag),
-    )
     for person_id in sorted(row_persons):
         header = header_by_person[person_id]
         header_values = _header_values(game_db, header, _header_reader(staff_layout), staff_layout)
@@ -1272,11 +1334,15 @@ def read_staff(
                 if is_human_manager
                 else _read_job_ratings(
                     game_db,
-                    header if tag_offset is None else tag_offset + contract_fields_end,
+                    header,
+                    tag_offset,
                     person_decoder.last_block_start,
                     layouts,
                 )
             ),
+            scouting_knowledge=None
+            if block is None or closing_offset is None or person is None
+            else _read_scouting_knowledge(game_db, header, closing_offset, block, staff_layout),
         )
 
     roles = _row_roles(game_db, rows_by_club_and_person, no_contract.roles, layouts)
@@ -1546,6 +1612,7 @@ def _build_rows(
                     else CodedValue.from_raw(StaffJob, secondary_job_code)
                 ),
                 job_ratings=person_object.job_ratings,
+                scouting_knowledge=person_object.scouting_knowledge,
             )
         )
     return tuple(rows)
@@ -1590,23 +1657,43 @@ def _candidate_signature(layout: StaffLayout) -> re.Pattern[bytes]:
     sentinel = re.escape(bytes((layout.sentinel_value,)))
     first_preferences = _byte_class(layout.preference_range[1]) + b"{2}"
     gap = layout.block_40_offset + layout.block_40_count - layout.sentinel_offset - 3
+    trailer = re.escape(layout.candidate_block_trailer)
+    # Prefer the ordinary trailer when later bytes also look like a shifted trailer.
+    prefixes = [b""]
+    if layout.candidate_block_trailer_gap:
+        prefixes.append(b"." * layout.candidate_block_trailer_gap)
+    if layout.candidate_former_club_trailer:
+        prefixes.append(b".{4}(?P<former_club>.{8})\x00{4}")
+    if len(prefixes) > 1:
+        trailer = b"(?:" + b"|".join(prefixes) + b")" + trailer
     return re.compile(
-        sentinel + first_preferences + b"." * gap + re.escape(layout.candidate_block_trailer),
+        sentinel + first_preferences + b"." * gap + trailer,
         re.DOTALL,
     )
 
 
 def _independent_headers(
     game_db: bytes, club_index: ClubIndex, layout: StaffLayout
-) -> Iterator[tuple[int, int]]:
-    """Yield (person id, header) for structurally identifiable staff objects."""
+) -> Iterator[tuple[int, int, bool]]:
+    """Yield (person id, header, shifted trailer) for structurally identifiable staff objects."""
     if not layout.candidate_block_trailer:
         return
     reader = _header_reader(layout)
     closed_clubs = club_index.record_spans[:-1]
     club_starts = [span.record_start for span in closed_clubs]
     for match in _candidate_signature(layout).finditer(game_db):
+        if (
+            layout.candidate_former_club_trailer
+            and (former_club := match.start("former_club")) >= 0
+        ):
+            club_uid = _UINT32.unpack_from(game_db, former_club)[0]
+            team_id = _UINT32.unpack_from(game_db, former_club + _UINT32.size)[0]
+            owner = club_index.team_to_club.get(team_id)
+            if owner is None or owner[0] != club_uid:
+                continue
         ability = match.start() - layout.sentinel_offset
+        trailer_at = ability + layout.block_40_offset + layout.block_40_count
+        shifted = not game_db.startswith(layout.candidate_block_trailer, trailer_at)
         header = ability - layout.ability_base_offset
         entry_start = header + layout.entry_count_offset + 2
         for count in range(256):
@@ -1622,11 +1709,11 @@ def _independent_headers(
                 club_position = bisect_right(club_starts, header) - 1
                 inside_club = club_position >= 0 and header < closed_clubs[club_position].record_end
                 if person_id < layout.discovery_selector_maximum and not inside_club:
-                    block, _slots_ok, _codes_ok, _further_ok = _read_ability_block(
+                    block, slots_ok, _codes_ok, further_ok = _read_ability_block(
                         game_db, header, layout
                     )
-                    if block is not None:
-                        yield person_id, header
+                    if block is not None and (not shifted or (slots_ok and further_ok)):
+                        yield person_id, header, shifted
             # Walk backwards over complete entries only. This keeps the work per match
             # bounded by the object's entry count, with a stop at the first non-entry.
             entry_start -= layout.entry_bytes
@@ -1640,6 +1727,54 @@ def _independent_headers(
             ):
                 break
             header -= layout.entry_bytes
+
+
+def _confirmed_shifted_headers(
+    game_db: bytes,
+    possible: set[tuple[int, int]],
+    boundaries: Sequence[int],
+    ambiguous_headers: frozenset[int],
+    layout: StaffLayout,
+    decoder: PersonBlockDecoder,
+) -> Iterator[tuple[int, int, int, ClosingPersonHeader]]:
+    """Corroborate shifted matches before they can affect established identities or ranges."""
+    for person_id, header in possible:
+        end = min(header + layout.list_only_block_search_bytes, len(game_db))
+        next_header = _next_header_after(boundaries, header)
+        uid = _UINT32.unpack_from(game_db, header + layout.uid_offset)[0]
+        closing = _closing_header(
+            game_db,
+            person_id,
+            header,
+            uid,
+            next_header,
+            layout,
+            ambiguous_headers,
+            limit=end,
+        )
+        if closing is None or closing.offset is None:
+            continue
+        start, end = _person_block_window(game_db, header, None, closing.offset, layout)
+        try:
+            person = decoder.decode(game_db, start, end)
+        except CorruptSaveError:
+            continue
+        if person is not None:
+            yield header, person_id, uid, closing
+
+
+def _ambiguous_candidate_headers(
+    persons: Sequence[tuple[int, int, int, int]],
+    listed_ambiguities: set[int],
+    player_ambiguities: frozenset[int],
+) -> frozenset[int]:
+    ids = Counter(person_id for _header, person_id, _uid, _kind in persons)
+    uids = Counter(uid for _header, _person_id, uid, _kind in persons)
+    return player_ambiguities | {
+        header
+        for header, person_id, uid, _kind in persons
+        if ids[person_id] > 1 or uids[uid] > 1 or person_id in listed_ambiguities
+    }
 
 
 def _candidate_appointments(
@@ -1813,7 +1948,10 @@ def read_staff_candidates(
     )
     listed_pairs, _, _ = read_staff_lists(game_db, club_index, player_records, layout)
     listed_person_ids = {person_id for _club_uid, person_id in listed_pairs}
-    independent = set(_independent_headers(game_db, club_index, layout))
+    independent: set[tuple[int, int]] = set()
+    shifted_headers: set[tuple[int, int]] = set()
+    for person_id, header, shifted in _independent_headers(game_db, club_index, layout):
+        (shifted_headers if shifted else independent).add((person_id, header))
     known_ids = {person_id for person_id, _header in linked | independent}
     linked.update(pair for pair in independent if pair[0] in listed_person_ids)
     ambiguous_ids: set[int] = set()
@@ -1832,32 +1970,62 @@ def read_staff_candidates(
 
     player_id_set = set(player_records.pindexes)
     player_uid_set = set(player_records.uids)
-    headers = linked | independent
+    player_header_offset = player_records.layout.pindex_offset
+    player_headers = {offset + player_header_offset for offset in player_records.record_offsets}
+    player_ambiguities = frozenset(
+        player_records.record_offsets[position] + player_header_offset
+        for position in player_records.ambiguous_positions
+    )
     reader = _header_reader(layout)
     persons: list[tuple[int, int, int, int]] = []
-    for person_id, header in headers:
+    for person_id, header in linked | independent:
         values = _header_values(game_db, header, reader, layout)
         if values is not None:
             uid, kind = values
             persons.append((header, person_id, uid, kind))
-    ids = Counter(person_id for _header, person_id, _uid, _kind in persons)
-    uids = Counter(uid for _header, _person_id, uid, _kind in persons)
-    player_header_offset = player_records.layout.pindex_offset
-    boundaries = sorted(
-        {header for header, _person_id, _uid, _kind in persons}
-        | {offset + player_header_offset for offset in player_records.record_offsets}
-    )
-    ambiguous_headers = frozenset(
-        {
-            header
-            for header, person_id, uid, _kind in persons
-            if ids[person_id] > 1 or uids[uid] > 1 or person_id in ambiguous_ids
-        }
-        | {
-            player_records.record_offsets[position] + player_header_offset
-            for position in player_records.ambiguous_positions
-        }
-    )
+    ambiguous_headers = _ambiguous_candidate_headers(persons, ambiguous_ids, player_ambiguities)
+    shifted_closings: dict[int, ClosingPersonHeader] = {}
+    if shifted_headers:
+        # A plausible neighbor can bound a shifted object even if it cannot supply its own row.
+        shifted_boundaries = sorted(
+            player_headers | {header for _, header in linked | independent | shifted_headers}
+        )
+        eligible_shifted: set[tuple[int, int]] = set()
+        conflicting_shifted: set[int] = set()
+        for person_id, header in shifted_headers - linked:
+            uid = _UINT32.unpack_from(game_db, header + layout.uid_offset)[0]
+            if person_id in player_id_set or uid in player_uid_set or person_id in ambiguous_ids:
+                if header not in player_headers:
+                    conflicting_shifted.add(header)
+            else:
+                eligible_shifted.add((person_id, header))
+        shifted_persons: list[tuple[int, int, int, int]] = []
+        for header, person_id, uid, closing in _confirmed_shifted_headers(
+            game_db,
+            eligible_shifted,
+            shifted_boundaries,
+            ambiguous_headers | conflicting_shifted,
+            layout,
+            person_decoder,
+        ):
+            shifted_closings[header] = closing
+            shifted_persons.append((header, person_id, uid, layout.staff_kind))
+        if shifted_persons:
+            ambiguous_headers = _ambiguous_candidate_headers(
+                persons + shifted_persons, ambiguous_ids, player_ambiguities
+            )
+            # A closing becomes unusable if its neighbor's identity conflicts after discovery.
+            shifted_closings = {
+                header: closing
+                for header, closing in shifted_closings.items()
+                if closing.offset not in ambiguous_headers
+            }
+            persons.extend(person for person in shifted_persons if person[0] in shifted_closings)
+            if len(shifted_closings) != len(shifted_persons):
+                ambiguous_headers = _ambiguous_candidate_headers(
+                    persons, ambiguous_ids, player_ambiguities
+                )
+    boundaries = sorted({header for header, _person_id, _uid, _kind in persons} | player_headers)
 
     rows: list[StaffCandidate] = []
     for header, person_id, uid, kind in sorted(persons):
@@ -1867,30 +2035,20 @@ def read_staff_candidates(
         is_human = kind == layout.human_kind
         # The human object can be large. Ordinary discovery never searches farther than
         # the configured person window for an independent object's closing header.
-        ceiling = next_header
-        if not is_human:
-            limit = min(header + layout.list_only_block_search_bytes, len(game_db))
-            if ceiling is None or ceiling > limit:
-                ceiling = None
-            closing_search_end = limit if ceiling is None else ceiling + _UINT32.size
-        else:
-            closing_search_end = len(game_db) if ceiling is None else ceiling + _UINT32.size
-        next_values = (
-            None
-            if ceiling is None or ceiling in ambiguous_headers
-            else _header_values(game_db, ceiling, reader, layout)
-        )
-        if ceiling in ambiguous_headers:
-            closing_search_end = ceiling
-        closing = closing_person_header(
-            game_db,
-            person_id,
-            header + reader.extent,
-            closing_search_end,
-            uid,
-            None if next_values is None else next_values[0],
-            allocated_uid_minimum=layout.allocated_uid_minimum,
-        )
+        closing = shifted_closings.get(header)
+        if closing is None:
+            closing = _closing_header(
+                game_db,
+                person_id,
+                header,
+                uid,
+                next_header,
+                layout,
+                ambiguous_headers,
+                limit=None
+                if is_human
+                else min(header + layout.list_only_block_search_bytes, len(game_db)),
+            )
         closing_offset = None if closing is None else closing.offset
         if closing_offset is None and (person_id, header) not in linked:
             continue
@@ -1903,6 +2061,7 @@ def read_staff_candidates(
             object_end = min(object_end, header + layout.contract_header_search_bytes)
         person: PersonTuple | None = None
         appointments: tuple[StaffAppointment, ...] = ()
+        last_tag: int | None = None
         # A selector can support a person's header without establishing where their object
         # ends. A validated closing header or the next accepted person in sequence bounds
         # the fields owned by this person.
@@ -1978,6 +2137,14 @@ def read_staff_candidates(
                 preferences=None if block is None else block.preferences,
                 employment=employment,
                 appointments=appointments,
+                job_ratings=None
+                if is_human or person is None
+                else _read_job_ratings(
+                    game_db, header, last_tag, person_decoder.last_block_start, layouts
+                ),
+                scouting_knowledge=None
+                if block is None or person is None
+                else _read_scouting_knowledge(game_db, header, object_end, block, layout),
             )
         )
     return tuple(rows)

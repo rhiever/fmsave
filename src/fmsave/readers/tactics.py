@@ -29,6 +29,7 @@ from fmsave._errors import ReaderCheckError, UnsupportedGameError
 from fmsave._frozen import FrozenMapping
 from fmsave._layouts import TacticsLayout, find_layout
 from fmsave._reader_stats import SelectionStats, TacticStats
+from fmsave.models.captaincy import Captaincy
 from fmsave.models.common import CodedValue
 from fmsave.models.players import Player
 from fmsave.models.tactics import (
@@ -48,6 +49,16 @@ from fmsave.table import Table
 _UINT8 = struct.Struct("<B")
 _UINT16 = struct.Struct("<H")
 _UINT32 = struct.Struct("<I")
+CAPTAINCY_TACTICS_SCHEMA = 26
+CAPTAINCY_HUMANS_SCHEMAS = {
+    "26.1.0+2245540": 21,
+    "26.3.1+2314564": 21,
+    "26.3.2+2329565": 21,
+    "27.0.0+2486695": 24,
+    "27.0.1+2494687": 24,
+    "27.1.0+2505117": 24,
+    "27.1.1+2511875": 24,
+}
 _UNIT_WORD_BITS = 32
 _UNIT_WORD_MASK = (1 << _UNIT_WORD_BITS) - 1
 # How many leading bytes the tactic signatures share before the bytes that tell their
@@ -363,6 +374,8 @@ class _SelectionPart:
     slots: tuple[int, ...]
     tactic_count: int
     end: int
+    captain_order: tuple[int, ...] = field(repr=False)
+    captain_selector: int = field(repr=False)
     count_flagged: bool = False
 
 
@@ -407,18 +420,22 @@ def _read_selection_part(
     cursor = _expect_bytes(
         section, cursor, layout.selection_end_marker, file_name, "a selection's end marker"
     )
-    for list_name in ("the first selector list", "the second selector list"):
-        one_list, cursor = _read_selector_list(
-            section, cursor, block_end, layout, file_name, list_name
-        )
-        selectors.extend(one_list)
+    captain_order, cursor = _read_selector_list(
+        section, cursor, block_end, layout, file_name, "the first selector list"
+    )
+    selectors.extend(captain_order)
+    second_list, cursor = _read_selector_list(
+        section, cursor, block_end, layout, file_name, "the second selector list"
+    )
+    selectors.extend(second_list)
     if cursor + _UINT8.size + _UINT32.size > block_end:
         raise _too_short(file_name, "a block's single selector")
     if section[cursor] != layout.list_item_lead_byte:
         raise layout_mismatch(
             file_name, "a block's single selector is not led as fmsave expects", TACTICS_SECTION
         )
-    selectors.append(_UINT32.unpack_from(section, cursor + _UINT8.size)[0])
+    (captain_selector,) = _UINT32.unpack_from(section, cursor + _UINT8.size)
+    selectors.append(captain_selector)
     cursor += _UINT8.size + _UINT32.size
     # The observed marker variants introduce the same counted selector lists. Accept
     # only a known marker, then validate every list and the following order marker.
@@ -475,7 +492,55 @@ def _read_selection_part(
         ),
         tactic_count,
         cursor + _UINT16.size,
+        captain_order,
+        captain_selector,
         count_flagged,
+    )
+
+
+def read_captaincy(
+    section: bytes,
+    layout: TacticsLayout,
+    file_name: str,
+    club_uid: int,
+    team_id: int,
+    manager_selector: int,
+    players: PlayerRecords,
+) -> Captaincy | None:
+    """Resolve the first two assignments when the separate captain selector agrees."""
+    header_selector, declared_blocks = read_tactics_header(section, layout, file_name)
+    if header_selector != manager_selector:
+        raise layout_mismatch(file_name, "the tactics manager does not match", TACTICS_SECTION)
+    marker = _UINT32.pack(team_id) + layout.block_marker
+    start = section.find(marker, layout.first_block_offset)
+    if start >= 0 and section.find(marker, start + 1) >= 0:
+        raise layout_mismatch(file_name, "the senior team's tactics are ambiguous", TACTICS_SECTION)
+    starts = _stored_block_starts(section, layout, file_name)
+    selection = None
+    if start >= 0:
+        block_end = next((at for at in starts if at > start), len(section))
+        selection = _read_selection_part(section, start, block_end, layout, file_name)
+    if len(starts) != declared_blocks or (starts and starts[0] != layout.first_block_offset):
+        raise layout_mismatch(file_name, "the tactics block count does not match", TACTICS_SECTION)
+    if selection is None:
+        return None
+    order = selection.captain_order
+    captain = selection.captain_selector
+    if not order or captain != order[0] or captain in (0, MISSING_REFERENCE):
+        return Captaincy(club_uid, team_id, None, None)
+
+    captain_position = players.position_by_pindex.get(captain - 1)
+    vice = order[1] if len(order) > 1 else MISSING_REFERENCE
+    vice_position = (
+        None
+        if vice in (0, MISSING_REFERENCE, captain)
+        else players.position_by_pindex.get(vice - 1)
+    )
+    return Captaincy(
+        club_uid,
+        team_id,
+        None if captain_position is None else players.uids[captain_position],
+        None if vice_position is None else players.uids[vice_position],
     )
 
 

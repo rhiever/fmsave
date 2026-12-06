@@ -143,6 +143,12 @@ Export pending and in-progress FM27 board requests for your club.
 fmsave export career.fm board-requests --managed-club --format json
 ```
 
+Export saved captaincy assignments for your senior team on supported FM26 and FM27 builds.
+
+```console
+fmsave export career.fm captaincy --managed-club --format json
+```
+
 Export stored competition objectives with verified kinds for your club on the supported
 single-manager FM27 build.
 
@@ -243,4 +249,8 @@ Each row has the player, the borrowing and lending team IDs, and the submitted s
 names and UIDs are populated when the teams resolve to clubs. With `transfer_man` schema 36,
 `playing_monthly_fee` gives the monthly fee when the player is used, and `unused_monthly_fee`
 gives the monthly fee when the player goes unused. Both amounts use the save's base currency.
+On FM27 build `27.1.1+2511875` with schema 36, `playing_wage_percent` and
+`unused_wage_percent` give the share of the player's wage the borrowing club offered to pay.
+The game stores both an unspecified contribution and a selected `0%` contribution as `0`.
+When the other club counters, the original bid leaves this table.
 An empty table means the reader found no matching bids.

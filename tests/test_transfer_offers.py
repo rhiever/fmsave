@@ -266,6 +266,8 @@ def _loan_bid(
     lender: int = 71002,
     playing_monthly_fee: int = 24_630,
     unused_monthly_fee: int = 71_900,
+    playing_wage_percent: int = 0,
+    unused_wage_percent: int = 0,
 ) -> bytes:
     row = bytearray(205)
     row[:3] = b"\x03\x14\x00"
@@ -276,6 +278,8 @@ def _loan_bid(
     pack_into("<I", row, 21, ordinal)
     row[29] = status
     pack_into("<I", row, 69, lender)
+    pack_into("<H", row, 162, playing_wage_percent)
+    pack_into("<H", row, 168, unused_wage_percent)
     pack_into("<I", row, 174, unused_monthly_fee)
     return bytes(row)
 
@@ -429,7 +433,24 @@ def test_loan_offer_table_pickled_by_v0_16_exports_the_missing_fee_as_none() -> 
         "status_code": [0],
         "playing_monthly_fee": [2400],
         "unused_monthly_fee": [None],
+        "playing_wage_percent": [None],
+        "unused_wage_percent": [None],
     }
+
+
+def test_loan_offer_table_pickled_by_v0_17_keeps_both_fees_and_lacks_wage_percentages() -> None:
+    # Pickle protocol 4 output from fmsave v0.17 for a fictional one-row table.
+    data = bytes.fromhex(
+        "800495da000000000000008c0c666d736176652e7461626c65948c055461626c659493948c1d666d736176652e"
+        "6d6f64656c732e7472616e736665725f6f6666657273948c094c6f616e4f666665729493942981945d94284b04"
+        "4b5b8c0c416c6578204578616d706c65944b474b518c0e4e6f727468627269646765204643944b484e4e8c1466"
+        "6d736176652e6d6f64656c732e636f6d6d6f6e948c0a436f64656456616c75659493942981945d942868038c13"
+        "5472616e736665724f666665725374617475739493944b00859452944b0065624d60094d681065628594680586"
+        "9452942e"
+    )
+    (offer,) = pickle_loads(data)
+    assert (offer.playing_monthly_fee, offer.unused_monthly_fee) == (2400, 4200)
+    assert offer.playing_wage_percent is offer.unused_wage_percent is None
 
 
 def test_save_joins_and_exports_managed_submitted_loan_offers(
@@ -439,12 +460,21 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
 
     path = _career(
         tmp_path,
+        build="27.1.1+2511875",
         loans=(
-            _loan_bid(5, borrower=71002, lender=71003),
+            _loan_bid(
+                5, borrower=71002, lender=71003, playing_wage_percent=130, unused_wage_percent=70
+            ),
             _loan_bid(6, status=2),
             _loan_bid(7, status=5),
             _loan_bid(8, borrower=71001, lender=71003),
-            _loan_bid(9, borrower=94521, playing_monthly_fee=0, unused_monthly_fee=0),
+            _loan_bid(
+                9,
+                borrower=94521,
+                playing_monthly_fee=0,
+                unused_monthly_fee=0,
+                unused_wage_percent=0xFFFF,
+            ),
             _loan_bid(10, selector=102),
             _loan_bid(11, borrower=0xFFFFFFFF),
             _loan_bid(12, borrower=71002, lender=0xFFFFFFFF),
@@ -454,10 +484,10 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     actual_read = save_module.read_active_transfer_bids
     reads = 0
 
-    def counted_read(data: bytes, file_name: str):
+    def counted_read(data: bytes, file_name: str, *, read_loan_wage_percentages: bool):
         nonlocal reads
         reads += 1
-        return actual_read(data, file_name)
+        return actual_read(data, file_name, read_loan_wage_percentages=read_loan_wage_percentages)
 
     monkeypatch.setattr(save_module, "read_active_transfer_bids", counted_read)
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
@@ -476,6 +506,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         assert incoming.status.raw == 0
         assert incoming.playing_monthly_fee == 24_630
         assert incoming.unused_monthly_fee == 71_900
+        assert (incoming.playing_wage_percent, incoming.unused_wage_percent) == (130, 70)
         assert (outgoing.id, outgoing.borrower_team_id, outgoing.lender_club_uid) == (
             9,
             94521,
@@ -484,6 +515,7 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         assert outgoing.borrower_club_uid is outgoing.borrower_club_name is None
         assert outgoing.playing_monthly_fee == 0
         assert outgoing.unused_monthly_fee == 0
+        assert (outgoing.playing_wage_percent, outgoing.unused_wage_percent) == (0, None)
         assert pickle_loads(pickle_dumps(loans)) == loans
         assert save.loan_offers() is loans
         validation = fmsave.validate_save(save)
@@ -509,16 +541,27 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
         "status_code": 0,
         "playing_monthly_fee": 24_630,
         "unused_monthly_fee": 71_900,
+        "playing_wage_percent": 130,
+        "unused_wage_percent": 70,
     }
     assert partial["borrower_club_name"] is None
     assert partial["playing_monthly_fee"] == 0
     assert partial["unused_monthly_fee"] == 0
+    assert partial["playing_wage_percent"] == 0
+    assert partial["unused_wage_percent"] is None
     assert cli.main(["export", str(path), "loan-offers", "--managed-club", "--format", "csv"]) == 0
     csv_rows = DictReader(StringIO(capsys.readouterr().out))
     assert csv_rows.fieldnames == list(prime)
     assert [
-        (row["status"], row["playing_monthly_fee"], row["unused_monthly_fee"]) for row in csv_rows
-    ] == [("submitted", "24630", "71900"), ("submitted", "0", "0")]
+        (
+            row["status"],
+            row["playing_monthly_fee"],
+            row["unused_monthly_fee"],
+            row["playing_wage_percent"],
+            row["unused_wage_percent"],
+        )
+        for row in csv_rows
+    ] == [("submitted", "24630", "71900", "130", "70"), ("submitted", "0", "0", "0", "")]
 
 
 @pytest.mark.parametrize(
@@ -538,7 +581,12 @@ def test_loan_field_verification_requires_the_observed_build_and_schema(
     playing_fee: int | None,
     unused_fee: int | None,
 ) -> None:
-    path = _career(tmp_path, build=build, loans=(_loan_bid(5),), transfer_schema=transfer_schema)
+    path = _career(
+        tmp_path,
+        build=build,
+        loans=(_loan_bid(5, playing_wage_percent=30, unused_wage_percent=60),),
+        transfer_schema=transfer_schema,
+    )
     with pytest.warns(fmsave.UnknownBuildWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save:
@@ -546,12 +594,17 @@ def test_loan_field_verification_requires_the_observed_build_and_schema(
         assert offer.status.label == fmsave.TransferOfferStatus.SUBMITTED
         assert offer.playing_monthly_fee == playing_fee
         assert offer.unused_monthly_fee == unused_fee
+        assert (offer.playing_wage_percent, offer.unused_wage_percent) == (
+            (30, 60) if status == "verified" else (None, None)
+        )
         validation = fmsave.validate_save(save)
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 1)
         assert validation.field_statuses["LoanOffer.status"] == status
         assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == status
         assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == status
+        assert validation.field_statuses["LoanOffer.playing_wage_percent"] == status
+        assert validation.field_statuses["LoanOffer.unused_wage_percent"] == status
 
 
 def test_empty_loan_table_leaves_loan_fields_unconfirmed(tmp_path: Path) -> None:
@@ -565,6 +618,8 @@ def test_empty_loan_table_leaves_loan_fields_unconfirmed(tmp_path: Path) -> None
         assert validation.field_statuses["LoanOffer.status"] == "unconfirmed"
         assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == "unconfirmed"
         assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == "unconfirmed"
+        assert validation.field_statuses["LoanOffer.playing_wage_percent"] == "unconfirmed"
+        assert validation.field_statuses["LoanOffer.unused_wage_percent"] == "unconfirmed"
 
 
 @pytest.mark.parametrize(

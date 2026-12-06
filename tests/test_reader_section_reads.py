@@ -83,6 +83,7 @@ READER_SECTION_READS: dict[str, tuple[dict[str, int], int]] = {
     "tactics": ({GAME_DB: 1, HUMANS: 1, SAVE_SUMMARY: 1, TACTICS: 1}, 0),
     "set_pieces": ({GAME_DB: 1, HUMANS: 1, SAVE_SUMMARY: 1, TACTICS: 1}, 0),
     "selections": ({GAME_DB: 1, HUMANS: 1, SAVE_SUMMARY: 1, TACTICS: 1}, 0),
+    "captaincy": ({GAME_DB: 1, HUMANS: 1, SAVE_SUMMARY: 1, TACTICS: 1}, 0),
     "facilities": ({GAME_DB: 1, HUMANS: 1, SAVE_SUMMARY: 1}, 0),
 }
 
