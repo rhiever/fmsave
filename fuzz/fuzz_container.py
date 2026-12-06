@@ -53,6 +53,7 @@ READER_NAMES = (
     "staff_lists",
     "staff_candidates",
     "tactics",
+    "captaincy",
     "squad_planner",
     "set_pieces",
     "selections",
@@ -82,6 +83,7 @@ def seed_inputs() -> list[bytes]:
         request,
         requests_path,
     )
+    from tests.test_captaincy import CAPTAIN, VICE, captaincy_path
     from tests.test_fm27_span_integration import span_fragment
     from tests.test_pending_contract_renewals import career as pending_renewal_path
     from tests.test_pending_contract_renewals import marker as pending_renewal_marker
@@ -91,6 +93,7 @@ def seed_inputs() -> list[bytes]:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         seeds.append(span_fragment(root).read_bytes())
+        seeds.append(captaincy_path(root, (CAPTAIN, VICE)).read_bytes())
         board = club_block(request(3014), goals=(competition_goal(2565, extended=True),))
         seeds.append(requests_path(root, board, build=OBJECTIVE_BUILD).read_bytes())
         seeds.append(promises_path(root, interaction_body(promise_row())).read_bytes())
@@ -110,7 +113,7 @@ def run_one_input(data: bytes) -> None:
     """
     import fmsave
     from fmsave._container import ContainerLimits, read_index
-    from fmsave._version import read_save_info
+    from fmsave._version import read_save_metadata
 
     limits = ContainerLimits(
         total_decompressed_cap=TOTAL_DECOMPRESSED_CAP, frame_decompressed_cap=FRAME_DECOMPRESSED_CAP
@@ -122,11 +125,14 @@ def run_one_input(data: bytes) -> None:
             warnings.simplefilter("ignore", fmsave.UnknownBuildWarning)
             try:
                 container_index = read_index(input_path, limits)
-                save_info = read_save_info(container_index)
+                save_info, simulation_date = read_save_metadata(container_index)
             except fmsave.FmsaveError:
                 return
             with fmsave.Save(
-                container_index, save_info, strict=save_info.game == "FM27"
+                container_index,
+                save_info,
+                strict=save_info.game == "FM27",
+                _simulation_date=simulation_date,
             ) as career_save:
                 repr(career_save.info)
                 for reader_name in READER_NAMES:

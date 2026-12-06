@@ -88,10 +88,15 @@ from fmsave._reader_stats import (
 )
 from fmsave._status import registered_statuses
 from fmsave.models.squad_planner import SquadPlannerSlot
-from fmsave.readers._common import INTERACTION_MANAGER_SECTION, MANAGER_MANAGER_SECTION
+from fmsave.readers._common import (
+    INTERACTION_MANAGER_SECTION,
+    MANAGER_MANAGER_SECTION,
+    TACTICS_SECTION,
+)
 from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
 from fmsave.readers.promises import PROMISES_SCHEMA
 from fmsave.readers.season_history import ARCHIVE_SECTION
+from fmsave.readers.tactics import CAPTAINCY_TACTICS_SCHEMA
 from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
 
 if TYPE_CHECKING:
@@ -256,6 +261,7 @@ STAFF_CANDIDATES_READER = "staff_candidates"
 TACTICS_READER = "tactics"
 SET_PIECES_READER = "set_pieces"
 SELECTIONS_READER = "selections"
+CAPTAINCY_READER = "captaincy"
 SQUAD_PLANNER_READER = "squad_planner"
 BOARD_REQUESTS_READER = "board_requests"
 PLAYER_PROMISES_READER = "player_promises"
@@ -3299,6 +3305,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 (TRANSFER_OFFERS_READER, career_save.transfer_offers),
                 (LOAN_OFFERS_READER, career_save.loan_offers),
             )
+    if save_info.section_schemas.get(TACTICS_SECTION) == CAPTAINCY_TACTICS_SCHEMA:
+        reader_tables += ((CAPTAINCY_READER, career_save.captaincy),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:
@@ -3313,6 +3321,10 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             if (
                 reader_name == AGENT_CONTRACT_DISCUSSIONS_READER
                 and not career_save._has_agent_contract_discussion_scope()  # pyright: ignore[reportPrivateUsage]
+            ):
+                continue
+            if (
+                reader_name == CAPTAINCY_READER and not career_save._has_captaincy_scope()  # pyright: ignore[reportPrivateUsage]
             ):
                 continue
             shared_pass = _READER_PASSES.get(reader_name)
@@ -3398,6 +3410,22 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_STAFF_VERIFIED_FIELDS
         if {PlayerRecordLayout, PersonBlockLayout, ContractLayout} <= matching_layout_types:
             fm27_verified |= _FM27_PLAYER_VERIFIED_FIELDS
+        if save_info.build == FM27_27_1_1_BUILD and game_db_schema == 4000:
+            for validation in validations:
+                if validation.status != "ok":
+                    continue
+                if validation.reader == PLAYERS_READER:
+                    fm27_verified |= {
+                        f"Player.{field}"
+                        for field in ("weaker_foot_training", "individual_training_intensity")
+                        if validation.coverage.get(field, 0) > 0
+                    }
+                elif validation.reader == FACILITIES_READER:
+                    fm27_verified |= {
+                        f"ClubFacilities.{field}"
+                        for field in ("training_facilities", "youth_facilities")
+                        if validation.coverage.get(field, 0) > 0
+                    }
         if FinanceChainLayout in matching_layout_types:
             fm27_verified |= _FM27_FINANCE_VERIFIED_FIELDS
         # The season statistics reader checks its unlisted frame's schema as it reads.
@@ -3444,6 +3472,8 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 "LoanOffer.status",
                 "LoanOffer.playing_monthly_fee",
                 "LoanOffer.unused_monthly_fee",
+                "LoanOffer.playing_wage_percent",
+                "LoanOffer.unused_wage_percent",
             }
         if (
             save_info.build == FM27_27_1_1_BUILD

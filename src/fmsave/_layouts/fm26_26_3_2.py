@@ -375,6 +375,23 @@ CLUB_STATUSES = ClubStatusLayout(
     maximum_leading_misses=16,
 )
 
+# Attribute names in their on-disk order.
+# fmt: off
+_PLAYER_ATTRIBUTE_ORDER = (
+    "crossing", "dribbling", "finishing", "heading", "long_shots", "marking",
+    "off_the_ball", "passing", "penalty_taking", "tackling", "vision", "handling",
+    "aerial_reach", "command_of_area", "communication", "kicking", "throwing",
+    "anticipation", "decisions", "one_on_ones", "positioning", "reflexes", "first_touch",
+    "technique", "flair", "corners", "teamwork", "work_rate", "long_throws",
+    "eccentricity", "rushing_out", "punching", "acceleration", "free_kick_taking",
+    "strength", "stamina", "pace", "jumping_reach", "leadership", "dirtiness", "balance",
+    "bravery", "consistency", "aggression", "agility", "important_matches",
+    "injury_proneness", "versatility", "natural_fitness", "determination", "composure",
+    "concentration",
+)
+# fmt: on
+
+
 PLAYER_RECORDS = PlayerRecordLayout(
     marker=bytes.fromhex("01006c07"),
     marker_offset=102,
@@ -433,60 +450,7 @@ PLAYER_RECORDS = PlayerRecordLayout(
         "WBL",
         "WBR",
     ),
-    attribute_field_order=(
-        "crossing",
-        "dribbling",
-        "finishing",
-        "heading",
-        "long_shots",
-        "marking",
-        "off_the_ball",
-        "passing",
-        "penalty_taking",
-        "tackling",
-        "vision",
-        "handling",
-        "aerial_reach",
-        "command_of_area",
-        "communication",
-        "kicking",
-        "throwing",
-        "anticipation",
-        "decisions",
-        "one_on_ones",
-        "positioning",
-        "reflexes",
-        "first_touch",
-        "technique",
-        "flair",
-        "corners",
-        "teamwork",
-        "work_rate",
-        "long_throws",
-        "eccentricity",
-        "rushing_out",
-        "punching",
-        "acceleration",
-        "free_kick_taking",
-        "strength",
-        "stamina",
-        "pace",
-        "jumping_reach",
-        "leadership",
-        "dirtiness",
-        "balance",
-        "bravery",
-        "consistency",
-        "aggression",
-        "agility",
-        "important_matches",
-        "injury_proneness",
-        "versatility",
-        "natural_fitness",
-        "determination",
-        "composure",
-        "concentration",
-    ),
+    attribute_field_order=_PLAYER_ATTRIBUTE_ORDER,
 )
 
 PERSON_BLOCKS = PersonBlockLayout(
@@ -668,13 +632,21 @@ SPONSOR_CHAINS = SponsorChainLayout(
     b19_offset=19,
     annual_offset=21,
     value_maximum=2_000_000_000,
+    # FM26 contracts retain these codes when carried over to FM27, including
+    # kinds named by the FM27 sponsorship screen or editor.
     kind_names=(
         (1, "MAIN_KIT"),
+        (3, "STADIUM"),
         (4, "GENERAL"),
+        (6, "OTHER_INCOME"),
         (8, "AWAY_KIT"),
         (9, "ADDITIONAL_KIT_SPONSOR"),
+        (11, "BACK_OF_SHIRT"),
         (12, "SHORTS"),
+        (13, "TRAINING_KIT"),
+        (19, "SHIRT_SLEEVE"),
         (22, "KIT_MANUFACTURER"),
+        (23, "STADIUM"),
     ),
 )
 

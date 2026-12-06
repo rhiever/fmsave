@@ -459,8 +459,8 @@ def month_labels(clock: date, row_count: int, month_lag: int) -> tuple[date, ...
     """The first day of the month each row of a series covers, oldest first.
 
     The last row is `month_lag` months before the month the save's clock falls in, so with a
-    lag of one it is the month before it. The game closes a month on its last day, so a clock
-    on that day already holds the month's row and is counted as the day after it.
+    lag of one it is the month before it. A simulation clock on a month's last day counts as
+    the day after it because the series then includes that month.
     """
     next_day = clock + timedelta(days=1)
     closed_by = next_day if next_day.day == 1 else clock
@@ -478,6 +478,8 @@ def read_club_finances(
     clock: date,
     layouts: FinanceLayouts,
     managed_club_exists: bool,
+    *,
+    month_label_clock: date | None = None,
 ) -> tuple[tuple[FinanceMonth, ...], tuple[Sponsorship, ...], FinanceStats]:
     """Every club's monthly finance rows and sponsor contracts, with what the pass counted.
 
@@ -488,6 +490,7 @@ def read_club_finances(
     reads lies inside a record the club scan has already accepted, and a record that holds no
     chain is a fact about the save rather than a layout that has moved.
 
+    `month_label_clock` can precede the displayed `clock` when the month has yet to close.
     Each club's chain is searched in its span from `record_spans`, which `own_record_spans`
     cuts short at any record the club scan did not accept, so a club never takes the series
     of a rejected club stored after it.
@@ -499,6 +502,7 @@ def read_club_finances(
     field_indexes = tuple(index_by_name[field_name] for field_name in _FINANCE_ROW_FIELDS)
     row_bytes = chain_layout.row_bytes
     month_lag = chain_layout.month_lag
+    label_clock = month_label_clock or clock
     sponsor_layout = layouts.sponsors
     span_by_club_uid = {span.club_uid: span for span in record_spans}
 
@@ -533,7 +537,7 @@ def read_club_finances(
         previous_net = 0
         for step_index, (month, row_offset) in enumerate(
             zip(
-                month_labels(clock, row_count, month_lag),
+                month_labels(label_clock, row_count, month_lag),
                 range(head, head + row_bytes * row_count, row_bytes),
                 strict=True,
             )

@@ -1,12 +1,14 @@
 """Layouts for build 26.1.0+2245540 that differ from the 26.3.2+2329565 ones.
 
-Only `game_info` has a layout of its own here. Every other region uses the fallback layouts,
-which not all of its readers fit, so the build stays unknown and readers check their results.
+This build stays unknown because some regions still use unverified fallback layouts.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fmsave._layouts import GameInfoLayout, LayoutEntry
+from fmsave._layouts.fm26_26_3_2 import TACTICS as LATER_TACTICS
 
 BUILD = "26.1.0+2245540"
 # Builds every region's layout fits. None: this build has only some layouts of its own.
@@ -25,4 +27,10 @@ GAME_INFO = GameInfoLayout(
 
 LAYOUTS: tuple[LayoutEntry, ...] = (
     LayoutEntry(region="game_info", schema=46, build=BUILD, layout=GAME_INFO),
+    LayoutEntry(
+        region="tactics_man",
+        schema=26,
+        build=BUILD,
+        layout=replace(LATER_TACTICS, header_marker=12),
+    ),
 )

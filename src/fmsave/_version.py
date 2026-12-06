@@ -447,8 +447,15 @@ def read_game_info_facts(
 
 
 def read_save_info(container_index: ContainerIndex) -> SaveInfo:
+    """Read the public save metadata."""
+    info, _ = read_save_metadata(container_index)
+    return info
+
+
+def read_save_metadata(container_index: ContainerIndex) -> tuple[SaveInfo, date | None]:
     """Detect the game and build and read save metadata.
 
+    Return the displayed save information and the simulation date from `game_info`.
     Warns on unknown FM26 builds, on unregistered FM27 builds and on incomplete FM27 coverage.
     """
     file_name = container_index.file_name
@@ -508,7 +515,7 @@ def read_save_info(container_index: ContainerIndex) -> SaveInfo:
         )
         for entry in container_index.sections.values()
     )
-    return SaveInfo(
+    info = SaveInfo(
         game=version.game,
         build=version.build,
         build_number=version.build_number,
@@ -528,3 +535,4 @@ def read_save_info(container_index: ContainerIndex) -> SaveInfo:
         section_schemas=FrozenMapping(section_schemas),
         file_name=file_name,
     )
+    return info, facts.game_date

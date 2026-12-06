@@ -114,6 +114,10 @@ class LoanOffer:
             if available (unconfirmed).
         unused_monthly_fee: The monthly fee when the player goes unused, in the save's base
             currency, if available (unconfirmed).
+        playing_wage_percent: Proposed share of the player's wage when the player is used,
+            if available. Both 0% and unspecified contributions appear as 0 (unconfirmed).
+        unused_wage_percent: Proposed share of the player's wage when the player goes unused,
+            if available. Both 0% and unspecified contributions appear as 0 (unconfirmed).
     """
 
     id: int
@@ -128,12 +132,15 @@ class LoanOffer:
     status: CodedValue[TransferOfferStatus]
     playing_monthly_fee: int | None = None
     unused_monthly_fee: int | None = None
+    playing_wage_percent: int | None = None
+    unused_wage_percent: int | None = None
 
     def __setstate__(self, state: list[object]) -> None:
-        """Restore a pickled offer, including the original record without an unused fee."""
+        """Restore a pickled offer, including records without the newer loan terms."""
         record_fields = fields(self)
-        if len(state) == len(record_fields) - 1:
-            state = [*state, None]
+        missing_fields = len(record_fields) - len(state)
+        if missing_fields in (2, 3):
+            state = [*state, *([None] * missing_fields)]
         for record_field, value in zip(record_fields, state, strict=True):
             object.__setattr__(self, record_field.name, value)
 
@@ -179,5 +186,7 @@ register_field_statuses(
         "status",
         "playing_monthly_fee",
         "unused_monthly_fee",
+        "playing_wage_percent",
+        "unused_wage_percent",
     ),
 )

@@ -36,6 +36,7 @@ their own pages: see {doc}`table` and {doc}`enums`.
 .. autoclass:: fmsave.StaffJobRatings
 .. autoclass:: fmsave.StaffPreferences
 .. autoclass:: fmsave.StaffList
+.. autoclass:: fmsave.StaffScoutingKnowledge
 ```
 
 ## Clubs
@@ -95,6 +96,11 @@ For player match histories, `position_code` keeps the full stored mask. See
 ## Season statistics
 
 `player_season_stats()`: each player's current season, one row per competition type and team.
+
+The `cup` row combines domestic cup competitions that the player screen may list separately.
+In FM27, fmsave returns the saved xG and xA and calculates average rating from the saved rating
+total and rated appearances. Comparisons with the squad and player screens have shown
+differences of 0.01 for these figures.
 
 FM27 current-season rows include pressures attempted (`Pres A`) and completed (`Pres C`).
 `goals_outside_box` is empty on FM26 and FM27. In an FM26 comparison, the stored count advanced
@@ -196,13 +202,27 @@ manager's current club on the supported single-manager FM27 layout.
 
 `board_requests()` returns pending requests and scheduled work for the managed club in FM27.
 Pending rows carry the request date. In-progress rows carry a start date and expected completion
-date. A request can still appear as in progress on its expected completion date after the game
-reports that the work is complete. Coaches Allowed requests can also identify the team they concern.
+date. Training and youth facility work drops out when its scheduled completion time arrives.
+Other scheduled work can still appear through its expected completion date. On FM27 build
+27.1.1+2511875, fmsave drops a pending training facilities request when it can match the
+manager's rejection message. The export omits completed history. Coaches Allowed requests can
+also identify the team they concern.
 
 ```{eval-rst}
 .. autoclass:: fmsave.BoardRequest
 ```
 
+## Captaincy
+
+`captaincy()` returns the captain and vice-captain of the managed senior team in
+single-manager saves from FM26 26.1.0, 26.3.1, and 26.3.2 and FM27 27.0.0, 27.0.1, 27.1.0,
+and 27.1.1 with supported section schemas. Either player UID can be
+`None` when the assignment is unset or unresolved. Check `players()` to resolve
+the UIDs to player names.
+
+```{eval-rst}
+.. autoclass:: fmsave.Captaincy
+```
 
 ## Competition objectives
 

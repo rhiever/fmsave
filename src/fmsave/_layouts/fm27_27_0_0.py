@@ -201,7 +201,11 @@ STAFF = replace(
     no_contract_lead=b"\x05\x05",
     unset_code_list_allowed=True,
     candidate_free_agent_supported=True,
+    candidate_block_trailer_gap=4,
+    candidate_former_club_trailer=True,
     job_ratings_offset_from_person=-54,
+    scouting_knowledge_offset_from_ability=115,
+    scouting_knowledge_nation_count=NATION_TABLE.row_count,
     secondary_job_supported=True,
     multiplayer_contracts_supported=True,
 )
@@ -271,7 +275,7 @@ MATCH_RECORDS = replace(
 )
 
 # Keep stored boundary dates unchanged; this build can end a row 1 day before it starts.
-# Sponsorship screens showed Stadium for both 3 and 23.
+# Sponsorship screens showed Stadium for both 3 and 23. The editor showed Other Income for 6.
 # The balance word matched the finances screen's Overall Balance on two careers.
 SPONSOR_CHAINS = replace(
     FM26_SPONSOR_CHAINS,
@@ -280,19 +284,6 @@ SPONSOR_CHAINS = replace(
     recover_reversed_dates=True,
     recover_neighbors_of_unsupported_amounts=True,
     balance_offset=22,
-    kind_names=(
-        (1, "MAIN_KIT"),
-        (3, "STADIUM"),
-        (4, "GENERAL"),
-        (8, "AWAY_KIT"),
-        (9, "ADDITIONAL_KIT_SPONSOR"),
-        (11, "BACK_OF_SHIRT"),
-        (12, "SHORTS"),
-        (13, "TRAINING_KIT"),
-        (19, "SHIRT_SLEEVE"),
-        (22, "KIT_MANUFACTURER"),
-        (23, "STADIUM"),
-    ),
 )
 
 # The calendar record is two bytes shorter: four fewer bytes before the season year, and two

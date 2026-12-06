@@ -22,6 +22,10 @@ table of its own, which is what you want when you are looking across every deal 
 rather than at the players at a particular club. Staff records include names, ability, personality,
 and how each person prefers a side to be run.
 
+FM27 player records can include a weaker-foot training assignment. On build
+27.1.1+2511875, `individual_training_intensity` can also report `automatic`,
+`half`, `normal`, or `double`. The setting is `None` when it cannot be determined.
+
 In FM26 and FM27, `Staff.attributes`, `StaffCandidate.attributes`, and staff exports use
 the stored scales. `adaptability`, `authority`, and `working_with_youngsters` use a
 20-point scale. The other staff attributes use a scale of 1 to 100. On FM26, only the
@@ -34,9 +38,13 @@ to get whole-number ratings out of 20. The method rounds each 100-point rating w
 out of 20 and leaves individual missing ratings as `None`.
 
 On FM27, `Staff.secondary_job` gives the job code and label from the current
-contract when the save provides it. `Staff.job_ratings` has 14 Preferred Jobs ratings on
-a scale of 0 to 20, including managerial, coaching, scouting, analysis, and medical roles.
-Both fields are unconfirmed.
+contract when the save provides it. `Staff.job_ratings` and `StaffCandidate.job_ratings` give
+the same 14 Preferred Jobs ratings when available. They use a scale of 0 to 20 and cover
+managerial, coaching, scouting, analysis, and medical roles.
+These fields are unconfirmed.
+
+On FM27, `Staff.scouting_knowledge` and `StaffCandidate.scouting_knowledge` include readable
+nation IDs and raw scouting knowledge scores. Join the IDs to `Nation.nation_id`.
 
 Use `staff_candidates()` when comparing people across clubs. Each unambiguous person appears
 once and carries its current club appointment records. The reader also looks for profiles
@@ -84,21 +92,29 @@ missing. Player lists use the same controls and also offer Top % for ranked colu
 `managed_clubs()` is the club you run and is empty between jobs. `stadiums()` holds capacities
 and ownership. Names are available for some grounds.
 
+`facilities()` also returns the Training and Youth Facilities scores from 0 to 20 on
+FM27 build 27.1.1+2511875 when it can match the grades to the club. Missing grades are
+`None`.
+
 On FM26 and FM27, `finances()` returns monthly `FinanceMonth` totals per club in the save's
 currency. Fields such as `total_income` and `income_excluding_transfers` cover closed months.
 Use the game's Income tab for the monthly sponsorship breakdown.
 
-`sponsorships()` lists sponsorship deals, including ended contracts that can retain an annual
-value. Compare `start` and `end` with the save date to find deals whose terms cover that date.
+`sponsorships()` lists deals present in the save, including ended contracts that can retain an
+annual value. Compare `start` and `end` with the save date to find deals whose terms cover that date.
 On the FM27 deals checked, `annual_value` and `total_value` matched the Sponsorships panel's
 per-season and total amounts. The panel's Duration in years matched `total_value / annual_value`
-where the annual value was positive. An FM27 comparison also found a running deal outside the
-panel's income figure.
+where the annual value was positive. The FM27 editor identifies `OTHER_INCOME` as Other Income.
+The FM26 reader uses the same label for matching contracts.
+In a controlled comparison, changing an unexpired Other Income deal to General Sponsor added it
+to the Sponsorships panel. The booked sponsorship income stayed the same at that save clock.
 
 On the FM26 and FM27 clubs checked, Total Sponsorships Income matched the sponsorship income
-recorded in the Income tab through the save date. In the FM27 comparison, the displayed annual
-deal amounts added up to a different figure. When comparing the screens, use the same date
-range and currency, including any part of the current month covered by the panel.
+recorded in the Income tab through the save date. After a rollover in an FM27 comparison, the
+panel showed the new season's booked sponsorship income. Several contracts carried over and
+some older deals disappeared from the save's list. The displayed annual deal amounts added up
+to a different figure from booked income. When comparing the screens, use the same date range
+and currency, including any part of the current month covered by the panel.
 
 Some finance histories still fail continuity checks. See [Trusting a number](trust.md) before
 using these fields in an analysis.

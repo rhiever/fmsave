@@ -42,7 +42,10 @@ _SELLER_TEAM_AT = 69
 _SUBMITTED_DATE_AT = 75
 _TRANSFER_DATE_AT = 60
 _TRANSFER_PRE_TERMS_LIST_AT = 117
+_PLAYING_WAGE_PERCENT_AT = 162
+_UNUSED_WAGE_PERCENT_AT = 168
 _UNUSED_MONTHLY_FEE_AT = 174
+_MAX_LOAN_WAGE_PERCENT = 200
 _APPEARANCE_TERM = Struct("<BIB")
 _INSTALLMENT_TERM = Struct("<BIBB")
 _FEE_TERM_TAG = 2
@@ -89,6 +92,8 @@ class ActiveLoanBid(_PrimaryBidParties):
 
     playing_monthly_fee: int | None
     unused_monthly_fee: int | None
+    playing_wage_percent: int | None
+    unused_wage_percent: int | None
 
 
 class ActiveTransferBids(NamedTuple):
@@ -257,12 +262,20 @@ def _next_sale_profit_percent(data: bytes, flag_at: int, row_end: int) -> int | 
     return None
 
 
-def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids:
+def _loan_wage_percent(data: bytes, offset: int) -> int | None:
+    percentage = read_u16(data, offset)
+    return percentage if percentage <= _MAX_LOAN_WAGE_PERCENT else None
+
+
+def read_active_transfer_bids(
+    data: bytes, file_name: str, *, read_loan_wage_percentages: bool = False
+) -> ActiveTransferBids:
     """Read the active primary bids and verify the following list boundaries."""
     if not data.startswith(_SECTION_TAG):
         raise _layout_error(file_name, "the transfer section header is invalid")
     count = _checked_u32(data, _PRIMARY_COUNT_AT, file_name)
     has_loan_monthly_fees = read_u16(data, len(_SECTION_TAG)) == _LOAN_MONTHLY_FEES_SCHEMA
+    has_loan_wage_percentages = read_loan_wage_percentages and has_loan_monthly_fees
     cursor = _PRIMARY_START
     if count > len(data) - cursor:
         raise _layout_error(file_name, "the transfer list cannot hold its declared slots")
@@ -301,6 +314,16 @@ def read_active_transfer_bids(data: bytes, file_name: str) -> ActiveTransferBids
                             unused_monthly_fee=(
                                 _U32.unpack_from(data, cursor + _UNUSED_MONTHLY_FEE_AT)[0]
                                 if has_loan_monthly_fees
+                                else None
+                            ),
+                            playing_wage_percent=(
+                                _loan_wage_percent(data, cursor + _PLAYING_WAGE_PERCENT_AT)
+                                if has_loan_wage_percentages
+                                else None
+                            ),
+                            unused_wage_percent=(
+                                _loan_wage_percent(data, cursor + _UNUSED_WAGE_PERCENT_AT)
+                                if has_loan_wage_percentages
                                 else None
                             ),
                         )
@@ -376,6 +399,8 @@ def build_managed_transfer_offers(
                     status=status,
                     playing_monthly_fee=bid.playing_monthly_fee,
                     unused_monthly_fee=bid.unused_monthly_fee,
+                    playing_wage_percent=bid.playing_wage_percent,
+                    unused_wage_percent=bid.unused_wage_percent,
                 )
             )
             continue

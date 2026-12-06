@@ -76,6 +76,7 @@ READER_ORDER = (
     "set_pieces",
     "selections",
     "facilities",
+    "captaincy",
 )
 # The readers that cannot run without the one streamed pass over the span: the three built
 # from it, and the stadiums whose home clubs are counted from the calendar it carries.
@@ -228,7 +229,9 @@ def test_validate_unregistered_older_metadata_emits_reader_results(
     assert set(report) == REPORT_KEYS
     assert report["build"] == "26.9.0+2500000"
     assert report["known_build"] is False
-    assert tuple(reader["reader"] for reader in report["readers"]) == READER_ORDER
+    assert tuple(reader["reader"] for reader in report["readers"]) == tuple(
+        name for name in READER_ORDER if name != "captaincy"
+    )
     assert any(reader["status"] == "failed" for reader in report["readers"])
 
 
@@ -269,6 +272,7 @@ def test_validate_text_lists_each_reader_and_the_build(
         "set_pieces: ok (40 records)",
         "selections: ok (3 records)",
         "facilities: ok (2 records)",
+        "captaincy: ok (1 records)",
         "game FM26, build 26.3.2+2329565",
     ]
     for private_text in PRIVATE_TEXTS:

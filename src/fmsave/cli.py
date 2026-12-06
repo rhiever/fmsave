@@ -40,6 +40,7 @@ from fmsave.checks import ValidationReport, validate_save
 from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest
+from fmsave.models.captaincy import Captaincy
 from fmsave.models.clubs import Club
 from fmsave.models.competition_objectives import CompetitionObjective
 from fmsave.models.competitions import Competition, Stage
@@ -696,6 +697,10 @@ def _board_request_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterab
     return (row for row in requests if keeps_club(row.club_uid))
 
 
+def _captaincy_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
+    return career_save.captaincy()
+
+
 def _competition_objective_rows(career_save: fmsave.Save, scope: _ExportScope) -> Iterable[object]:
     return career_save.competition_objectives()
 
@@ -1102,6 +1107,7 @@ _EXPORT_TABLES: dict[str, _ExportTable] = {
     "board-requests": _ExportTable(
         BoardRequest, _CLUB_SCOPES, _board_request_rows, note=_MANAGED_CLUB_ONLY_NOTE
     ),
+    "captaincy": _ExportTable(Captaincy, frozenset({_MANAGED_CLUB_SCOPE}), _captaincy_rows),
     "competition-objectives": _ExportTable(
         CompetitionObjective, frozenset({_MANAGED_CLUB_SCOPE}), _competition_objective_rows
     ),

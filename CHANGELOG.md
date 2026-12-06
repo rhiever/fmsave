@@ -4,6 +4,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-05
+
+### Added
+
+- Export the managed senior team's captain and vice-captain in supported single-manager FM26 and FM27 saves. Refs #152.
+- Export weaker-foot training assignments in FM27 player data and label readable individual training intensity settings on FM27 27.1.1. Refs #151.
+- Include FM27 Preferred Jobs ratings in staff candidates when the ratings are readable. Refs #163.
+- Export readable FM27 scouting knowledge by nation on staff and staff candidates. Refs #164.
+- Export readable Training and Youth Facilities scores on FM27 build 27.1.1+2511875. Refs #138.
+- Export the playing and unused wage percentages for submitted loan bids on the supported FM27 layout. Refs #142.
+
+### Fixed
+
+- Recognize the tactics header on FM26 build 26.1.0+2245540. Refs #5.
+- Stop listing FM27 training and youth facility work as in progress once its scheduled completion time arrives. Refs #138.
+- Stop listing a training facilities request as pending on supported FM27 saves when the manager's inbox contains its matching rejection. Refs #138.
+- Recover FM27 staff candidates missed by alternate record layouts, including a released coach whose profile remains in the save. Refs #163.
+- Label monthly finance rows correctly when the save shows the last day before the month has closed.
+- Label sponsorship kind 6 as Other Income in FM26 and FM27 and recognize more sponsorship types in FM26. Refs #11.
+
+Thanks to @hostlund and @jeohist for help testing and @JR-4B3 for help testing and for the reports. Refs #5, #11, #138, #142, #151, #152, #163, #164.
+
 ## [0.17.3] - 2026-12-04
 
 ### Fixed

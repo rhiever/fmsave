@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
+from dataclasses import field as dataclass_field
 from datetime import date
 from enum import IntEnum, StrEnum
 from typing import ClassVar
@@ -101,6 +102,19 @@ class StaffJobRatings:
     head_of_youth_development: int | None = None
     scout: int | None = None
     chief_data_analyst: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffScoutingKnowledge:
+    """One nation in a staff member's stored scouting knowledge.
+
+    Attributes:
+        nation_id: Save-local ID for joining to `Nation.nation_id` (unconfirmed).
+        raw_knowledge: Stored knowledge score, from 0 to 100 (unconfirmed).
+    """
+
+    nation_id: int
+    raw_knowledge: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,6 +306,7 @@ class Staff:
             block does not read, and the `contract_*` keys when no contract was read.
         secondary_job: The optional secondary job on the current FM27 contract (unconfirmed).
         job_ratings: FM27 Preferred Jobs ratings, when available.
+        scouting_knowledge: FM27 knowledge by nation, when readable (unconfirmed).
     """
 
     uid: int
@@ -326,6 +341,9 @@ class Staff:
     unknown: Mapping[str, int]
     secondary_job: CodedValue[StaffJob] | None = None
     job_ratings: StaffJobRatings | None = None
+    scouting_knowledge: tuple[StaffScoutingKnowledge, ...] | None = dataclass_field(
+        default=None, kw_only=True
+    )
 
     UNKNOWN_KEYS: ClassVar[tuple[str, ...]] = (
         "entry_count",
@@ -430,6 +448,8 @@ class StaffCandidate:
         employment: Employment status (unconfirmed).
         appointments: The resolved current club appointments found for this person
             (unconfirmed).
+        job_ratings: FM27 Preferred Jobs ratings, when available.
+        scouting_knowledge: FM27 knowledge by nation, when readable (unconfirmed).
     """
 
     uid: int
@@ -450,6 +470,10 @@ class StaffCandidate:
     preferences: StaffPreferences | None
     employment: StaffEmployment
     appointments: tuple[StaffAppointment, ...]
+    job_ratings: StaffJobRatings | None = dataclass_field(default=None, kw_only=True)
+    scouting_knowledge: tuple[StaffScoutingKnowledge, ...] | None = dataclass_field(
+        default=None, kw_only=True
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -578,12 +602,14 @@ register_field_statuses(
         "contract_end",
         "unknown",
         "secondary_job",
+        "scouting_knowledge",
     ),
 )
 register_field_statuses(
     StaffList,
     unconfirmed=("club_uid", "club_name", "list_index", "staff_uids", "staff_names"),
 )
+register_field_statuses(StaffScoutingKnowledge, unconfirmed=("nation_id", "raw_knowledge"))
 register_field_statuses(
     StaffAppointment,
     verified=("club_uid", "club_name", "team_id", "wage", "contract_start"),
@@ -606,5 +632,6 @@ register_field_statuses(
         "nation_id",
         "employment",
         "appointments",
+        "scouting_knowledge",
     ),
 )

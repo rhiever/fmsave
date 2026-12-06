@@ -66,6 +66,7 @@ def selection_part_bytes(
     order_lists: Sequence[Sequence[int]] = ((),) * 8,
     tactics_value: int,
     tactic_count: int,
+    selection_end_marker: bytes = SELECTION_END_MARKER,
 ) -> bytes:
     """One team block's selection part, up to and including the tactic count.
 
@@ -81,7 +82,7 @@ def selection_part_bytes(
     padded_slots = list(slots) + [NO_SELECTOR] * (SELECTION_SLOT_COUNT - len(slots))
     for selector in padded_slots:
         payload.extend(_UINT32.pack(selector))
-    payload.extend(SELECTION_END_MARKER)
+    payload.extend(selection_end_marker)
     payload.extend(selector_list_bytes(list_a))
     payload.extend(selector_list_bytes(list_b))
     payload.extend(LIST_ITEM_LEAD)

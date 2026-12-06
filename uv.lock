@@ -368,7 +368,7 @@ wheels = [
 
 [[package]]
 name = "fmsave"
-version = "0.17.3"
+version = "0.18.0"
 source = { editable = "." }
 dependencies = [
     { name = "backports-zstd", marker = "python_full_version < '3.14'" },

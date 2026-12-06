@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import struct
+from contextlib import AbstractContextManager
 from datetime import date
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import pytest
 
 import fmsave
 from fmsave import cli
+from fmsave._context import SaveContext
+from fmsave.readers.board_requests import read_board_requests
 from tests.fixtures.career import (
     FIRST_COMPETITION_DATABASE_ID,
     FIRST_COMPETITION_ID,
@@ -30,6 +33,11 @@ TODAY = packed_date(190, 2032)
 FUTURE = packed_date(204, 2032)
 YESTERDAY = packed_date(189, 2032)
 OBJECTIVE_BUILD = "27.1.1+2511875"
+NEWS_SCHEMA = 2964
+CHAIR_SELECTOR = 991
+REQUEST_DIALOGUE = 851
+REPLY_AT = packed_date(190, 2032, 12)
+REJECTION_TEMPLATE = b"tacn\x01\x12\x52\x04tcsn\x01\x02"
 
 
 def request(
@@ -90,18 +98,210 @@ def requests_path(
     build: str = BUILD,
     human_count: int = 1,
     humans_schema: int = 24,
+    summary_date: bytes = TODAY,
+    news: bytes | None = None,
+    news_schema: int = NEWS_SCHEMA,
 ) -> Path:
     humans = section_body(
         ".dat", humans_schema, struct.pack("<HI", human_count, MANAGER_SELECTOR) + bytes(8)
     )
     manager = section_body(".dat", schema, data)
+    sections = [SectionFrame("humans", humans), SectionFrame("manager_manager", manager)]
+    if news is not None:
+        sections.append(SectionFrame("news", section_body(".dat", news_schema, news)))
     return fm27_fragment(
         tmp_path,
         build=build,
+        summary_date=summary_date,
         game_db=career_game_db()[8:],
         managed_club=("Northbridge", NORTHBRIDGE_UID),
-        extra_sections=(SectionFrame("humans", humans), SectionFrame("manager_manager", manager)),
+        extra_sections=tuple(sections),
     )
+
+
+def pending_training_request(when: bytes = REPLY_AT, *, kind: int = 3004) -> bytes:
+    row = bytearray(request(kind, first=YESTERDAY, pending_at=when))
+    for offset, person in ((2, CHAIR_SELECTOR), (12, MANAGER_SELECTOR)):
+        row[offset : offset + 10] = (
+            b"\x01"
+            + person.to_bytes(3, "little")
+            + b"\x01\x01"
+            + NORTHBRIDGE_TEAM_A.to_bytes(3, "little")
+            + b"\x18"
+        )
+    struct.pack_into("<I", row, 37, REQUEST_DIALOGUE)
+    return bytes(row)
+
+
+def board_reply(
+    *,
+    kind: int = 233,
+    when: bytes = REPLY_AT,
+    article: int = 31,
+    manager: int = MANAGER_SELECTOR,
+    chair: int = CHAIR_SELECTOR,
+    team: int = NORTHBRIDGE_TEAM_A,
+    dialogue: int = REQUEST_DIALOGUE,
+    request_kind: int = 3004,
+    template: bytes = REJECTION_TEMPLATE,
+    response: bool = False,
+) -> bytes:
+    header = struct.pack("<H4sIBBB", kind, when, article, 0x12, 0xC2, response)
+    return (
+        header
+        + (b"\x01ocrbpser" + bytes(29) if response else b"")
+        + struct.pack("<2xI19x", chair)
+        + template
+        + bytes(12)
+        + struct.pack("<BB2xI2x", 0x46, 7, team)
+        + struct.pack("<IHB", manager, request_kind, 2)
+        + struct.pack("<I6xI", chair, dialogue)
+        + bytes(8)
+    )
+
+
+def board_news(
+    *stories: bytes,
+    owner: int = MANAGER_SELECTOR,
+    club: int = CLUB_INDEX,
+    world: bytes = b"",
+    repeat_trailer: bool = False,
+    declared_count: int | None = None,
+) -> bytes:
+    trailer = b"\xff\xff" + b"\x00\x00\xff\xff" * 5
+    return (
+        struct.pack("<6xIH", 900, len(stories) if declared_count is None else declared_count)
+        + b"".join(stories)
+        + trailer
+        + (trailer if repeat_trailer else b"")
+        + struct.pack("<I", bool(world))
+        + world
+        + struct.pack("<14xIBI16x", owner, 0, club)
+    )
+
+
+@pytest.mark.parametrize("response", [False, True])
+def test_board_requests_omit_a_pending_request_after_its_delivered_rejection(
+    tmp_path: Path, response: bool
+) -> None:
+    path = requests_path(
+        tmp_path,
+        club_block(
+            pending_training_request(),
+            request(3004, first=YESTERDAY, finish=FUTURE),
+        ),
+        build=OBJECTIVE_BUILD,
+        summary_date=packed_date(190, 2032, 12),
+        news=board_news(board_reply(response=response)),
+    )
+    with open_fm27(path) as save:
+        assert [row.status.value for row in save.board_requests()] == ["in_progress"]
+
+
+@pytest.mark.parametrize(
+    "news",
+    [
+        None,
+        b"truncated",
+        board_news(),
+        board_news(board_reply(article=0)),
+        board_news(board_reply(article=900)),
+        board_news(board_reply(kind=234)),
+        board_news(
+            board_reply(kind=115, template=REJECTION_TEMPLATE.replace(b"\x52\x04", b"\x59\x02"))
+        ),
+        board_news(board_reply(template=REJECTION_TEMPLATE.replace(b"\x52\x04", b"\x59\x02"))),
+        board_news(board_reply(when=packed_date(190, 2032, 13))),
+        board_news(board_reply(manager=992)),
+        board_news(board_reply(chair=992)),
+        board_news(board_reply(team=NORTHBRIDGE_TEAM_B)),
+        board_news(board_reply(dialogue=REQUEST_DIALOGUE + 1)),
+        board_news(board_reply(request_kind=3005)),
+        board_news(board_reply(), owner=992),
+        board_news(board_reply(), club=CLUB_INDEX + 1),
+        board_news(board_reply(), board_reply(article=32)),
+        board_news(board_reply(), repeat_trailer=True),
+        board_news(world=board_reply()),
+    ],
+)
+def test_board_requests_keep_pending_when_rejection_is_unproven(
+    tmp_path: Path, news: bytes | None
+) -> None:
+    path = requests_path(
+        tmp_path,
+        club_block(pending_training_request()),
+        build=OBJECTIVE_BUILD,
+        summary_date=packed_date(190, 2032, 12),
+        news=news,
+    )
+    with open_fm27(path) as save:
+        assert [row.status.value for row in save.board_requests()] == ["pending"]
+
+
+def test_board_requests_keep_duplicate_pending_request_identities(tmp_path: Path) -> None:
+    path = requests_path(
+        tmp_path,
+        club_block(pending_training_request(), pending_training_request()),
+        build=OBJECTIVE_BUILD,
+        summary_date=packed_date(190, 2032, 12),
+        news=board_news(board_reply()),
+    )
+    with open_fm27(path) as save:
+        assert [row.status.value for row in save.board_requests()] == ["pending", "pending"]
+
+
+@pytest.mark.parametrize("declared_count", [0, 0xFFFF])
+def test_board_requests_ignore_rejections_outside_a_plausible_news_group(
+    tmp_path: Path, declared_count: int
+) -> None:
+    path = requests_path(
+        tmp_path,
+        club_block(pending_training_request()),
+        build=OBJECTIVE_BUILD,
+        summary_date=packed_date(190, 2032, 12),
+        news=board_news(board_reply(), declared_count=declared_count),
+    )
+    with open_fm27(path) as save:
+        assert [row.status.value for row in save.board_requests()] == ["pending"]
+
+
+@pytest.mark.parametrize(
+    ("build", "news_schema", "human_count", "summary_date", "request_kind"),
+    [
+        (BUILD, NEWS_SCHEMA, 1, packed_date(190, 2032, 12), 3004),
+        (OBJECTIVE_BUILD, NEWS_SCHEMA + 1, 1, packed_date(190, 2032, 12), 3004),
+        (OBJECTIVE_BUILD, NEWS_SCHEMA, 2, packed_date(190, 2032, 12), 3004),
+        (OBJECTIVE_BUILD, NEWS_SCHEMA, 1, packed_date(190, 2032, 11), 3004),
+        (OBJECTIVE_BUILD, NEWS_SCHEMA, 1, packed_date(190, 2032, 12), 3005),
+    ],
+)
+def test_board_requests_skip_news_outside_the_supported_expired_request_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build: str,
+    news_schema: int,
+    human_count: int,
+    summary_date: bytes,
+    request_kind: int,
+) -> None:
+    path = requests_path(
+        tmp_path,
+        club_block(pending_training_request(kind=request_kind)),
+        build=build,
+        summary_date=summary_date,
+        news=board_news(board_reply(request_kind=request_kind)),
+        news_schema=news_schema,
+        human_count=human_count,
+    )
+    with open_fm27(path) as save:
+        original = type(save._context).section
+
+        def guarded_section(context: SaveContext, name: str) -> AbstractContextManager[bytes]:
+            assert name != "news"
+            return original(context, name)
+
+        monkeypatch.setattr(type(save._context), "section", guarded_section)
+        assert [row.status.value for row in save.board_requests()] == ["pending"]
 
 
 def test_reads_pending_and_in_progress_board_requests(tmp_path: Path) -> None:
@@ -141,6 +341,42 @@ def test_board_requests_name_youth_facility_upgrades(tmp_path: Path) -> None:
     with open_fm27(path) as save:
         (row,) = save.board_requests()
     assert row.kind.label_text == "improve_youth_facilities"
+
+
+@pytest.mark.parametrize(
+    ("clock_slot", "due_slot", "live"),
+    [(33, 34, True), (34, 34, False), (35, 34, False), (0, 0, False)],
+)
+def test_facility_work_on_its_scheduled_finish_day(
+    tmp_path: Path, clock_slot: int, due_slot: int, live: bool
+) -> None:
+    finish = packed_date(190, 2032, due_slot)
+    path = requests_path(
+        tmp_path,
+        club_block(
+            request(3004, first=YESTERDAY, finish=finish),
+            request(3005, first=YESTERDAY, finish=finish),
+            request(3014, first=YESTERDAY, finish=finish),
+        ),
+        summary_date=packed_date(190, 2032, clock_slot),
+    )
+    with open_fm27(path) as save:
+        assert [row.kind.raw for row in save.board_requests()] == (
+            [3004, 3005, 3014] if live else [3014]
+        )
+
+
+def test_facility_work_keeps_the_finish_day_when_only_the_date_is_known() -> None:
+    rows = read_board_requests(
+        club_block(request(3004, first=YESTERDAY, finish=TODAY)),
+        NORTHBRIDGE_UID,
+        CLUB_INDEX,
+        NORTHBRIDGE_TEAM_A,
+        (NORTHBRIDGE_TEAM_A,),
+        date(2032, 7, 8),
+        "example.bin",
+    )
+    assert [row.status for row in rows] == [fmsave.BoardRequestStatus.IN_PROGRESS]
 
 
 @pytest.mark.parametrize("data", [club_block(senior_team=44), club_block(declared_count=1)])
