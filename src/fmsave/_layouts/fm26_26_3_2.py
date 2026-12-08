@@ -1097,48 +1097,25 @@ STAGE_TABLE = StageTableLayout(
     resynchronisation_bytes=4_096,
 )
 
-# The id-pair marker is 16 `FF` bytes and a `01`, which hits about ten times as often as a
-# record occurs (roughly 72,000 hits against 7,400 records on every save measured), so the
-# structural checks and the constant bytes are what recognise a record, not the marker. Either
-# filter is very nearly sufficient alone: the constants by themselves reject about 64,500 of
-# those marker hits and leave the same 7,400 records.
-#
-# `constant_bytes` holds every offset whose byte takes one value on at least 99% of records on
-# every save measured, save four that are deliberately left out because they reject records
-# the save really does pair: -3 costs 16 competitions and one of the pairs an independent
-# source confirms, +29 rejects two entities that deviate at that one offset alone, and the u16
-# at +13 is zero on a full database but all ones on almost every record of a smaller one, where
-# pinning its two bytes left 23 of about 1,500 competitions with a database id; leaving them
-# out changes no pair on any full-database save measured. Of the 15 constants kept, six cost a
-# single record per save, and it is the same record that fails all six:
-# bytes that break six independent constants at once are far likelier a coincidence that
-# survived the marker than a competition, and a database id read from them would name the
-# wrong competition rather than leave it unnamed.
+# Search for the fixed bytes after the ids because the prefix can hold populated fields.
+# The lookahead filters candidates without consuming bytes beyond the literal marker.
 COMPETITION_ID_PAIRS = CompetitionIdPairLayout(
-    marker=b"\xff" * 16 + b"\x01",
-    record_offset_from_marker=30,
+    marker_pattern=rb"\x00\x00\x00\x00\x01(?=.{5}\x02.{7}\x03.{14}\x06.{4}\x07)",
+    marker_offset=22,
+    prefix_bytes=30,
     entity_id_offset=0,
     database_id_offset=4,
     database_id_copy_offset=8,
-    # The entity id shares the stage id space, so it shares its bound.
-    entity_id_range=(1, 199_999),
+    entity_id_range=(0, 199_999),
     database_id_range=(1, 2**31 - 1),
     constant_bytes=(
+        (-14, 1),
         (-8, 7),
         (-6, 0),
         (-4, 7),
         (-1, 255),
         (12, 0),
         (15, 1),
-        (22, 0),
-        (23, 0),
-        (24, 0),
-        (25, 0),
-        (26, 1),
-        (32, 2),
-        (40, 3),
-        (55, 6),
-        (60, 7),
     ),
 )
 

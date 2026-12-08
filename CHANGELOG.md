@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-08
+
+### Fixed
+
+- Recover missing competition database IDs in FM26 and FM27, including for competition ID 0. Refs #169.
+
+Thanks to @KeTam19 for the report. Refs #169.
+
 ## [0.18.0] - 2026-12-05
 
 ### Added

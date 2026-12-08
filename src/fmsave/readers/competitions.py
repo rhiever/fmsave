@@ -19,6 +19,7 @@ competitions and is never read as a list of competitions in its own right.
 from __future__ import annotations
 
 import functools
+import re
 import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -40,7 +41,7 @@ class CompetitionIndex:
         competitions: Every competition, in ascending competition id.
         competition_by_id: The competition for each competition id.
         database_id_by_competition_id: The editor database id of each competition that has
-            one, which is about nine competitions in ten.
+            one.
         stats: What the index counted, for the competition checks.
     """
 
@@ -68,12 +69,11 @@ class _IdPairScan:
     """Everything the id-pair search needs from a `CompetitionIdPairLayout`, derived once.
 
     `words_struct` unpacks the three words from the record start. `lowest_offset` and
-    `highest_offset_end` bound every byte a candidate reads, so one pair of comparisons keeps
-    the whole read inside `game_db`.
+    `highest_offset_end` bound the prefix and the bytes checked after the marker match.
     """
 
-    marker: bytes
-    record_offset_from_marker: int
+    marker: re.Pattern[bytes]
+    marker_offset: int
     words_struct: struct.Struct
     words_start: int
     entity_id_index: int
@@ -93,16 +93,11 @@ def _id_pair_scan(layout: CompetitionIdPairLayout) -> _IdPairScan:
     """The layout's derived struct and bounds, built on first use for each layout.
 
     Raises:
-        ValueError: The marker is empty, the record starts inside the marker, two words
-            overlap, or an id range's upper bound is below its lower bound.
+        ValueError: The marker is empty, two words overlap, or an id range's upper
+            bound is below its lower bound.
     """
-    if not layout.marker:
+    if not layout.marker_pattern:
         raise ValueError("the id-pair marker must not be empty")
-    if layout.record_offset_from_marker < len(layout.marker):
-        raise ValueError(
-            f"the record starts {layout.record_offset_from_marker} bytes after the marker "
-            f"start, which is inside the {len(layout.marker)}-byte marker"
-        )
     words_struct, words_start, index_by_name = build_gap_padded_struct(
         [
             (layout.entity_id_offset, "I", "entity_id"),
@@ -117,8 +112,8 @@ def _id_pair_scan(layout: CompetitionIdPairLayout) -> _IdPairScan:
     constant_offsets = [offset for offset, _value in layout.constant_bytes]
     words_end = words_start + words_struct.size
     return _IdPairScan(
-        marker=layout.marker,
-        record_offset_from_marker=layout.record_offset_from_marker,
+        marker=re.compile(layout.marker_pattern, re.DOTALL),
+        marker_offset=layout.marker_offset,
         words_struct=words_struct,
         words_start=words_start,
         entity_id_index=index_by_name["entity_id"],
@@ -129,7 +124,7 @@ def _id_pair_scan(layout: CompetitionIdPairLayout) -> _IdPairScan:
         lowest_database_id=lowest_database_id,
         highest_database_id=highest_database_id,
         constant_bytes=layout.constant_bytes,
-        lowest_offset=min([words_start, *constant_offsets]),
+        lowest_offset=min([-layout.prefix_bytes, words_start, *constant_offsets]),
         highest_offset_end=max([words_end, *(offset + 1 for offset in constant_offsets)]),
     )
 
@@ -161,8 +156,7 @@ def locate_competition_database_ids(
     """
     scan = _id_pair_scan(layout)
     buffer_length = len(game_db)
-    marker = scan.marker
-    record_offset_from_marker = scan.record_offset_from_marker
+    marker_offset = scan.marker_offset
     unpack_words = scan.words_struct.unpack_from
     words_start = scan.words_start
     entity_id_index = scan.entity_id_index
@@ -177,15 +171,8 @@ def locate_competition_database_ids(
     highest_offset_end = scan.highest_offset_end
 
     database_ids_by_entity: dict[int, set[int]] = {}
-    find_marker = game_db.find
-    marker_at = find_marker(marker)
-    while marker_at >= 0:
-        record_start = marker_at + record_offset_from_marker
-        # This marker cannot begin again inside itself, since a match puts its `01` byte where
-        # a second match would need a fill byte, so stepping one byte on rather than past the
-        # match is what keeps the search right for a marker that can; `bytes.find` runs in C,
-        # so the positions it looks at again cost nothing worth saving.
-        marker_at = find_marker(marker, marker_at + 1)
+    for match in scan.marker.finditer(game_db):
+        record_start = match.start() - marker_offset
         if record_start + lowest_offset < 0 or record_start + highest_offset_end > buffer_length:
             continue
         field_values = unpack_words(game_db, record_start + words_start)
