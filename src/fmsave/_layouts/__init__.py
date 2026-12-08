@@ -1171,29 +1171,17 @@ class StageResultLayout:
 class CompetitionIdPairLayout:
     """How to find the records in `game_db` that pair a stage-space id with a database id.
 
-    A record starts `record_offset_from_marker` bytes after the start of `marker`, and every
-    other offset counts from the record start, so the constants in front of it are negative.
-    The record holds the stage-space entity id at `entity_id_offset` and the editor database
-    id twice, at `database_id_offset` and `database_id_copy_offset`.
+    Offsets count from the first id word. The search starts at `marker_offset` and
+    consumes only the marker, leaving subsequent candidates visible to the scan.
+    `prefix_bytes` bounds the record before that first word, including variable fields.
 
-    The marker is a run of `0xFF` bytes and a `0x01`, which is weak on its own: such a run is
-    common, and the marker alone hits about ten times as often as a record occurs. A candidate
-    is accepted only when the whole record lies inside `game_db`, the two database id words
-    are equal, the entity id and the database id lie inside their inclusive ranges, and every
-    `(offset, value)` pair in `constant_bytes` holds.
-
-    `constant_bytes` holds an offset only when its byte takes one value on at least 99% of the
-    records of every save measured **and** requiring it costs no competition its database id.
-    Several further offsets are that constant and are deliberately left out, because each of
-    them rejects records the save really does pair: a lost pair is worse than a kept false one,
-    and the records they reject are ordinary competitions rather than noise.
-
-    The records cover the whole stage-space entity space, of which competitions are a subset,
-    so the map is restricted to competitions by its caller and is never a competition list.
+    The records cover the whole stage-space entity space, of which competitions are a subset.
+    The caller restricts the map to the ids the stage table identifies as competitions.
     """
 
-    marker: bytes
-    record_offset_from_marker: int
+    marker_pattern: bytes
+    marker_offset: int
+    prefix_bytes: int
     entity_id_offset: int
     database_id_offset: int
     database_id_copy_offset: int

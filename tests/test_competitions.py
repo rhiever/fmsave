@@ -50,8 +50,6 @@ COMPETITION_GATE_NAMES = (
 )
 # A database id no record of the example save carries, for the record that contradicts one.
 CONTRADICTING_DATABASE_ID = 55_555
-# One byte short of the marker the format writes, so no marker is found at all.
-SHORT_MARKER = b"\xff" * 15 + b"\x01"
 # The lowest entity id the layout rejects, one past the highest it accepts.
 ENTITY_ID_LIMIT = 200_000
 # Where the u16 that differs between a full and a smaller database sits in an id-pair record.
@@ -82,14 +80,6 @@ def failed_gate_names(results: tuple[GateResult, ...]) -> list[str]:
 
 
 def test_the_locator_reads_every_id_pair_record() -> None:
-    """The records pair entities of the stage id space, competitions among them.
-
-    The fixture writes the constant bytes from its own copy of them, so the layout and the
-    format have to agree on every one: a constant the layout invented, or one it dropped a
-    value from, leaves these records unrecognised.
-    """
-    assert ID_PAIR_LAYOUT.constant_bytes == COMPETITION_ID_PAIR_CONSTANTS
-
     database_ids = locate_competition_database_ids(career_competition_id_pairs(), ID_PAIR_LAYOUT)
 
     assert database_ids == {
@@ -97,6 +87,31 @@ def test_the_locator_reads_every_id_pair_record() -> None:
         SECOND_COMPETITION_ID: SECOND_COMPETITION_DATABASE_ID,
         THIRD_COMPETITION_ID: THIRD_COMPETITION_DATABASE_ID,
         NON_COMPETITION_ENTITY_ID: NON_COMPETITION_DATABASE_ID,
+    }
+
+
+def test_entity_id_zero_can_have_a_database_id() -> None:
+    record = competition_id_pair_bytes(entity_id=0, database_id=FIRST_COMPETITION_DATABASE_ID)
+
+    assert locate_competition_database_ids(record, ID_PAIR_LAYOUT) == {
+        0: FIRST_COMPETITION_DATABASE_ID
+    }
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [b"\xff" * 4 + b"\x23\x01\x00\x00" + b"\xff" * 8, b"\x0a\x23\x00\x00" * 4],
+    ids=["one-prefix-word-set", "all-prefix-words-set"],
+)
+def test_a_populated_prefix_can_have_a_database_id(prefix: bytes) -> None:
+    record = competition_id_pair_bytes(
+        entity_id=FIRST_COMPETITION_ID,
+        database_id=FIRST_COMPETITION_DATABASE_ID,
+        marker_bytes=prefix + b"\x01",
+    )
+
+    assert locate_competition_database_ids(record, ID_PAIR_LAYOUT) == {
+        FIRST_COMPETITION_ID: FIRST_COMPETITION_DATABASE_ID
     }
 
 
@@ -112,50 +127,22 @@ def test_the_locator_reads_every_id_pair_record() -> None:
             id="database-id-not-repeated",
         ),
         pytest.param(
-            competition_id_pair_bytes(entity_id=0, database_id=FIRST_COMPETITION_DATABASE_ID),
-            id="entity-id-zero",
-        ),
-        pytest.param(
             competition_id_pair_bytes(
                 entity_id=ENTITY_ID_LIMIT, database_id=FIRST_COMPETITION_DATABASE_ID
             ),
             id="entity-id-past-the-limit",
         ),
-        pytest.param(
-            competition_id_pair_bytes(
-                entity_id=FIRST_COMPETITION_ID,
-                database_id=FIRST_COMPETITION_DATABASE_ID,
-                marker_bytes=SHORT_MARKER,
-            ),
-            id="marker-one-byte-short",
-        ),
     ],
 )
 def test_a_record_breaking_one_recognition_test_is_not_accepted(record: bytes) -> None:
-    """Each test a record is recognised by carries its own weight.
-
-    The marker alone hits about ten times as often as a record occurs, so dropping any one of
-    these tests would let bytes that are not a record pair an id with a database id.
-    """
     assert locate_competition_database_ids(record, ID_PAIR_LAYOUT) == {}
 
 
 @pytest.mark.parametrize(
     "constant_offset",
-    [
-        pytest.param(-8, id="in-front-of-the-record"),
-        pytest.param(15, id="just-past-the-three-words"),
-        pytest.param(60, id="at-the-far-end-of-the-record"),
-    ],
+    [-14, *(offset for offset, _value in COMPETITION_ID_PAIR_CONSTANTS)],
 )
 def test_a_record_breaking_one_constant_byte_is_not_accepted(constant_offset: int) -> None:
-    """Three constants named here rather than taken from the layout, so one the layout drops
-    fails this as well as the comparison above.
-
-    The last two are of the six that reject one record per save: a record breaking six
-    independent constants at once is not one the save paired, and keeping the database id read
-    from it would name the wrong competition rather than leave that one unnamed.
-    """
     record = bytearray(
         competition_id_pair_bytes(
             entity_id=FIRST_COMPETITION_ID, database_id=FIRST_COMPETITION_DATABASE_ID
@@ -165,6 +152,15 @@ def test_a_record_breaking_one_constant_byte_is_not_accepted(constant_offset: in
     record[position] = (record[position] + 1) % 256
 
     assert locate_competition_database_ids(bytes(record), ID_PAIR_LAYOUT) == {}
+
+
+@pytest.mark.parametrize("record_slice", [slice(1, None), slice(None, -1)], ids=["prefix", "tail"])
+def test_a_truncated_record_is_not_accepted(record_slice: slice) -> None:
+    record = competition_id_pair_bytes(
+        entity_id=FIRST_COMPETITION_ID, database_id=FIRST_COMPETITION_DATABASE_ID
+    )
+
+    assert locate_competition_database_ids(record[record_slice], ID_PAIR_LAYOUT) == {}
 
 
 @pytest.mark.parametrize("word_bytes", [b"\x00\x00", b"\xff\xff"], ids=["zero", "all-ones"])
