@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-10
+
+### Fixed
+
+- Restore stadiums, fixtures, league tables, competition rules, and training reads on FM27 27.2.0+2531741. The mentoring reader handles saves with no groups. Refs #172.
+
+Thanks to @gbavieira for the report and @rdutra7 for researching the layout changes. Refs #172.
+
 ## [0.18.1] - 2026-12-08
 
 ### Fixed

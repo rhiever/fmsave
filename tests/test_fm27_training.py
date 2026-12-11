@@ -90,6 +90,7 @@ def fm27_section(
     coach_entries: tuple[bytes, ...] | None = None,
     claimed_weeks: int | None = None,
     team_id: int = NORTHBRIDGE_TEAM_A,
+    updated_calendar: bool = False,
 ) -> bytes:
     stored_header_count = header_count or len(header_entries)
     payload = struct.pack("<II", 581, 1) + bytes(10) + struct.pack("<I", stored_header_count)
@@ -97,9 +98,13 @@ def fm27_section(
     entries = (b"\x05" + bytes(13),) * entry_count if coach_entries is None else coach_entries
     payload += struct.pack("<IBI", team_id, 2, len(entries)) + b"".join(entries)
     payload += struct.pack("<I", len(days) if claimed_weeks is None else claimed_weeks)
-    payload += b"".join(fm27_week(day, name) for day, name in zip(days, names, strict=True))
+    weeks = [fm27_week(day, name) for day, name in zip(days, names, strict=True)]
+    if updated_calendar:
+        weeks = [b"\x0c" + week[1:] + b"\x00" for week in weeks]
+    payload += b"".join(weeks)
     stored_group_count = len(groups) if group_count is None else group_count
-    payload += bytes(32) + struct.pack("<I", stored_group_count) + b"".join(groups) + trailer
+    tail = b"\x0a" + bytes(32) if updated_calendar else bytes(32)
+    payload += tail + struct.pack("<I", stored_group_count) + b"".join(groups) + trailer
     return section_body(".dat", 32, payload)
 
 
@@ -135,6 +140,27 @@ def test_fm27_multiple_team_blocks_consume_variable_length_week_names() -> None:
     assert counts.blocks_end == len(body)
     assert counts.weeks == 2
     assert counts.week_steps == 0
+
+
+def test_fm27_27_2_training_reads_consecutive_named_weeks_and_team_blocks() -> None:
+    first = fm27_section(updated_calendar=True)
+    second = fm27_section(
+        days=(62,), names=("Example Recovery",), team_id=NORTHBRIDGE_TEAM_B, updated_calendar=True
+    )
+    body = first + b"\x00" + second[33:]
+    layout = find_training_layout(32, "27.2.0+2531741")
+    blocks, counts = walk_training_blocks(
+        body, frozenset({NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B}), layout, "fictional.bin"
+    )
+
+    assert [block.team_id for block in blocks] == [NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B]
+    assert [(week.week_start, week.schedule_name) for block in blocks for week in block.weeks] == [
+        (date(2031, 2, 17), "Example Light"),
+        (date(2031, 2, 24), "Example Balanced"),
+        (date(2031, 3, 3), "Example Recovery"),
+    ]
+    assert [block.groups for block in blocks] == [(), ()]
+    assert counts.blocks_end == len(body)
 
 
 def test_fm27_claimed_entry_count_is_bounded_by_fragment() -> None:
