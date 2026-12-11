@@ -33,7 +33,12 @@ from fmsave.export import column_names
 from fmsave.models.fixtures import Fixture
 from fmsave.models.stadiums import Stadium
 from fmsave.readers._common import GAME_DB_SECTION
-from fmsave.readers.stadiums import RawStadium, build_stadiums, read_stadium_index
+from fmsave.readers.stadiums import (
+    RawStadium,
+    build_stadiums,
+    find_stadium_layout,
+    read_stadium_index,
+)
 from tests.fixtures.career import (
     ATHLETIC_TEAM_A,
     ATHLETIC_UID,
@@ -208,6 +213,22 @@ def example_rows(count: int, *, first_ordinal: int = 1) -> list[bytes]:
         )
         for ordinal in range(first_ordinal, first_ordinal + count)
     ]
+
+
+def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name() -> None:
+    rows = example_rows(15, first_ordinal=0)
+    rows[13] = named_row_bytes(ordinal=13, name="Example Réserve")
+    shifted_rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+    layout = find_stadium_layout(GAME_DB_SCHEMA, "27.2.0+2531741")
+    index = read_stadium_index(stadium_table_bytes(shifted_rows), layout, FILE_NAME)
+
+    assert index.reached_table_end
+    assert [row.ordinal for row in index.rows] == list(range(15))
+    assert index.uid_by_ordinal[13] == CAREER_STADIUM_UID_BASE + 13
+    named = index.rows[13]
+    assert named.name == "Example Réserve"
+    assert (named.pitch_min_length, named.pitch_min_width) == (900, 550)
+    assert (named.pitch_max_length, named.pitch_max_width) == (1200, 900)
 
 
 def test_the_table_holds_one_row_per_walked_ground_in_ordinal_order(career_path: Path) -> None:

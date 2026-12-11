@@ -2626,9 +2626,16 @@ class _BuildModule(Protocol):
 
 
 def _build_modules() -> tuple[_BuildModule, ...]:
-    from fmsave._layouts import fm26_26_1_0, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1
+    from fmsave._layouts import (
+        fm26_26_1_0,
+        fm26_26_3_2,
+        fm27_27_0_0,
+        fm27_27_1_0,
+        fm27_27_1_1,
+        fm27_27_2_0,
+    )
 
-    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1)
+    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1, fm27_27_2_0)
 
 
 def registered_layouts() -> tuple[LayoutEntry, ...]:
