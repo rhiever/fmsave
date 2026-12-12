@@ -677,6 +677,13 @@ def test_two_detailed_squads_with_a_trailing_walk(
     assert gate.advisory and not gate.passed
 
 
+def test_squad_seed_search_keeps_overlapping_marker_hits(tmp_path: Path) -> None:
+    example = summary_match(extra={HOME_FIRST_ANCHOR: b"\xff"})
+    with open_store(tmp_path, store([frame(example)])) as save:
+        rows = save.team_match_stats()
+    assert [(row.team_id, row.shots) for row in rows] == [(HOME_TEAM, 13), (AWAY_TEAM, 12)]
+
+
 def test_reports_sharing_a_key_are_both_left_out(tmp_path: Path) -> None:
     section = store([frame(summary_match()), frame(summary_match())])
     with open_store(tmp_path, section) as save:

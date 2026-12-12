@@ -5,6 +5,7 @@ import dataclasses
 import pickle
 import re
 import struct
+import tracemalloc
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -1486,3 +1487,31 @@ def test_flagged_runs_search_start_inside_a_run_not_aligned_to_a_match() -> None
     start = 2
     assert _prefiltered_match_starts(buffer, start) == _reference_match_starts(buffer, start)
     assert _prefiltered_match_starts(buffer, start) == [5]
+
+
+def test_flagged_runs_bounds_temporary_memory_and_preserves_long_runs() -> None:
+    mebibyte = 1 << 20
+    prefix_length = 4 * mebibyte
+    long_run_length = 3 * mebibyte
+    buffer = (
+        b"\x01" * prefix_length
+        + b"\x00" * (mebibyte - 34)
+        + b"\x01" * 68
+        + b"\x00" * (mebibyte - 68)
+        + b"\x01" * 69
+        + b"\x00"
+        + b"\x01" * long_run_length
+    )
+    tracemalloc.start()
+    try:
+        runs = list(_flagged_runs(buffer, prefix_length, (1, 20), (1, 125), 69))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    exact_run_start = prefix_length + 2 * mebibyte - 34
+    assert runs == [
+        (exact_run_start, exact_run_start + 69),
+        (len(buffer) - long_run_length, len(buffer)),
+    ]
+    assert peak < 4 * mebibyte
