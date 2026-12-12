@@ -22,6 +22,7 @@ from fmsave._frozen import FrozenMapping
 from fmsave._layouts import MatchRecordLayout, find_layout
 from fmsave._layouts.fm27_27_0_0 import MATCH_RECORDS as FM27_BASE_MATCH_RECORDS
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
+from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
 from fmsave._reader_stats import MatchStats
 from fmsave._scan import decode_date
 from fmsave.models.clubs import Club
@@ -152,7 +153,7 @@ class _MatchSearch:
 def find_match_record_layout(game_db_schema: int | None, build: str) -> MatchRecordLayout:
     """Look up the per-match record layout for a `game_db` schema, falling back to the build."""
     match = find_layout(MatchRecordLayout, GAME_DB_SECTION, game_db_schema, build)
-    if match.source_build == FM27_27_1_1_BUILD and not match.exact:
+    if not match.exact and match.source_build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD):
         return FM27_BASE_MATCH_RECORDS
     return match.layout
 

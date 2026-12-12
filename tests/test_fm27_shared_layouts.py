@@ -24,7 +24,15 @@ SHARED = (
     ("game_db", 4000, observed.STAGE_TABLE),
     ("game_db", 4000, observed.STADIUM_TABLE),
     ("game_db", 4000, observed.SUSPENSIONS),
-    ("game_db", 4000, observed.COMPETITION_ID_PAIRS),
+    (
+        "game_db",
+        4000,
+        replace(
+            observed.COMPETITION_ID_PAIRS,
+            editor_id_prefix=b"\x07\x01\x00\x6c\x07\x00\x00\xff",
+            editor_uid_minimum=2_000_000_000,
+        ),
+    ),
     ("game_db", 4000, observed.TAGGED_STREAM),
     ("game_db", 4000, observed.TRANSFER_WINDOWS),
     ("game_db", 4000, observed.FINANCE_CHAINS),

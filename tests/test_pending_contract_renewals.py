@@ -24,6 +24,7 @@ from tests.test_fm27_experimental import fm27_fragment
 from tests.test_fm27_persons import shifted_block
 
 BUILD = "27.1.1+2511875"
+CURRENT_BUILD = "27.2.0+2531741"
 SUBMITTED = packed_date(190 | (9 << 9), 2032)
 EXPIRES = packed_date(181, 2035)
 
@@ -46,6 +47,8 @@ def terms(
     team: int = NORTHBRIDGE_TEAM_A,
     timestamp: bytes = SUBMITTED,
     award_count: int = 1,
+    competition: tuple[bytes, ...] = (),
+    party_tag: int = 13,
 ) -> bytes:
     head = b"\x08\x01\x00" + pack("<I", team) + bytes(2) + b"\xff" * 4 + b"\x02\x03\x04"
     head += bytes(11) + b"\x01"
@@ -55,11 +58,26 @@ def terms(
         + pack("<BIBH", 1, appearance_fee, 32, 0xFFFF)
         + pack("<BIBH", 1, 1_340_950, 0, 0xFFFF)
     )
-    awards = b"\x00" + pack("<I", award_count) + pack("<BBHIB", 1, 0, 2, 72_640, 0)
+    competition_rows = bytes([len(competition)]) + b"".join(competition)
+    awards = pack("<I", award_count) + pack("<BBHIB", 1, 0, 2, 72_640, 0)
     tail = bytearray(75)
     tail[1] = tail[38] = 2
-    parties = pack("<B4I", 13, agent, PLAYER_A_PINDEX + 1, manager, agent)
-    return head + amounts + timestamp + EXPIRES + clauses + awards + bytes(tail) + parties
+    parties = pack("<B4I", party_tag, agent, PLAYER_A_PINDEX + 1, manager, agent)
+    return (
+        head
+        + amounts
+        + timestamp
+        + EXPIRES
+        + clauses
+        + competition_rows
+        + awards
+        + bytes(tail)
+        + parties
+    )
+
+
+def competition_bonus(value: int) -> bytes:
+    return b"\x01\x00\x01\x00\x6c\x07" + pack("<II17x", 337, value)
 
 
 def preceding_group(count: int) -> bytes:
@@ -153,6 +171,48 @@ def test_submitted_renewal_exports_only_complete_terms_for_the_managed_player(
     (exported,) = json.loads(capsys.readouterr().out)
     assert exported["playing_time"] == "important_player"
     assert exported["clauses"][0]["value"] == 3_280
+
+
+def test_current_renewal_can_include_competition_terms(tmp_path: Path) -> None:
+    row = terms(competition=(competition_bonus(21_670), competition_bonus(12_340)), party_tag=14)
+    path = career(tmp_path, (marker(),), (row,) * 3, build=CURRENT_BUILD)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        (renewal,) = save.pending_contract_renewals()
+        assert (renewal.player_uid, renewal.weekly_wage) == (PLAYER_A_UID, 14_360)
+        assert [(bonus.target_code, bonus.value) for bonus in renewal.award_bonuses] == [
+            (2, 72_640)
+        ]
+
+
+def test_current_renewal_rejects_conflicting_competition_terms(tmp_path: Path) -> None:
+    row = terms(competition=(competition_bonus(21_670),), party_tag=14)
+    conflict = terms(competition=(competition_bonus(12_340),), party_tag=14)
+    path = career(tmp_path, (marker(),), (row, row, conflict), build=CURRENT_BUILD)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="lack agreeing copies"):
+        save.pending_contract_renewals()
+
+
+@pytest.mark.parametrize(
+    ("build", "item"),
+    [
+        (BUILD, competition_bonus(21_670)),
+        (CURRENT_BUILD, competition_bonus(21_670)[:12]),
+    ],
+    ids=["older-build", "truncated-item"],
+)
+def test_pending_renewal_rejects_unconfirmed_competition_terms(
+    tmp_path: Path, build: str, item: bytes
+) -> None:
+    row = terms(competition=(item,), party_tag=14)
+    path = career(tmp_path, (marker(),), (row,) * 3, build=build)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="lack agreeing copies"):
+        save.pending_contract_renewals()
 
 
 def test_draft_without_a_pending_marker_does_not_export(tmp_path: Path) -> None:

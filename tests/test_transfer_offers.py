@@ -568,10 +568,18 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     ("build", "transfer_schema", "status", "playing_fee", "unused_fee"),
     [
         ("27.1.1+2511875", 36, "verified", 24_630, 71_900),
+        ("27.2.0+2531741", 36, "verified", 24_630, 71_900),
         ("27.1.1+2511875", 35, "unconfirmed", None, None),
+        ("27.2.0+2531741", 35, "unconfirmed", None, None),
         ("27.0.0+2486695", 36, "unconfirmed", 24_630, 71_900),
     ],
-    ids=["verified-build-and-schema", "schema-mismatch", "build-mismatch"],
+    ids=[
+        "verified-27.1.1",
+        "verified-27.2.0",
+        "schema-35-on-27.1.1",
+        "schema-35-on-27.2.0",
+        "build-mismatch",
+    ],
 )
 def test_loan_field_verification_requires_the_observed_build_and_schema(
     tmp_path: Path,

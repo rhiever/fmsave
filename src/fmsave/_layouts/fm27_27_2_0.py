@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from fmsave._layouts import LayoutEntry, fm26_26_3_2, fm27_27_0_0
+from fmsave._layouts import LayoutEntry, fm26_26_3_2, fm27_27_0_0, fm27_27_1_1
 
 BUILD = "27.2.0+2531741"
 KNOWN_BUILDS: tuple[str, ...] = ()
@@ -29,5 +29,7 @@ TRAINING = replace(
 
 LAYOUTS = (
     LayoutEntry("game_db", 4000, BUILD, STADIUM_TABLE),
+    LayoutEntry("game_db", 4000, BUILD, fm27_27_1_1.MATCH_RECORDS),
     LayoutEntry("training_man", 32, BUILD, TRAINING),
+    LayoutEntry("tactics_man", 27, BUILD, fm27_27_0_0.TACTICS),
 )

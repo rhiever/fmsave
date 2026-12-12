@@ -22,9 +22,9 @@ table of its own, which is what you want when you are looking across every deal 
 rather than at the players at a particular club. Staff records include names, ability, personality,
 and how each person prefers a side to be run.
 
-FM27 player records can include a weaker-foot training assignment. On build
-27.1.1+2511875, `individual_training_intensity` can also report `automatic`,
-`half`, `normal`, or `double`. The setting is `None` when it cannot be determined.
+FM27 player records can include a weaker-foot training assignment. On builds
+`27.1.1+2511875` and `27.2.0+2531741`, `individual_training_intensity` can also report
+`automatic`, `half`, `normal`, or `double`. The setting is `None` when it cannot be determined.
 
 In FM26 and FM27, `Staff.attributes`, `StaffCandidate.attributes`, and staff exports use
 the stored scales. `adaptability`, `authority`, and `working_with_youngsters` use a

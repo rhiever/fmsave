@@ -48,6 +48,7 @@ from fmsave._layouts import (
     find_layout,
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
+from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
 from fmsave._version import read_save_metadata, read_structured_summary
 from fmsave.models.affiliates import AffiliateGroup
@@ -222,8 +223,7 @@ from fmsave.readers.suspensions import (
     suspension_stats,
 )
 from fmsave.readers.tactics import (
-    CAPTAINCY_HUMANS_SCHEMAS,
-    CAPTAINCY_TACTICS_SCHEMA,
+    CAPTAINCY_SCHEMAS_BY_BUILD,
     build_selection_table,
     build_tactic_tables,
     find_tactics_layout,
@@ -244,6 +244,7 @@ from fmsave.readers.transfer_offers import (
     TRANSFER_SECTION,
     ActiveTransferBids,
     build_managed_transfer_offers,
+    has_verified_loan_offer_layout,
     read_active_transfer_bids,
 )
 from fmsave.table import Table
@@ -733,11 +734,12 @@ class Save:
 
     def _board_rejection_news(self) -> tuple[int, bytes] | None:
         if (
-            self._info.section_schemas.get(BOARD_REJECTION_NEWS_SECTION)
+            self._info.build != FM27_27_1_1_BUILD
+            or self._info.section_schemas.get(BOARD_REJECTION_NEWS_SECTION)
             != BOARD_REJECTION_NEWS_SCHEMA
         ):
             return None
-        layout = self._fm27_27_1_1_humans_layout()
+        layout = self._fm27_manager_humans_layout()
         if layout is None:
             return None
         try:
@@ -753,9 +755,9 @@ class Save:
     def competition_objectives(self) -> Table[CompetitionObjective]:
         """Saved competition objective definitions for the current managed club.
 
-        Available for FM27 build 27.1.1+2511875 with one human manager and a supported
-        manager section. Returns rows with a verified kind and a competition that
-        resolves in the save. A competition can have several rows, and stored rows can
+        Available for FM27 builds 27.1.1+2511875 and 27.2.0+2531741 with one human
+        manager and a supported manager section. Each row has a verified kind and a competition
+        that resolves in the save. A competition can have several rows, and stored rows can
         come from different seasons. Club Vision can display additional objectives,
         importance, and assessments.
 
@@ -774,7 +776,7 @@ class Save:
         context = self._context
         info = self._info
         schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
-        humans_layout = self._fm27_27_1_1_humans_layout()
+        humans_layout = self._fm27_manager_humans_layout()
         if humans_layout is None or schema != BOARD_REQUESTS_SCHEMA:
             raise UnsupportedGameError(
                 f"competition objectives have no supported layout for {info.game} "
@@ -861,7 +863,8 @@ class Save:
     def agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
         """Saved renewal discussions for the human manager's current club.
 
-        Available for single-manager FM27 saves on build 27.1.1+2511875 with humans schema 24.
+        Available for single-manager FM27 saves on builds 27.1.1+2511875 and 27.2.0+2531741 with
+        humans schema 24.
         Each record gives the agent's requested terms on the discussion date. The saved list can
         change as the career advances.
 
@@ -873,19 +876,19 @@ class Save:
             AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
         )
 
-    def _fm27_27_1_1_humans_layout(self) -> HumansLayout | None:
+    def _fm27_manager_humans_layout(self) -> HumansLayout | None:
         info = self._info
         schema = info.section_schemas.get(HUMANS_SECTION)
         if (
             info.game != "FM27"
-            or info.build != FM27_27_1_1_BUILD
+            or info.build not in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
             or schema != AGENT_DISCUSSIONS_SCHEMA
         ):
             return None
         return find_layout(HumansLayout, HUMANS_SECTION, schema, info.build).layout
 
     def _has_agent_contract_discussion_scope(self) -> bool:
-        return self._has_single_managed_scope(self._fm27_27_1_1_humans_layout())
+        return self._has_single_managed_scope(self._fm27_manager_humans_layout())
 
     def _has_single_managed_scope(self, layout: HumansLayout | None) -> bool:
         try:
@@ -906,7 +909,7 @@ class Save:
     def _read_agent_contract_discussions(self) -> Table[AgentContractDiscussion]:
         context = self._context
         info = self._info
-        layout = self._fm27_27_1_1_humans_layout()
+        layout = self._fm27_manager_humans_layout()
         if layout is None:
             schema = info.section_schemas.get(HUMANS_SECTION)
             raise UnsupportedGameError(
@@ -921,7 +924,9 @@ class Save:
                 raise UnsupportedGameError("agent contract discussions require one human manager")
             if owner[1] is None or not (managed := self.managed_clubs()):
                 return Table((), AgentContractDiscussion)
-            discussions = read_agent_contract_discussions(humans, info.file_name)
+            discussions = read_agent_contract_discussions(
+                humans, info.file_name, counted_terms=info.build == FM27_27_2_0_BUILD
+            )
         if not discussions:
             return Table((), AgentContractDiscussion)
         rows = build_agent_contract_discussions(
@@ -932,9 +937,10 @@ class Save:
     def pending_contract_renewals(self) -> Table[PendingContractRenewal]:
         """Submitted renewal offers awaiting a response at the current managed club.
 
-        This reader supports single-manager FM27 saves from build 27.1.1+2511875 with humans,
-        contract_man, and edit_session_man schemas 24, 14, and 176. Offers cover current club
-        players. The wage, fees, and bonuses use the save's base currency.
+        This reader supports single-manager FM27 saves on builds 27.1.1+2511875 and
+        27.2.0+2531741 with humans, contract_man, and edit_session_man schemas 24, 14, and 176.
+        Offers cover current club players. The wage, fees, and bonuses use the save's base
+        currency.
 
         Raises:
             UnsupportedGameError: The build, section layouts, or human manager count is unsupported.
@@ -947,7 +953,7 @@ class Save:
     def _read_pending_contract_renewals(self) -> Table[PendingContractRenewal]:
         context = self._context
         info = self._info
-        layout = self._fm27_27_1_1_humans_layout()
+        layout = self._fm27_manager_humans_layout()
         if (
             layout is None
             or info.section_schemas.get(CONTRACT_RENEWALS_SECTION) != CONTRACT_RENEWALS_SCHEMA
@@ -981,7 +987,13 @@ class Save:
         team_ids = {team.team_id for team in clubs.club_by_uid[club_uid].teams}
         with context.section(EDIT_SESSION_SECTION) as sessions:
             rows = build_pending_contract_renewals(
-                matched, sessions, club_uid, team_ids, manager, info.file_name
+                matched,
+                sessions,
+                club_uid,
+                team_ids,
+                manager,
+                info.file_name,
+                has_competition_terms=info.build == FM27_27_2_0_BUILD,
             )
         return Table(rows, PendingContractRenewal)
 
@@ -1436,8 +1448,9 @@ class Save:
 
         The table gives the player, the borrowing and lending teams, and the status for bids
         awaiting a response. With `transfer_man` schema 36, it includes the playing and unused
-        monthly fees in the save's base currency. FM27 build 27.1.1+2511875 also records the
-        playing and unused wage percentages. It shares a decode with `transfer_offers()`.
+        monthly fees in the save's base currency. FM27 builds 27.1.1+2511875 and 27.2.0+2531741
+        with schema 36 also return the playing and unused wage percentages. The table shares a
+        decode with `transfer_offers()`.
         A career with no matching bids returns an empty table.
 
         Raises:
@@ -1473,14 +1486,14 @@ class Save:
 
     def _read_transfer_bids(self) -> ActiveTransferBids:
         info = self.info
-        if (
-            info.game != "FM27"
-            or info.section_schemas.get(TRANSFER_SECTION) not in TRANSFER_SCHEMAS
-        ):
+        schema = info.section_schemas.get(TRANSFER_SECTION)
+        if info.game != "FM27" or schema not in TRANSFER_SCHEMAS:
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
         with self._context.section(TRANSFER_SECTION) as data:
             return read_active_transfer_bids(
-                data, info.file_name, read_loan_wage_percentages=info.build == FM27_27_1_1_BUILD
+                data,
+                info.file_name,
+                read_loan_wage_percentages=has_verified_loan_offer_layout(info.build, schema),
             )
 
     def _decode_transfer_offers(self) -> _TransferOfferTables:
@@ -2468,7 +2481,7 @@ class Save:
         value as UNKNOWN. Missing ratings are None. `training_stadium_uid` joins the FM27
         Training Stadium to `stadiums()` and is None when the ground is unavailable.
         `training_facilities` and `youth_facilities` are editor scores from 0 to 20 on FM27
-        27.1.1 when the club's rating can be identified. Missing grades are None.
+        27.1.1 and 27.2.0 when the club's rating can be identified. Missing grades are None.
 
         The table is read on the first call; later calls return the same table.
 
@@ -2521,7 +2534,10 @@ class Save:
                 layout,
                 has_managed_club,
                 stadium_uid_by_ordinal,
-                read_fm27_grades=save_info.build == FM27_27_1_1_BUILD and game_db_schema == 4000,
+                read_fm27_grades=(
+                    game_db_schema == 4000
+                    and save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+                ),
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)
@@ -2855,8 +2871,8 @@ class Save:
     def captaincy(self) -> Table[Captaincy]:
         """The stored captain and vice-captain of the managed senior team.
 
-        Available for single-manager saves on FM26 26.1.0, 26.3.1, and 26.3.2 and FM27
-        27.0.0, 27.0.1, 27.1.0, and 27.1.1 with supported section schemas.
+        Available for single-manager saves with supported section schemas on FM26 26.1.0,
+        26.3.1, and 26.3.2, and on FM27 27.0.0, 27.0.1, 27.1.0, 27.1.1, and 27.2.0.
         Returns no rows when the manager has no club or its senior team has no tactics block.
         An unset or unresolved player assignment is None.
         """
@@ -2865,11 +2881,8 @@ class Save:
     def _captaincy_humans_layout(self) -> HumansLayout | None:
         info = self._info
         humans_schema = info.section_schemas.get(HUMANS_SECTION)
-        if (
-            humans_schema is None
-            or humans_schema != CAPTAINCY_HUMANS_SCHEMAS.get(info.build)
-            or info.section_schemas.get(TACTICS_SECTION) != CAPTAINCY_TACTICS_SCHEMA
-        ):
+        tactics_schema = info.section_schemas.get(TACTICS_SECTION)
+        if (humans_schema, tactics_schema) != CAPTAINCY_SCHEMAS_BY_BUILD.get(info.build):
             return None
         return find_layout(HumansLayout, HUMANS_SECTION, humans_schema, info.build).layout
 
@@ -3620,7 +3633,9 @@ class Save:
                 contract_layout,
                 save_info.file_name,
                 has_individual_training=save_info.game == "FM27" and game_db_schema == 4000,
-                has_verified_training_intensity=save_info.build == FM27_27_1_1_BUILD,
+                has_verified_training_intensity=(
+                    save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+                ),
             )
             suspension_layout = find_layout(
                 SuspensionLayout, GAME_DB_SECTION, game_db_schema, save_info.build

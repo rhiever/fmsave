@@ -28,7 +28,7 @@ _HEADER = re.compile(
     rb"\x12\x00....(?P<parties>.{8})(?P<kind>.{5}).{4}\x07\x08\x00(?P=parties)", re.DOTALL
 )
 _RENEWAL_LAYOUTS = {
-    # Distance from the footer end to the wage pair, and stored selector minus player index.
+    # Legacy distance from the footer, and stored selector minus player index.
     b"\x01\x00\x00\x0c\x00": (67, 1),
     b"\x01\x00\x00\x04\x00": (86, 0),
 }
@@ -38,6 +38,11 @@ _UNPAIRED_FOOTER_KIND = b"\x00\x00\x00\x28\x00"
 _UNPAIRED_FOOTER = re.compile(rb".{13}\x7d\x02(?P<end_date>.{4})\x01.{4}", re.DOTALL)
 _DATES_FROM_END = 24
 _WAGES_AND_PLAYING_TIME = Struct("<IIIIH")
+_WAGE_PREFIX = b"\xff" * 8
+_WAGE_FROM_PREFIX = len(_WAGE_PREFIX) + 4
+_EXTRA_TERMS_COUNT_AT = _WAGES_AND_PLAYING_TIME.size + 4
+_EXTRA_TERMS_ITEM_BYTES = 19
+_WAGES_FROM_END_WITHOUT_EXTRA_TERMS = 67
 
 
 class StoredAgentDiscussion(NamedTuple):
@@ -50,14 +55,54 @@ class StoredAgentDiscussion(NamedTuple):
     playing_time: int
 
 
+def _read_wages(humans: bytes, wage_at: int) -> tuple[int, int, int] | None:
+    minimum, maximum, min_copy, max_copy, playing_time = _WAGES_AND_PLAYING_TIME.unpack_from(
+        humans, wage_at
+    )
+    if minimum > maximum or (minimum, maximum) != (min_copy, max_copy):
+        return None
+    return minimum, maximum, playing_time
+
+
+def _counted_wages(
+    humans: bytes, footer_end: int, first_wage_at: int
+) -> tuple[int, int, int] | None:
+    # Each possible extra terms count determines where the wages would begin.
+    last_wage_at = footer_end - _WAGES_FROM_END_WITHOUT_EXTRA_TERMS
+    match = None
+    for count, wage_at in enumerate(
+        range(last_wage_at, first_wage_at - 1, -_EXTRA_TERMS_ITEM_BYTES)
+    ):
+        if not humans.startswith(_WAGE_PREFIX, wage_at - _WAGE_FROM_PREFIX):
+            continue
+        if read_u32(humans, wage_at + _EXTRA_TERMS_COUNT_AT) != count:
+            continue
+        wages = _read_wages(humans, wage_at)
+        if wages is not None:
+            if match is not None:
+                return None
+            match = wages
+    return match
+
+
 def _read_discussion(
-    humans: bytes, header: re.Match[bytes], following_start: int | None, file_name: str
+    humans: bytes,
+    header: re.Match[bytes],
+    following_start: int | None,
+    file_name: str,
+    *,
+    counted_terms: bool,
 ) -> StoredAgentDiscussion:
     start = header.start()
     wages_from_end, selector_adjustment = _RENEWAL_LAYOUTS[header.group("kind")]
     date_at = start + _DATE_AT
     discussion_date = humans[date_at : date_at + 4]
-    footer_start = header.end() + wages_from_end - _DATES_FROM_END
+    first_wage_at = header.end() + _WAGE_FROM_PREFIX
+    footer_start = (
+        first_wage_at + _WAGES_FROM_END_WITHOUT_EXTRA_TERMS
+        if counted_terms
+        else header.end() + wages_from_end
+    ) - _DATES_FROM_END
     matches = [
         footer
         for footer in _FOOTER.finditer(humans, footer_start, following_start or len(humans))
@@ -73,19 +118,16 @@ def _read_discussion(
     footer = matches[0]
     discussed = decode_date(humans, date_at)
     proposed = decode_date(humans, footer.start("end_date"))
-    minimum, maximum, min_copy, max_copy, playing_time = _WAGES_AND_PLAYING_TIME.unpack_from(
-        humans, footer.end() - wages_from_end
+    wages = (
+        _counted_wages(humans, footer.end(), first_wage_at)
+        if counted_terms
+        else _read_wages(humans, footer.end() - wages_from_end)
     )
-    if (
-        discussed is None
-        or proposed is None
-        or proposed < discussed
-        or minimum > maximum
-        or (minimum, maximum) != (min_copy, max_copy)
-    ):
+    if discussed is None or proposed is None or proposed < discussed or wages is None:
         raise layout_mismatch(
             file_name, "an agent discussion has conflicting terms", HUMANS_SECTION
         )
+    minimum, maximum, playing_time = wages
     return StoredAgentDiscussion(
         read_u32(humans, start + 6) - selector_adjustment,
         read_u32(humans, start + 10),
@@ -98,7 +140,7 @@ def _read_discussion(
 
 
 def read_agent_contract_discussions(
-    humans: bytes, file_name: str
+    humans: bytes, file_name: str, *, counted_terms: bool = False
 ) -> tuple[StoredAgentDiscussion, ...]:
     """Require the list's declared count and the repeated references in the record headers."""
     headers = tuple(
@@ -172,7 +214,13 @@ def read_agent_contract_discussions(
                 file_name, "the agent discussion list has no unique footer", HUMANS_SECTION
             )
     return tuple(
-        _read_discussion(humans, header, following.start() if following else None, file_name)
+        _read_discussion(
+            humans,
+            header,
+            following.start() if following else None,
+            file_name,
+            counted_terms=counted_terms,
+        )
         for header, following in zip(headers, (*headers[1:], None), strict=True)
         if header.group("kind") in _RENEWAL_LAYOUTS
     )

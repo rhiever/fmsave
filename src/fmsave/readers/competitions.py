@@ -77,8 +77,8 @@ class _IdPairScan:
     words_struct: struct.Struct
     words_start: int
     entity_id_index: int
+    uid_index: int
     database_id_index: int
-    database_id_copy_index: int
     lowest_entity_id: int
     highest_entity_id: int
     lowest_database_id: int
@@ -101,8 +101,8 @@ def _id_pair_scan(layout: CompetitionIdPairLayout) -> _IdPairScan:
     words_struct, words_start, index_by_name = build_gap_padded_struct(
         [
             (layout.entity_id_offset, "I", "entity_id"),
+            (layout.uid_offset, "I", "uid"),
             (layout.database_id_offset, "I", "database_id"),
-            (layout.database_id_copy_offset, "I", "database_id_copy"),
         ]
     )
     lowest_entity_id, highest_entity_id = layout.entity_id_range
@@ -117,14 +117,16 @@ def _id_pair_scan(layout: CompetitionIdPairLayout) -> _IdPairScan:
         words_struct=words_struct,
         words_start=words_start,
         entity_id_index=index_by_name["entity_id"],
+        uid_index=index_by_name["uid"],
         database_id_index=index_by_name["database_id"],
-        database_id_copy_index=index_by_name["database_id_copy"],
         lowest_entity_id=lowest_entity_id,
         highest_entity_id=highest_entity_id,
         lowest_database_id=lowest_database_id,
         highest_database_id=highest_database_id,
         constant_bytes=layout.constant_bytes,
-        lowest_offset=min([-layout.prefix_bytes, words_start, *constant_offsets]),
+        lowest_offset=min(
+            -layout.prefix_bytes, -len(layout.editor_id_prefix), words_start, *constant_offsets
+        ),
         highest_offset_end=max([words_end, *(offset + 1 for offset in constant_offsets)]),
     )
 
@@ -146,10 +148,10 @@ def locate_competition_database_ids(
     as many entries as a save has competitions. Only `build_competition_index` reads it, and
     only at the ids the stage table calls competitions.
 
-    A record is accepted only when it lies whole inside `game_db`, stores its database id
-    twice identically, keeps both ids inside the layout's ranges, and matches every one of the
-    layout's constant bytes. An entity that two accepted records disagree about is left out
-    altogether, so a caller reads no value rather than one of two guesses.
+    A record must fit inside `game_db`, keep its ids in range, and match the layout's
+    constant bytes. The two stored ids agree in ordinary records. In the FM27 editor
+    variant, the first is a remapped UID and the second is the stable editor ID.
+    An entity with conflicting database IDs is left out.
 
     Raises:
         ValueError: The layout is inconsistent (see `_id_pair_scan`).
@@ -161,7 +163,9 @@ def locate_competition_database_ids(
     words_start = scan.words_start
     entity_id_index = scan.entity_id_index
     database_id_index = scan.database_id_index
-    database_id_copy_index = scan.database_id_copy_index
+    uid_index = scan.uid_index
+    editor_id_prefix = layout.editor_id_prefix
+    editor_uid_minimum = layout.editor_uid_minimum
     lowest_entity_id = scan.lowest_entity_id
     highest_entity_id = scan.highest_entity_id
     lowest_database_id = scan.lowest_database_id
@@ -176,8 +180,13 @@ def locate_competition_database_ids(
         if record_start + lowest_offset < 0 or record_start + highest_offset_end > buffer_length:
             continue
         field_values = unpack_words(game_db, record_start + words_start)
+        uid: int = field_values[uid_index]
         database_id: int = field_values[database_id_index]
-        if database_id != field_values[database_id_copy_index]:
+        if uid != database_id and (
+            editor_uid_minimum is None
+            or not editor_uid_minimum <= uid <= highest_database_id
+            or not game_db.startswith(editor_id_prefix, record_start - len(editor_id_prefix))
+        ):
             continue
         entity_id: int = field_values[entity_id_index]
         if not lowest_entity_id <= entity_id <= highest_entity_id:

@@ -44,6 +44,7 @@ def captaincy_path(
     *,
     captain: int = CAPTAIN,
     build: str = BUILD,
+    tactics_schema: int = 26,
     human_count: int = 1,
     tactics_manager: int = MANAGER_SELECTOR,
     copies: int = 1,
@@ -67,7 +68,10 @@ def captaincy_path(
             selection[:first_list] + struct.pack("<I", 2**32 - 1) + selection[first_list + 4 :]
         )
     tactics = tactics_man_body(
-        selector=tactics_manager, blocks=(selection,) * copies, stored_block_count=declared_blocks
+        selector=tactics_manager,
+        blocks=(selection,) * copies,
+        schema=tactics_schema,
+        stored_block_count=declared_blocks,
     )
     if build == "26.3.2+2329565":
         return career_fragment(tactics_section=tactics).write(tmp_path / "example.bin")
@@ -152,10 +156,19 @@ def test_captaincy_requires_a_supported_build_and_one_manager(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize(
-    "build", ["26.3.2+2329565", "27.0.0+2486695", "27.0.1+2494687", "27.1.0+2505117"]
+    ("build", "tactics_schema"),
+    [
+        ("26.3.2+2329565", 26),
+        ("27.0.0+2486695", 26),
+        ("27.0.1+2494687", 26),
+        ("27.1.0+2505117", 26),
+        ("27.2.0+2531741", 27),
+    ],
 )
-def test_captaincy_preserves_assignments_across_builds(tmp_path: Path, build: str) -> None:
-    path = captaincy_path(tmp_path, (CAPTAIN, VICE), build=build)
+def test_captaincy_preserves_assignments_across_builds(
+    tmp_path: Path, build: str, tactics_schema: int
+) -> None:
+    path = captaincy_path(tmp_path, (CAPTAIN, VICE), build=build, tactics_schema=tactics_schema)
     open_save = open_fm27 if build.startswith("27.") else fmsave.open
     with open_save(path) as save:
         assert save.info.build == build
@@ -163,6 +176,14 @@ def test_captaincy_preserves_assignments_across_builds(tmp_path: Path, build: st
         (reader,) = (r for r in fmsave.validate_save(save).readers if r.reader == "captaincy")
     assert (row.captain_uid, row.vice_captain_uid) == (PLAYER_A_UID, PLAYER_B_UID)
     assert (reader.status, reader.record_count) == ("ok", 1)
+
+
+def test_captaincy_does_not_borrow_a_mismatched_schema_on_27_2(tmp_path: Path) -> None:
+    path = captaincy_path(tmp_path, (CAPTAIN, VICE), build="27.2.0+2531741", tactics_schema=26)
+    with open_fm27(path) as save:
+        with pytest.raises(fmsave.UnsupportedGameError, match="tactics schema 26"):
+            save.captaincy()
+        assert "captaincy" not in {reader.reader for reader in fmsave.validate_save(save).readers}
 
 
 def test_captaincy_cli_exports_the_senior_team(

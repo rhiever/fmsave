@@ -1183,11 +1183,13 @@ class CompetitionIdPairLayout:
     marker_offset: int
     prefix_bytes: int
     entity_id_offset: int
+    uid_offset: int
     database_id_offset: int
-    database_id_copy_offset: int
     entity_id_range: tuple[int, int]
     database_id_range: tuple[int, int]
     constant_bytes: tuple[tuple[int, int], ...]
+    editor_id_prefix: bytes = b""
+    editor_uid_minimum: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

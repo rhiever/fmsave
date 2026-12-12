@@ -400,6 +400,22 @@ def test_a_new_match_report_with_legacy_record_lengths_is_incomplete(tmp_path: P
     assert [row.date for row in rows] == [KICK_OFF.date(), KICK_OFF.date()]
 
 
+def test_unusable_player_float_slots_contribute_zero() -> None:
+    from fmsave._layouts.fm26_26_3_2 import MATCH_REPORTS
+    from fmsave.readers.team_match_stats import read_team_match_stats
+
+    players = (
+        ExamplePlayer(xg=float("nan"), npxg=float("-inf")),
+        ExamplePlayer(xg=MATCH_REPORTS.float_limit, npxg=-MATCH_REPORTS.float_limit),
+        *squad(9, xg=0.5, npxg=0.25),
+    )
+    example = ExampleReport(home=ExampleTeam(players), away=ExampleTeam(squad()))
+    rows, _ = read_team_match_stats(store([frame(example)]), MATCH_REPORTS, "example.fm")
+
+    assert rows[0].expected_goals == 4.5
+    assert rows[0].non_penalty_expected_goals == 2.25
+
+
 def test_distance_adds_up_in_single_precision() -> None:
     players = (
         ExamplePlayer(distance=5.4),

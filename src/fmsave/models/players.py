@@ -402,8 +402,8 @@ class Player:
         weaker_foot_training: Whether the player is assigned weaker-foot development.
             None on FM26 or when the training block cannot be identified (unconfirmed).
             A controlled test verified the field on FM27 27.1.1.
-        individual_training_intensity: The saved setting on FM27 build 27.1.1+2511875
-            (unconfirmed).
+        individual_training_intensity: The saved setting on FM27 builds 27.1.1+2511875
+            and 27.2.0+2531741 (unconfirmed).
             Manual settings read ``"half"``, ``"normal"``, or ``"double"``.
             ``"automatic"`` means the game chooses the effective intensity. None means the
             setting is unsupported, unreadable, or has an unrecognized code.

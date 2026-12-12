@@ -49,15 +49,16 @@ from fmsave.table import Table
 _UINT8 = struct.Struct("<B")
 _UINT16 = struct.Struct("<H")
 _UINT32 = struct.Struct("<I")
-CAPTAINCY_TACTICS_SCHEMA = 26
-CAPTAINCY_HUMANS_SCHEMAS = {
-    "26.1.0+2245540": 21,
-    "26.3.1+2314564": 21,
-    "26.3.2+2329565": 21,
-    "27.0.0+2486695": 24,
-    "27.0.1+2494687": 24,
-    "27.1.0+2505117": 24,
-    "27.1.1+2511875": 24,
+# Each pair gives the humans and tactics_man schemas, in that order.
+CAPTAINCY_SCHEMAS_BY_BUILD = {
+    "26.1.0+2245540": (21, 26),
+    "26.3.1+2314564": (21, 26),
+    "26.3.2+2329565": (21, 26),
+    "27.0.0+2486695": (24, 26),
+    "27.0.1+2494687": (24, 26),
+    "27.1.0+2505117": (24, 26),
+    "27.1.1+2511875": (24, 26),
+    "27.2.0+2531741": (24, 27),
 }
 _UNIT_WORD_BITS = 32
 _UNIT_WORD_MASK = (1 << _UNIT_WORD_BITS) - 1
@@ -934,9 +935,8 @@ def _next_signature(
 ) -> tuple[int | None, bool]:
     """(offset, whether it is a user record) of the next tactic signature, or (None, False).
 
-    The supported signatures differ in their last byte alone, so all are searched for and the
-    earlier one wins. This is what bounds a record: its own bytes end where the next
-    signature begins.
+    Search for every listed signature and take the earliest match. A record ends where the
+    next signature begins.
     """
     found = (
         (section.find(signature, search_from, block_end), is_user)

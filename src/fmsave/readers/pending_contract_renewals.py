@@ -33,12 +33,16 @@ _PENDING_FLAGS = b"\x01\x01\x01\x00\x00\x00\x05"
 _TIMESTAMP_AT = 57
 _AMOUNT_FIELDS = Struct("<3I")
 _CLAUSE = Struct("<BIBH")
+_COMPETITION_ITEM_BYTES = 31
+_COMPETITION_ITEM_PREFIX = b"\x01\x00\x01\x00\x6c\x07"
 _AWARD = Struct("<BBHIB")
 _PARTIES = Struct("<4I")
 _TERM_HEAD = re.compile(
     rb"\x08\x01\x00(?P<team>.{4})\x00\x00\xff{4}(?P<role>.)\x03\x04.{11}\x01", re.DOTALL
 )
-_TERM_TAIL = b"\x00\x02" + bytes(36) + b"\x02" + bytes(36) + b"\x0d"
+_TERM_TAIL = b"\x00\x02" + bytes(36) + b"\x02" + bytes(36)
+_TERM_PARTIES_TAG = 13
+_EXTENDED_TERM_PARTIES_TAG = 14
 
 
 class PendingMarker(NamedTuple):
@@ -56,6 +60,7 @@ class _OfferTerms(NamedTuple):
     agent_fee: int
     clauses: tuple[Clause, ...]
     award_bonuses: tuple[ContractBonus, ...]
+    competition_terms: bytes
 
 
 def _list_error(file_name: str) -> ReaderCheckError:
@@ -161,19 +166,35 @@ def resolve_renewal_players(
 
 
 def _session_terms(
-    data: bytes, wage_at: int, manager_selector: int
+    data: bytes, wage_at: int, manager_selector: int, *, has_competition_terms: bool
 ) -> tuple[int, int, _OfferTerms] | None:
     clause_count_at = wage_at + 25
     if clause_count_at >= len(data):
         return None
     clauses_at = clause_count_at + 1
     terms_end = clauses_at + data[clause_count_at] * _CLAUSE.size
-    if terms_end + 5 > len(data) or data[terms_end] != 0:
+    if terms_end >= len(data):
         return None
-    award_at = terms_end + 5
-    award_end = award_at + read_u32(data, terms_end + 1) * _AWARD.size
-    parties_at = award_end + len(_TERM_TAIL)
+    competition_count = data[terms_end]
+    if competition_count and not has_competition_terms:
+        return None
+    competition_at = terms_end + 1
+    competition_end = competition_at + competition_count * _COMPETITION_ITEM_BYTES
+    award_at = competition_end + 4
+    if award_at > len(data) or any(
+        not data.startswith(_COMPETITION_ITEM_PREFIX, offset)
+        for offset in range(competition_at, competition_end, _COMPETITION_ITEM_BYTES)
+    ):
+        return None
+    award_end = award_at + read_u32(data, competition_end) * _AWARD.size
+    parties_tag_at = award_end + len(_TERM_TAIL)
+    parties_at = parties_tag_at + 1
     if parties_at + _PARTIES.size > len(data) or not data.startswith(_TERM_TAIL, award_end):
+        return None
+    tag = data[parties_tag_at]
+    if tag != _TERM_PARTIES_TAG and not (
+        has_competition_terms and tag == _EXTENDED_TERM_PARTIES_TAG
+    ):
         return None
     agent, player, manager, repeated_agent = _PARTIES.unpack_from(data, parties_at)
     if manager != manager_selector or agent != repeated_agent:
@@ -201,7 +222,15 @@ def _session_terms(
     return (
         player,
         agent,
-        _OfferTerms(end, wage, loyalty_bonus, agent_fee, tuple(clauses), tuple(awards)),
+        _OfferTerms(
+            end,
+            wage,
+            loyalty_bonus,
+            agent_fee,
+            tuple(clauses),
+            tuple(awards),
+            data[competition_at:competition_end],
+        ),
     )
 
 
@@ -212,6 +241,8 @@ def build_pending_contract_renewals(
     team_ids: Collection[int],
     manager_selector: int,
     file_name: str,
+    *,
+    has_competition_terms: bool = False,
 ) -> tuple[PendingContractRenewal, ...]:
     """Join terms only to a current club member and a matching submitted marker."""
     if not data.startswith(_SESSION_HEADER):
@@ -229,7 +260,9 @@ def build_pending_contract_renewals(
         role = data[head.start("role")]
         if team_id not in team_ids or (timestamp, role) not in wanted:
             continue
-        terms = _session_terms(data, wage_at, manager_selector)
+        terms = _session_terms(
+            data, wage_at, manager_selector, has_competition_terms=has_competition_terms
+        )
         if terms is not None:
             selector, agent, offer = terms
             groups[(selector, timestamp, role)].append((team_id, agent, offer))

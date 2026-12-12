@@ -33,13 +33,14 @@ def selection(
     tactic_count: int = 0,
     tactics_value: int = 0xFFFFFFFF,
     marker: bytes = b"\x44\x00",
+    slots: tuple[int, ...] = (),
 ) -> bytes:
     # The existing byte builder imports no production code; the one changed constant is
     # supplied independently here rather than copied out of the layout under test.
     data = selection_part_bytes(
         team_id=team_id,
         label="Example selection",
-        slots=(),
+        slots=slots,
         list_a=(),
         list_b=(),
         single=0xFFFFFFFF,
@@ -230,6 +231,36 @@ def test_fm27_user_record_decodes_its_name_mentality_and_eleven_slot_pairs() -> 
     assert counts.tactic_blocks == counts.tactic_blocks_count_matching == 1
     assert counts.preset_tactics == 0
     assert counts.routine_blocks_complete == 1
+
+
+@pytest.mark.parametrize("separator", [0xFF, 0x37])
+def test_fm27_27_2_reads_a_custom_tactic_with_its_selections_and_routines(separator: int) -> None:
+    match = find_layout(TacticsLayout, "tactics_man", 27, "27.2.0+2531741")
+    record = bytes.fromhex("2244001b02000102") + fm27_record(FM27_FIRST_TACTIC)[8:]
+    unit = bytes.fromhex("020202") + bytes(8) + b"\xff"
+    record = record.replace(unit, unit[:-1] + bytes((separator,)), 1)
+    picks = (403, 405)
+    names = ("Example Short Corner",) + (None,) * 19
+    block = selection(TEAMS[0], tactic_count=1, tactics_value=0, slots=picks)
+    section = tactics_man_body(
+        selector=9901, schema=27, blocks=(block + record + set_piece_area_bytes(names),)
+    )
+
+    rows, counts = walk_tactic_blocks(section, TEAMS[:1], match.layout, "fictional.bin")
+
+    assert match.exact
+    (row,) = rows
+    (tactic,) = row.tactics
+    assert tactic.name == FM27_FIRST_TACTIC
+    assert tactic.mentality_raw == 6
+    assert len(tactic.slots) == 11
+    assert tactic.walk_complete and tactic.oop_index_permutation
+    assert row.selection_slots[:2] == picks
+    assert row.routine_names == names
+    assert counts.routine_blocks_complete == counts.tactic_blocks_count_matching == 1
+    expected_separators = () if separator == 0xFF else ((0, 0, separator),)
+    assert tactic.unit_separators == expected_separators
+    assert counts.unknown_signature_records == counts.unknown_signature_records_read == 1
 
 
 def test_fm27_starters_defend_in_the_indexed_slots() -> None:

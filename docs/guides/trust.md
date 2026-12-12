@@ -172,20 +172,20 @@ their current contracts. Look up the save's team IDs in `Club.teams`. Validation
 CLI export use the default planner reader for single-manager careers.
 
 The validation report marks submitted loan status, both monthly fees, and both wage percentages
-verified when the loan reader successfully returns rows on FM27 build `27.1.1+2511875` with
-`transfer_man` schema 36. Other supported layouts can return loan rows with these fields marked
-unconfirmed.
+verified when the loan reader returns rows on FM27 builds `27.1.1+2511875` and
+`27.2.0+2531741` with a transfer section that includes wage percentages. Other layouts can
+return loan rows with these fields marked unconfirmed.
 
-For FM27 build `27.1.1+2511875` with `game_db` schema 4000, the report marks Corporate
-Facilities verified when the facilities reader succeeds and returns corporate ratings.
+For FM27 builds `27.1.1+2511875` and `27.2.0+2531741` with a supported club database,
+the report marks Corporate Facilities verified when the reader succeeds and returns corporate ratings.
 
 The FM27 report marks monthly income, expenditure, net transfers, and wage bills verified
 when the club database schema matches the finance layout. It marks player of the match awards
 and saves held, parried, and tipped verified when the player database schema matches and the
 season statistics reader validates its section.
 With those same checks, the report marks current-season pressures attempted, pressures completed,
-and their per-90 rates verified on FM27 build `27.1.1+2511875`. The report marks those fields
-unconfirmed on other FM27 builds. FM27 archived rows leave these counts and rates empty.
+and their per-90 rates verified on FM27 builds `27.1.1+2511875` and `27.2.0+2531741`. The report
+marks those fields unconfirmed on other FM27 builds. FM27 archived rows leave these counts and rates empty.
 
 The FM27 validation report marks team coach assignments and their checked categories verified
 when the training schema matches a layout that supports coach assignments. The report marks
