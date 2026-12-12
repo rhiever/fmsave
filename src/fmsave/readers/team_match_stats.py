@@ -13,12 +13,13 @@ import struct
 import sys
 from collections import Counter
 from dataclasses import dataclass
+from functools import cache
 
 from fmsave._errors import CorruptSaveError
 from fmsave._layouts import MatchReportLayout
 from fmsave._reader_stats import TeamMatchStatsStats
 from fmsave.models.team_match_stats import TeamMatchStats
-from fmsave.readers._common import MATCH_REPORTS_SECTION, layout_mismatch
+from fmsave.readers._common import MATCH_REPORTS_SECTION, build_gap_padded_struct, layout_mismatch
 
 if sys.version_info >= (3, 14):
     from compression import zstd
@@ -322,13 +323,31 @@ def _read(report: bytes, code: str, at: int, layout: MatchReportLayout) -> float
     return value
 
 
+@cache
+def _player_fields_struct(
+    fields: tuple[tuple[str, str, int], ...],
+) -> tuple[struct.Struct, int, dict[str, int]]:
+    return build_gap_padded_struct([(offset, code, name) for name, code, offset in fields])
+
+
 def _team_values(
     report: bytes, anchors: tuple[int, ...], detailed: bool, layout: MatchReportLayout
 ) -> dict[str, int | float | None]:
     values: dict[str, int | float | None] = {"players": len(anchors)}
-    for name, code, offset in layout.player_fields:
-        total = sum(_read(report, code, anchor + offset, layout) for anchor in anchors)
-        values[name] = float(total) if code == "f" else int(total)
+    player_struct, start_offset, indexes = _player_fields_struct(layout.player_fields)
+    players = [player_struct.unpack_from(report, anchor + start_offset) for anchor in anchors]
+    float_limit = layout.float_limit
+    for name, code, _offset in layout.player_fields:
+        index = indexes[name]
+        if code == "f":
+            values[name] = float(
+                sum(
+                    value if abs(value := player[index]) < float_limit else 0.0
+                    for player in players
+                )
+            )
+        else:
+            values[name] = sum(player[index] for player in players)
     # The game adds distances in 32-bit floats, player by player, and truncates the total on
     # screen, so a 64-bit sum can show a kilometre more.
     code, offset = layout.distance_field
