@@ -5,6 +5,8 @@ import dataclasses
 import pickle
 import re
 import struct
+import subprocess
+import sys
 import tracemalloc
 from datetime import date
 from pathlib import Path
@@ -1490,6 +1492,20 @@ def test_flagged_runs_search_start_inside_a_run_not_aligned_to_a_match() -> None
 
 
 def test_flagged_runs_bounds_temporary_memory_and_preserves_long_runs() -> None:
+    # Isolate the allocation measurement from tracing enabled in the test process.
+    subprocess.run(
+        [
+            sys.executable,
+            "-E",
+            "-c",
+            "from tests.test_players import _check_flagged_runs_memory; _check_flagged_runs_memory()",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+    )
+
+
+def _check_flagged_runs_memory() -> None:
     mebibyte = 1 << 20
     prefix_length = 4 * mebibyte
     long_run_length = 3 * mebibyte
