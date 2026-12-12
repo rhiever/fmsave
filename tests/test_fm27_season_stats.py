@@ -17,6 +17,7 @@ from fmsave._layouts.fm26_26_3_2 import SEASON_STATS as FM26_LAYOUT
 from fmsave._layouts.fm27_27_0_0 import BUILD as BASE_BUILD
 from fmsave._layouts.fm27_27_1_0 import BUILD as PATCH_BUILD
 from fmsave._layouts.fm27_27_1_1 import BUILD as LATEST_BUILD
+from fmsave._layouts.fm27_27_2_0 import BUILD as UPDATE_2_BUILD
 from fmsave.export import flatten_dict, record_to_dict, write_csv
 from fmsave.readers.season_stats import (
     SeasonPlayer,
@@ -171,6 +172,7 @@ def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Pat
     (
         (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 0, "verified"),
+        (UPDATE_2_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (BASE_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (PATCH_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (UNREGISTERED_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
@@ -205,7 +207,11 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     assert season_stats.record_count == row_count
     for field_name in VERIFIED_FIELDS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == field_status_expected
-    match_status = field_status_expected if build == LATEST_BUILD and row_count else "unconfirmed"
+    match_status = (
+        field_status_expected
+        if build in (LATEST_BUILD, UPDATE_2_BUILD) and row_count
+        else "unconfirmed"
+    )
     for field_name in MATCHED_SEASON_COUNTS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == match_status
         assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
@@ -213,7 +219,9 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "unconfirmed"
     for field_name in PRESSURE_FIELDS:
         assert field_status(PlayerSeasonStats, field_name) == "verified"
-        expected = field_status_expected if build == LATEST_BUILD else "unconfirmed"
+        expected = (
+            field_status_expected if build in (LATEST_BUILD, UPDATE_2_BUILD) else "unconfirmed"
+        )
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == expected
         assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
     assert report.field_statuses["PlayerSeasonStats.shots_on_target_faced"] == "unconfirmed"

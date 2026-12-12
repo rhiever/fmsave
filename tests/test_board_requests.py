@@ -33,6 +33,7 @@ TODAY = packed_date(190, 2032)
 FUTURE = packed_date(204, 2032)
 YESTERDAY = packed_date(189, 2032)
 OBJECTIVE_BUILD = "27.1.1+2511875"
+FM27_27_2_BUILD = "27.2.0+2531741"
 NEWS_SCHEMA = 2964
 CHAIR_SELECTOR = 991
 REQUEST_DIALOGUE = 851
@@ -431,8 +432,9 @@ def competition_goal(
     return bytes(goal)
 
 
+@pytest.mark.parametrize("build", [OBJECTIVE_BUILD, FM27_27_2_BUILD])
 def test_competition_objectives_require_a_typed_target_in_the_competition_table(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], build: str
 ) -> None:
     data = club_block(
         request(3018),
@@ -448,7 +450,7 @@ def test_competition_objectives_require_a_typed_target_in_the_competition_table(
             competition_goal(2565, competition_id=FIRST_COMPETITION_ID + (1 << 16)),
         ),
     )
-    path = requests_path(tmp_path, data, build=OBJECTIVE_BUILD)
+    path = requests_path(tmp_path, data, build=build)
     with open_fm27(path) as save:
         table = save.competition_objectives()
         assert table is save.competition_objectives()
@@ -498,7 +500,13 @@ def test_rejects_competition_objectives_without_an_owned_block(tmp_path: Path, d
 
 @pytest.mark.parametrize(
     ("build", "schema", "human_count"),
-    [(BUILD, 35, 1), (OBJECTIVE_BUILD, 36, 1), (OBJECTIVE_BUILD, 35, 2)],
+    [
+        (BUILD, 35, 1),
+        (OBJECTIVE_BUILD, 36, 1),
+        (OBJECTIVE_BUILD, 35, 2),
+        (FM27_27_2_BUILD, 36, 1),
+        (FM27_27_2_BUILD, 35, 2),
+    ],
 )
 def test_competition_objectives_require_a_supported_single_manager_save(
     tmp_path: Path, build: str, schema: int, human_count: int

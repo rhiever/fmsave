@@ -150,7 +150,7 @@ fmsave export career.fm captaincy --managed-club --format json
 ```
 
 Export stored competition objectives with verified kinds for your club on the supported
-single-manager FM27 build.
+single-manager FM27 builds.
 
 ```console
 fmsave export career.fm competition-objectives --managed-club --format json
@@ -208,7 +208,7 @@ matching bids.
 
 Use `Save.agent_contract_discussions()` or the export command to see saved conversations with
 agents about renewals at the human manager's current club. This export supports single-manager
-FM27 saves from build `27.1.1+2511875` with `humans` schema 24.
+FM27 saves on builds `27.1.1+2511875` and `27.2.0+2531741` with a supported manager section.
 
 ```console
 fmsave export career.fm agent-contract-discussions --managed-club --format json
@@ -224,7 +224,7 @@ discussions as the career advances.
 
 Use `Save.pending_contract_renewals()` or the export command to see submitted renewals awaiting a
 response for players at the current managed club. The reader supports single-manager FM27 saves
-from build `27.1.1+2511875` with `humans`, `contract_man`, and `edit_session_man` schemas 24, 14, and 176.
+on builds `27.1.1+2511875` and `27.2.0+2531741` with supported section versions.
 
 ```console
 fmsave export career.fm pending-contract-renewals --managed-club --format json
@@ -249,8 +249,9 @@ Each row has the player, the borrowing and lending team IDs, and the submitted s
 names and UIDs are populated when the teams resolve to clubs. With `transfer_man` schema 36,
 `playing_monthly_fee` gives the monthly fee when the player is used, and `unused_monthly_fee`
 gives the monthly fee when the player goes unused. Both amounts use the save's base currency.
-On FM27 build `27.1.1+2511875` with schema 36, `playing_wage_percent` and
-`unused_wage_percent` give the share of the player's wage the borrowing club offered to pay.
+On supported layouts in FM27 builds `27.1.1+2511875` and `27.2.0+2531741`,
+`playing_wage_percent` and `unused_wage_percent` give the share of the player's wage the
+borrowing club offered to pay.
 The game stores both an unspecified contribution and a selected `0%` contribution as `0`.
 When the other club counters, the original bid leaves this table.
 An empty table means the reader found no matching bids.

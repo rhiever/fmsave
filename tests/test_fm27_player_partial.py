@@ -156,6 +156,8 @@ def test_fm27_player_leaves_unreadable_weaker_foot_training_unknown(
         (LATEST_FM27_BUILD, 3, None),
         (LATEST_FM27_BUILD, 0xFE, None),
         (LATEST_FM27_BUILD, 0xFF, "automatic"),
+        ("27.2.0+2531741", 2, "double"),
+        ("27.2.0+2531741", 3, None),
         (BUILD, 2, None),
         (UNREGISTERED_BUILD, 2, None),
     ],

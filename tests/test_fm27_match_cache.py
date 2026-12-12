@@ -221,7 +221,8 @@ def test_declared_mode_reads_a_populated_history_its_declaration_names() -> None
     assert located.history_declarations.unknown == 0
 
 
-def test_fm27_27_1_1_match_positions_export_labels_and_raw_masks() -> None:
+@pytest.mark.parametrize("build", [FM27_27_1_1_BUILD, "27.2.0+2531741"])
+def test_fm27_match_positions_export_labels_and_raw_masks(build: str) -> None:
     positions = {
         1: "goalkeeper",
         4: "defender_right",
@@ -245,7 +246,7 @@ def test_fm27_27_1_1_match_positions_export_labels_and_raw_masks() -> None:
     )
     data = fm27_prefix() + fm27_predecessor() + match_list_bytes(history, team_id=100)
     players = synthetic_player_records((ABILITY,))
-    layout = find_match_record_layout(4000, FM27_27_1_1_BUILD)
+    layout = find_match_record_layout(4000, build)
     located = locate_match_records(data, players, layout, date(2032, 5, 1))
     rows, _stats = build_player_match_stats(
         located, players, NO_PLAYERS, EXAMPLE_CLUB_INDEX, EXAMPLE_STAGE_INDEX, layout

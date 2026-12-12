@@ -22,6 +22,7 @@ from tests.fixtures.container import SectionFrame, packed_date, section_body
 from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.1.1+2511875"
+CURRENT_BUILD = "27.2.0+2531741"
 DISCUSSED = packed_date(190 | (8 << 9), 2032)
 PROPOSED_END = packed_date(181, 2035)
 
@@ -36,6 +37,7 @@ def discussion_record(
     kind: int = 12,
     kind_bytes: bytes | None = None,
     wages_from_end: int = 67,
+    optional_items: int | None = None,
     size: int = 325,
 ) -> bytes:
     record = bytearray(size)
@@ -48,7 +50,14 @@ def discussion_record(
         + b"\x07\x08\x00"
         + parties
     )
-    pack_into("<IIIIH", record, size - wages_from_end, lower, upper, lower, upper, playing_time)
+    wages_at = size - wages_from_end
+    if optional_items is not None:
+        wages_at = size - 67 - 19 * optional_items
+        record[wages_at - 12 : wages_at - 4] = b"\xff" * 8
+        pack_into("<I", record, wages_at + 22, optional_items)
+        for item_at in range(wages_at + 26, size - 41, 19):
+            record[item_at] = 5
+    pack_into("<IIIIH", record, wages_at, lower, upper, lower, upper, playing_time)
     record[-24:] = DISCUSSED + PROPOSED_END + bytes(5) + b"\x7d\x02" + PROPOSED_END + b"\x01abcd"
     return bytes(record)
 
@@ -166,6 +175,33 @@ def test_discussion_layout_with_a_preceding_list(tmp_path: Path, with_discussion
         assert len(rows) == 0
 
 
+def test_discussion_wages_follow_the_counted_terms(tmp_path: Path) -> None:
+    path = career(
+        tmp_path,
+        discussion_record(optional_items=0),
+        discussion_record(person=PLAYER_B_PINDEX + 1, optional_items=2, lower=5_120),
+        build=CURRENT_BUILD,
+    )
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save:
+        rows = save.agent_contract_discussions()
+        assert [(row.player_uid, row.weekly_wage_min) for row in rows] == [
+            (PLAYER_A_UID, 13_740),
+            (PLAYER_B_UID, 5_120),
+        ]
+
+
+def test_discussion_rejects_inconsistent_optional_item_count(tmp_path: Path) -> None:
+    record = bytearray(discussion_record(optional_items=1))
+    pack_into("<I", record, len(record) - 64, 2)
+    path = career(tmp_path, bytes(record), build=CURRENT_BUILD)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path, strict=True)
+    with save, pytest.raises(fmsave.ReaderCheckError, match="conflicting terms"):
+        save.agent_contract_discussions()
+
+
 def test_alternate_renewal_layout_rejects_conflicting_wages(tmp_path: Path) -> None:
     record = bytearray(discussion_record(kind=4, person=PLAYER_B_PINDEX, wages_from_end=86))
     pack_into("<I", record, len(record) - 78, 7000)
@@ -260,16 +296,18 @@ def test_checks_declared_count_with_only_other_conversation_kinds(tmp_path: Path
     ("build", "humans", "kind", "expected"),
     [
         (BUILD, 1, 12, [("ok", 1)]),
+        (CURRENT_BUILD, 1, 12, [("ok", 1)]),
         (BUILD, 1, 219, [("ok", 0)]),
         (BUILD, 2, 12, []),
         ("27.0.0+2486695", 1, 12, []),
     ],
-    ids=["renewal", "other-kind", "multiple-managers", "other-build"],
+    ids=["renewal", "current-build", "other-kind", "multiple-managers", "other-build"],
 )
 def test_validation_only_runs_agent_discussions_on_the_supported_single_manager_layout(
     tmp_path: Path, build: str, humans: int, kind: int, expected: list[tuple[str, int]]
 ) -> None:
-    path = career(tmp_path, discussion_record(kind=kind), build=build, humans=humans)
+    record = discussion_record(kind=kind, optional_items=0 if build == CURRENT_BUILD else None)
+    path = career(tmp_path, record, build=build, humans=humans)
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path, strict=True)
     with save:

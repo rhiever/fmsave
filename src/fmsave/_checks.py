@@ -55,6 +55,7 @@ from fmsave._layouts import (
     registered_layouts,
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
+from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -91,13 +92,15 @@ from fmsave.models.squad_planner import SquadPlannerSlot
 from fmsave.readers._common import (
     INTERACTION_MANAGER_SECTION,
     MANAGER_MANAGER_SECTION,
-    TACTICS_SECTION,
 )
 from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
 from fmsave.readers.promises import PROMISES_SCHEMA
 from fmsave.readers.season_history import ARCHIVE_SECTION
-from fmsave.readers.tactics import CAPTAINCY_TACTICS_SCHEMA
-from fmsave.readers.transfer_offers import TRANSFER_SCHEMAS, TRANSFER_SECTION
+from fmsave.readers.transfer_offers import (
+    TRANSFER_SCHEMAS,
+    TRANSFER_SECTION,
+    has_verified_loan_offer_layout,
+)
 
 if TYPE_CHECKING:
     from fmsave._save import Save
@@ -3305,8 +3308,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 (TRANSFER_OFFERS_READER, career_save.transfer_offers),
                 (LOAN_OFFERS_READER, career_save.loan_offers),
             )
-    if save_info.section_schemas.get(TACTICS_SECTION) == CAPTAINCY_TACTICS_SCHEMA:
-        reader_tables += ((CAPTAINCY_READER, career_save.captaincy),)
+    reader_tables += ((CAPTAINCY_READER, career_save.captaincy),)
     if save_info.game in ("FM26", "FM27") and _MATCH_REPORTS_SECTION in save_info.section_schemas:
         reader_tables += ((TEAM_MATCH_STATS_READER, career_save.team_match_stats),)
     if include_staff_candidates:
@@ -3410,7 +3412,11 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_STAFF_VERIFIED_FIELDS
         if {PlayerRecordLayout, PersonBlockLayout, ContractLayout} <= matching_layout_types:
             fm27_verified |= _FM27_PLAYER_VERIFIED_FIELDS
-        if save_info.build == FM27_27_1_1_BUILD and game_db_schema == 4000:
+        verified_game_db_fields = game_db_schema == 4000 and save_info.build in (
+            FM27_27_1_1_BUILD,
+            FM27_27_2_0_BUILD,
+        )
+        if verified_game_db_fields:
             for validation in validations:
                 if validation.status != "ok":
                     continue
@@ -3442,7 +3448,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             PersonBlockLayout,
         } <= matching_layout_types and season_stats_report is not None:
             fm27_verified |= _FM27_SEASON_STATS_VERIFIED_FIELDS
-            if save_info.build == FM27_27_1_1_BUILD:
+            if verified_game_db_fields:
                 fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
                 if (season_stats_report.record_count or 0) > 0:
                     fm27_verified |= _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS
@@ -3458,15 +3464,13 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             fm27_verified |= _FM27_SQUAD_PLANNER_FRAME_FIELDS
             if PlayerRecordLayout in matching_layout_types:
                 fm27_verified |= {"SquadPlannerSlot.player_uids"}
-        if (
-            save_info.build == FM27_27_1_1_BUILD
-            and save_info.section_schemas.get(TRANSFER_SECTION) == 36
-            and any(
-                validation.reader == LOAN_OFFERS_READER
-                and validation.status == "ok"
-                and (validation.record_count or 0) > 0
-                for validation in validations
-            )
+        if has_verified_loan_offer_layout(
+            save_info.build, save_info.section_schemas.get(TRANSFER_SECTION)
+        ) and any(
+            validation.reader == LOAN_OFFERS_READER
+            and validation.status == "ok"
+            and (validation.record_count or 0) > 0
+            for validation in validations
         ):
             fm27_verified |= {
                 "LoanOffer.status",
@@ -3475,15 +3479,11 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 "LoanOffer.playing_wage_percent",
                 "LoanOffer.unused_wage_percent",
             }
-        if (
-            save_info.build == FM27_27_1_1_BUILD
-            and game_db_schema == 4000
-            and any(
-                validation.reader == FACILITIES_READER
-                and validation.status == "ok"
-                and validation.coverage.get("corporate_facilities_code", 0) > 0
-                for validation in validations
-            )
+        if verified_game_db_fields and any(
+            validation.reader == FACILITIES_READER
+            and validation.status == "ok"
+            and validation.coverage.get("corporate_facilities_code", 0) > 0
+            for validation in validations
         ):
             fm27_verified |= {"ClubFacilities.corporate_facilities"}
     if save_info.known_build:

@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- Restore captaincy, competition objectives, saved agent discussions, and pending contract renewals in supported single-manager FM27 27.2.0 saves.
+- Restore FM27 27.2.0 loan wage percentages, individual training intensity, facility grades, and position labels in retained player match histories.
+- Recognize the FM27 27.2.0 tactics schema and verify the same current-season stat fields as on FM27 27.1.1.
+
+Thanks to @gbavieira for the report and @rdutra7 for researching the layout changes. Refs #172.
+
 ## [0.18.3] - 2026-12-12
 
 ### Changed

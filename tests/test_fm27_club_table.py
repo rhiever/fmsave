@@ -372,6 +372,8 @@ def _secondary_facilities(
         (LATEST_BUILD, "unmapped_neighbor_after_truncation", (3, None)),
         (LATEST_BUILD, "out_of_range_youth", (3, None)),
         (LATEST_BUILD, "other_schema", (None, None)),
+        ("27.2.0+2531741", "compact", (3, 14)),
+        ("27.2.0+2531741", "other_schema", (None, None)),
         (PATCH_BUILD, "compact", (None, None)),
         (UNKNOWN_BUILD, "compact", (None, None)),
     ],

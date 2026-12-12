@@ -107,9 +107,9 @@ FM27 current-season rows include pressures attempted (`Pres A`) and completed (`
 with full match detail and stayed flat when match detail was off. Other saves contain values
 higher than the player's total goals, so a season count cannot be trusted as-is.
 
-On FM27 build `27.1.1+2511875`, starts, substitute appearances, minutes, goals, assists,
-clean sheets, and goals allowed matched the game and a comparison using retained match
-histories and fixture results. Validation marks these fields verified when the player database
+Starts, substitute appearances, minutes, goals, assists, clean sheets, and goals allowed
+matched the game on FM27 27.1.1. The same fields matched when the career was saved again
+on 27.2.0. Validation marks these fields verified on those builds when the player database
 schema matches and the season statistics reader passes its checks and returns rows.
 
 ```{eval-rst}
@@ -214,10 +214,10 @@ also identify the team they concern.
 
 ## Captaincy
 
-`captaincy()` returns the captain and vice-captain of the managed senior team in
-single-manager saves from FM26 26.1.0, 26.3.1, and 26.3.2 and FM27 27.0.0, 27.0.1, 27.1.0,
-and 27.1.1 with supported section schemas. Either player UID can be
-`None` when the assignment is unset or unresolved. Check `players()` to resolve
+`captaincy()` returns the captain and vice-captain of the managed senior team.
+It supports single-manager saves with compatible section schemas on FM26 26.1.0, 26.3.1,
+and 26.3.2, and on FM27 27.0.0, 27.0.1, 27.1.0, 27.1.1, and 27.2.0. Either player UID
+can be `None` when the assignment is unset or unresolved. Check `players()` to resolve
 the UIDs to player names.
 
 ```{eval-rst}
@@ -227,8 +227,8 @@ the UIDs to player names.
 ## Competition objectives
 
 `competition_objectives()` returns saved competition objectives for the managed club in
-single-manager saves from FM27 build `27.1.1+2511875`. It includes the 6 supported kinds
-matched to Club Vision when the competition ID resolves. Each row includes that ID and
+single-manager saves from FM27 builds `27.1.1+2511875` and `27.2.0+2531741`. It includes the
+6 supported kinds matched to Club Vision when the competition ID resolves. Each row includes that ID and
 the raw audience code. Use `competitions()` to look up the ID.
 The same competition can appear in multiple stored rows, including rows for different
 seasons. The export gives no active status or season assignment. Club Vision also displays
