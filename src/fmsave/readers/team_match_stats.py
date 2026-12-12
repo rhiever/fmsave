@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime
 import math
-import re
 import struct
 import sys
 from collections import Counter
@@ -234,9 +233,7 @@ def _has_detail_markers(report: bytes, anchor: int, layout: MatchReportLayout) -
     )
 
 
-def _squads(
-    report: bytes, layout: MatchReportLayout, seed_pattern: re.Pattern[bytes]
-) -> _Squads | None:
+def _squads(report: bytes, layout: MatchReportLayout, seed_run: bytes) -> _Squads | None:
     """The anchors of the home and away squads, or None when either does not frame whole.
 
     Seeds must leave room for the team fields that precede the squad. Each seed is walked
@@ -248,13 +245,13 @@ def _squads(
     # An earlier header hit can join a real walk after its first player. It cannot
     # start a squad if there is no room for that squad's team fields.
     first_possible_anchor = max(back for _, _, back in layout.team_fields)
-    seeds = sorted(
-        {
-            match.start() - 1
-            for match in seed_pattern.finditer(report, first_possible_anchor + 1)
-            if _is_marked(report, match.start() - 1, layout)
-        }
-    )
+    seeds: list[int] = []
+    hit = report.find(seed_run, first_possible_anchor + 1)
+    while hit >= 0:
+        if _is_marked(report, hit - 1, layout):
+            seeds.append(hit - 1)
+        # Runs can overlap, so resume one byte after the start of this hit.
+        hit = report.find(seed_run, hit + 1)
     successor: dict[int, int] = {}
     for seed in seeds:
         anchor = seed
@@ -384,7 +381,7 @@ def read_team_match_stats(
         CorruptSaveError: The reports decompress to more than the layout allows.
     """
     entries = index_entries(section, layout, file_name, check_borrowed=check_borrowed)
-    seed_pattern = re.compile(b"(?=" + re.escape(layout.anchor_run) + b")")
+    seed_run = layout.anchor_run
     view = memoryview(section)
     budget = layout.maximum_expansion * len(section) + layout.maximum_report_bytes
     framed: list[tuple[_Header, bool, dict[str, int | float | None], dict[str, int | float | None]]]
@@ -414,7 +411,7 @@ def read_team_match_stats(
             ),
             layout,
         )
-        squads = _squads(report, record_layout, seed_pattern)
+        squads = _squads(report, record_layout, seed_run)
         if squads is None:
             incomplete += 1
             continue

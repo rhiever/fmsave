@@ -30,6 +30,7 @@ RECORD_OFFSET_TYPECODE = "Q"
 PINDEX_TYPECODE = "I"
 UID_TYPECODE = "I"
 PLAYER_RECORDS_CACHE_KEY = "player_records"
+_FLAG_CHUNK_BYTES = 1 << 20
 
 type _Candidate = tuple[int, int, int]  # (record_offset, pindex, uid)
 
@@ -366,40 +367,48 @@ def _flagged_runs(
     minimum_run_length consecutive bytes that lie in the hull of the two ranges: the smallest
     single range containing both, and so a superset of each regex byte class.
 
-    A translate table flags each byte 1 when it lies in that hull, 0 otherwise.
-    `flags.find(run_needle, position)`, where run_needle is minimum_run_length flag bytes of
-    1, finds the first index at or after position where a run of that many flagged bytes
-    starts. That index is exact: an earlier start in the same maximal run would itself be a
-    valid needle match, so `find` (which returns the first match) would have returned it
-    instead, which means no qualifying run is ever skipped. `flags.find(b"\\x00", ...)` from
-    just past that needle then finds where the same maximal run ends, since every byte before
-    the next 0 is, by construction, part of one contiguous flagged stretch.
-
-    A true completeness-pattern match's bytes are all flagged, because both the rating and
-    the attribute sub-ranges the pattern checks are subsets of the hull, so every true match
-    lies entirely inside one maximal run; bounding the exact search to these runs therefore
-    finds the same matches a global, unbounded search would.
+    Translate bounded chunks into flags, 1 inside the hull and 0 outside it. A search for
+    minimum_run_length consecutive ones finds the start of the next qualifying run. Keep the
+    absolute start of a run that reaches a chunk boundary, even if it is still too short.
+    Every exact completeness-pattern match lies wholly inside one of the resulting runs.
     """
     buffer_length = len(buffer)
-    flags = buffer.translate(_flag_table(rating_range, attribute_range))
+    if start < 0:
+        start = max(0, buffer_length + start)
+    table = _flag_table(rating_range, attribute_range)
     run_needle = _run_needle(minimum_run_length)
-    find_in_flags = flags.find
-    position = start
-    while True:
-        run_start = find_in_flags(run_needle, position)
-        if run_start < 0:
-            break
-        run_end = find_in_flags(b"\x00", run_start + minimum_run_length)
-        if run_end < 0:
-            run_end = buffer_length
-        yield run_start, run_end
-        position = run_end
-    del flags
+    open_run_start: int | None = None
+    for chunk_start in range(start, buffer_length, _FLAG_CHUNK_BYTES):
+        flags = buffer[chunk_start : chunk_start + _FLAG_CHUNK_BYTES].translate(table)
+        position = 0
+        if open_run_start is not None:
+            run_end = flags.find(b"\x00")
+            if run_end < 0:
+                continue
+            absolute_end = chunk_start + run_end
+            if absolute_end - open_run_start >= minimum_run_length:
+                yield open_run_start, absolute_end
+            open_run_start = None
+            position = run_end + 1
+        while position < len(flags):
+            run_start = flags.find(run_needle, position)
+            if run_start < 0:
+                if flags[-1]:
+                    open_run_start = chunk_start + flags.rfind(b"\x00") + 1
+                break
+            run_end = flags.find(b"\x00", run_start + minimum_run_length)
+            if run_end < 0:
+                open_run_start = chunk_start + run_start
+                break
+            yield chunk_start + run_start, chunk_start + run_end
+            position = run_end + 1
+    if open_run_start is not None and buffer_length - open_run_start >= minimum_run_length:
+        yield open_run_start, buffer_length
 
 
 @functools.cache
 def _flag_table(rating_range: tuple[int, int], attribute_range: tuple[int, int]) -> bytes:
-    """256-byte translate table: 1 for a byte inside either range, 0 outside both."""
+    """256-byte translate table: 1 inside the hull of the two ranges, 0 outside it."""
     lowest = min(rating_range[0], attribute_range[0])
     highest = max(rating_range[1], attribute_range[1])
     return bytes(1 if lowest <= value <= highest else 0 for value in range(256))

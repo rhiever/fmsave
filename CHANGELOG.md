@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-12
+
+### Changed
+
+- Bound temporary memory during the player completeness scan. Refs #176.
+- Find squad markers faster when reading team match statistics. Refs #177.
+
+Thanks to @junepaykim for the report and @KeTam19 for researching reader performance. Refs #176, #177.
+
 ## [0.18.2] - 2026-12-10
 
 ### Fixed
