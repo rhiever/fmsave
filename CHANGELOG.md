@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-12
+
 ### Changed
 
 - Bound temporary memory during the player completeness scan. Refs #176.
