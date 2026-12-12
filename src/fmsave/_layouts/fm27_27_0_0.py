@@ -21,7 +21,6 @@ from fmsave._layouts.fm26_26_3_2 import (
 from fmsave._layouts.fm26_26_3_2 import (
     CLUB_RECORDS,
     CLUB_STATUSES,
-    COMPETITION_ID_PAIRS,
     CONTRACTS,
     FACILITY_BYTE,
     FINANCE_CHAINS,
@@ -37,6 +36,9 @@ from fmsave._layouts.fm26_26_3_2 import (
 )
 from fmsave._layouts.fm26_26_3_2 import (
     CLUB_TABLE as FM26_CLUB_TABLE,
+)
+from fmsave._layouts.fm26_26_3_2 import (
+    COMPETITION_ID_PAIRS as FM26_COMPETITION_ID_PAIRS,
 )
 from fmsave._layouts.fm26_26_3_2 import (
     FIXTURE_CALENDAR as FM26_FIXTURE_CALENDAR,
@@ -378,6 +380,12 @@ _MATCH_REPORTS_27_1 = replace(
 )
 MATCH_REPORTS = replace(
     _MATCH_REPORTS_27_0, record_variants=((b"\x01\x00\x01\x3d\x1f", _MATCH_REPORTS_27_1),)
+)
+
+COMPETITION_ID_PAIRS = replace(
+    FM26_COMPETITION_ID_PAIRS,
+    editor_id_prefix=b"\x07\x01\x00\x6c\x07\x00\x00\xff",
+    editor_uid_minimum=2_000_000_000,
 )
 
 LAYOUTS = (

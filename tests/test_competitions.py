@@ -36,6 +36,7 @@ from tests.fixtures.game_db import (
     competition_id_pair_bytes,
     stage_table_bytes,
 )
+from tests.test_fm27_experimental import fm27_fragment
 
 FILE_NAME = "career example.fm"
 GAME_DB_SCHEMA = 4000
@@ -57,6 +58,63 @@ SMALL_DATABASE_WORD_OFFSET = 13
 
 ID_PAIR_LAYOUT = find_competition_id_pair_layout(GAME_DB_SCHEMA, "")
 BOUNDS = find_layout(GateBounds, GAME_DB_SECTION, GAME_DB_SCHEMA, "").layout
+
+
+def editor_competition_id_pair(*, entity_id: int, uid: int, database_id: int) -> bytes:
+    record = bytearray(
+        competition_id_pair_bytes(
+            entity_id=entity_id, database_id=uid, database_id_copy=database_id
+        )
+    )
+    offset = COMPETITION_ID_PAIR_RECORD_OFFSET
+    record[offset - 8 : offset] = bytes.fromhex("07 01 00 6c 07 00 00 ff")
+    return bytes(record)
+
+
+def test_fm27_editor_competition_uses_stable_id_for_its_name(tmp_path: Path) -> None:
+    runtime_uid = 2_003_000_071
+    record = editor_competition_id_pair(
+        entity_id=FIRST_COMPETITION_ID,
+        uid=runtime_uid,
+        database_id=FIRST_COMPETITION_DATABASE_ID,
+    )
+    game_db = record + stage_table_bytes(career_stage_rows())
+    path = fm27_fragment(tmp_path, game_db=game_db)
+
+    with pytest.warns(UserWarning, match="FM27"):
+        save = fmsave.open(
+            path,
+            competition_names={
+                FIRST_COMPETITION_DATABASE_ID: "Example League",
+                runtime_uid: "Another Competition",
+            },
+        )
+    with save:
+        row = next(row for row in save.competitions() if row.id == FIRST_COMPETITION_ID)
+
+    assert row.database_id == FIRST_COMPETITION_DATABASE_ID
+    assert row.name == "Example League"
+    assert locate_competition_database_ids(record, ID_PAIR_LAYOUT) == {}
+
+
+@pytest.mark.parametrize(
+    ("uid", "database_id"),
+    [(42, 43), (2**31, 42), (2_003_000_071, 0), (2_003_000_071, 2**31)],
+)
+def test_fm27_editor_pairs_require_both_ids_in_range(uid: int, database_id: int) -> None:
+    layout = find_competition_id_pair_layout(GAME_DB_SCHEMA, "27.0.0+2486695")
+    record = editor_competition_id_pair(
+        entity_id=FIRST_COMPETITION_ID, uid=uid, database_id=database_id
+    )
+    assert locate_competition_database_ids(record, layout) == {}
+
+
+def test_fm27_unequal_pairs_require_the_editor_prefix() -> None:
+    layout = find_competition_id_pair_layout(GAME_DB_SCHEMA, "27.0.0+2486695")
+    record = competition_id_pair_bytes(
+        entity_id=FIRST_COMPETITION_ID, database_id=2_003_000_071, database_id_copy=42
+    )
+    assert locate_competition_database_ids(record, layout) == {}
 
 
 def example_stage_index() -> StageIndex:
