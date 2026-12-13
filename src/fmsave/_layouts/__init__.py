@@ -1174,6 +1174,7 @@ class CompetitionIdPairLayout:
     Offsets count from the first id word. The search starts at `marker_offset` and
     consumes only the marker, leaving subsequent candidates visible to the scan.
     `prefix_bytes` bounds the record before that first word, including variable fields.
+    `late_date_offset` allows a valid date to replace the pinned day high byte.
 
     The records cover the whole stage-space entity space, of which competitions are a subset.
     The caller restricts the map to the ids the stage table identifies as competitions.
@@ -1190,6 +1191,7 @@ class CompetitionIdPairLayout:
     constant_bytes: tuple[tuple[int, int], ...]
     editor_id_prefix: bytes = b""
     editor_uid_minimum: int | None = None
+    late_date_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

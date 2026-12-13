@@ -71,6 +71,37 @@ def _close_independent() -> bytes:
     return struct.pack("<III", INDEPENDENT_ID + 1, 730_027, 730_027) + bytes(32)
 
 
+@pytest.mark.parametrize("adjacent", [True, False])
+def test_staff_uid_recovery_requires_the_known_next_person_header(
+    tmp_path: Path, adjacent: bool
+) -> None:
+    opening_uid = STAFF_LAYOUT.allocated_uid_minimum + 20
+    next_uid = 730_030
+    first = _independent(contract=_contract(NORTHBRIDGE_TEAM_A), uid=opening_uid)
+    person_id = INDEPENDENT_ID + (1 if adjacent else 2)
+    next_contract = contract_bytes(
+        selector=person_id + 1,
+        team_id=SOUTHPORT_TEAM,
+        wage=1_300,
+        start=packed_date(1, 2030),
+        tail={"end": packed_date(1, 2032)},
+    )[0]
+    second = staff_object_bytes(
+        person_id=person_id,
+        uid=next_uid,
+        entries=((900, 1000), (800, 1100)),
+        contract=next_contract,
+        person_block=_profile(),
+    )
+    interior = b"" if adjacent else _close_independent()
+    path = career_fragment(extra_staff=first + interior + second).write(tmp_path / "career.bin")
+    with fmsave.open(path) as save:
+        for rows in (save.staff(), save.staff_candidates()):
+            assert any(row.uid == next_uid for row in rows)
+            recovered = next(row for row in rows if row.uid == opening_uid)
+            assert recovered.unique_id == (next_uid if adjacent else None)
+
+
 def test_independent_staff_profile_is_cached_and_stays_outside_legacy_tables(
     tmp_path: Path,
 ) -> None:

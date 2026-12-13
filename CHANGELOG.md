@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-13
+
+### Fixed
+
+- Recover FM27 competition database IDs previously skipped because of a late-year date. Refs #178.
+- Recover the database Unique ID for players and staff stored after a career-generated person when the match is confirmed by the next person's header. Refs #183.
+
+### Changed
+
+- Check dates in the player match cache without constructing calendar dates. Refs #177.
+
+Thanks to @KeTam19 for the reports and for researching reader performance. Refs #177, #178, #183.
+
 ## [0.18.4] - 2026-12-12
 
 ### Fixed

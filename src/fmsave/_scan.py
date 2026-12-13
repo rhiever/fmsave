@@ -22,6 +22,7 @@ type SearchableBuffer = bytes | bytearray
 _U16 = struct.Struct("<H")
 _U32 = struct.Struct("<I")
 _U64 = struct.Struct("<Q")
+_GAME_DATE = struct.Struct("<HH")
 
 DAY_OF_YEAR_MASK = 0x1FF
 TIME_SLOT_SHIFT = 9
@@ -79,12 +80,22 @@ def decode_date(buffer: Buffer, offset: int) -> date | None:
     packed = read_u16(buffer, offset)
     year = read_u16(buffer, offset + 2)
     day_of_year = packed & DAY_OF_YEAR_MASK
-    if not EARLIEST_GAME_YEAR <= year <= LATEST_GAME_YEAR:
-        return None
-    days_in_year = 366 if calendar.isleap(year) else 365
-    if not 1 <= day_of_year <= days_in_year:
+    if not _valid_date_parts(year, day_of_year):
         return None
     return date(year, 1, 1) + timedelta(days=day_of_year - 1)
+
+
+def is_game_date(buffer: Buffer, offset: int) -> bool:
+    """Check a packed date without creating a calendar date."""
+    _check_bounds(buffer, offset, _GAME_DATE.size)
+    packed, year = _GAME_DATE.unpack_from(buffer, offset)
+    return _valid_date_parts(year, packed & DAY_OF_YEAR_MASK)
+
+
+def _valid_date_parts(year: int, day_of_year: int) -> bool:
+    return EARLIEST_GAME_YEAR <= year <= LATEST_GAME_YEAR and (
+        1 <= day_of_year <= 365 or (day_of_year == 366 and calendar.isleap(year))
+    )
 
 
 def decode_time_slot(buffer: Buffer, offset: int) -> int:

@@ -1069,6 +1069,7 @@ def _closing_header(
         uid,
         uid_ceiling,
         allocated_uid_minimum=layout.allocated_uid_minimum,
+        next_header_offset=next_header,
     )
 
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from fmsave._layouts import MatchCacheLayout
-from fmsave._scan import decode_date
+from fmsave._scan import is_game_date
 
 _U32 = struct.Struct("<I")
 _NULL_DATE = b"\x01\x00\x6c\x07"
@@ -46,7 +46,7 @@ def _need(at: int, size: int, end: int) -> int:
 
 def _date(data: bytes, at: int, end: int) -> bool:
     _need(at, 4, end)
-    return data[at : at + 4] == _NULL_DATE or decode_date(data, at) is not None
+    return data.startswith(_NULL_DATE, at) or is_game_date(data, at)
 
 
 def _nullable(
