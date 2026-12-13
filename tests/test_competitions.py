@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import struct
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,41 @@ def test_fm27_unequal_pairs_require_the_editor_prefix() -> None:
         entity_id=FIRST_COMPETITION_ID, database_id=2_003_000_071, database_id_copy=42
     )
     assert locate_competition_database_ids(record, layout) == {}
+
+
+@pytest.mark.parametrize(
+    ("year", "day", "accepted"),
+    [(2025, 256, True), (2024, 366, True), (2025, 366, False), (2024, 367, False)],
+)
+def test_fm27_competition_footer_accepts_a_valid_late_year_date(
+    year: int, day: int, accepted: bool
+) -> None:
+    layout = find_competition_id_pair_layout(GAME_DB_SCHEMA, "27.2.0+2531741")
+    record = bytearray(
+        competition_id_pair_bytes(
+            entity_id=FIRST_COMPETITION_ID, database_id=FIRST_COMPETITION_DATABASE_ID
+        )
+    )
+    offset = COMPETITION_ID_PAIR_RECORD_OFFSET
+    struct.pack_into("<HH", record, offset - 7, day, year)
+    expected = {FIRST_COMPETITION_ID: FIRST_COMPETITION_DATABASE_ID} if accepted else {}
+    assert locate_competition_database_ids(bytes(record), layout) == expected
+    assert locate_competition_database_ids(bytes(record), ID_PAIR_LAYOUT) == {}
+
+
+def test_fm27_id_lookalike_without_a_following_header_cannot_displace_a_mapping() -> None:
+    layout = find_competition_id_pair_layout(GAME_DB_SCHEMA, "27.2.0+2531741")
+    record = competition_id_pair_bytes(
+        entity_id=FIRST_COMPETITION_ID, database_id=FIRST_COMPETITION_DATABASE_ID
+    )
+    date_placeholder = struct.pack("<HH", 1, 1900)
+    prefix = b"\xff" * 16 + b"\x01\xe0\x7f" + date_placeholder * 2 + b"\x00\x00\xff"
+    conflicting = prefix + struct.pack(
+        "<III", FIRST_COMPETITION_ID, CONTRADICTING_DATABASE_ID, CONTRADICTING_DATABASE_ID
+    )
+    assert locate_competition_database_ids(record + conflicting, layout) == {
+        FIRST_COMPETITION_ID: FIRST_COMPETITION_DATABASE_ID
+    }
 
 
 def example_stage_index() -> StageIndex:

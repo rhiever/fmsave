@@ -1,7 +1,7 @@
 """Competitions, collected from the stage table, and the editor database id of each.
 
-The save has no competition table: a competition exists here because stages name it. One
-`Competition` is built per distinct competition id the stage table carries, in ascending id.
+The stage table determines which competitions this reader returns. One `Competition` is
+built per distinct competition id the stage table carries, in ascending id.
 
 The name is the one field no save can fill, because the game renders competition names from
 its own installed database. A name therefore arrives only from a user-supplied map, and that
@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from fmsave._layouts import CompetitionIdPairLayout, find_layout
 from fmsave._reader_stats import CompetitionStats
+from fmsave._scan import decode_date
 from fmsave.models.competitions import Competition
 from fmsave.readers._common import GAME_DB_SECTION, build_gap_padded_struct
 from fmsave.readers.stages import StageIndex
@@ -149,7 +150,7 @@ def locate_competition_database_ids(
     only at the ids the stage table calls competitions.
 
     A record must fit inside `game_db`, keep its ids in range, and match the layout's
-    constant bytes. The two stored ids agree in ordinary records. In the FM27 editor
+    signature. The two stored ids agree in ordinary records. In the FM27 editor
     variant, the first is a remapped UID and the second is the stable editor ID.
     An entity with conflicting database IDs is left out.
 
@@ -173,6 +174,7 @@ def locate_competition_database_ids(
     constant_bytes = scan.constant_bytes
     lowest_offset = scan.lowest_offset
     highest_offset_end = scan.highest_offset_end
+    late_date_offset = layout.late_date_offset
 
     database_ids_by_entity: dict[int, set[int]] = {}
     for match in scan.marker.finditer(game_db):
@@ -193,7 +195,16 @@ def locate_competition_database_ids(
             continue
         if not lowest_database_id <= database_id <= highest_database_id:
             continue
-        if any(game_db[record_start + offset] != value for offset, value in constant_bytes):
+        if any(
+            game_db[record_start + offset] != value
+            and not (
+                late_date_offset is not None
+                and offset == late_date_offset + 1
+                and game_db[record_start + offset] == 1
+                and decode_date(game_db, record_start + late_date_offset) is not None
+            )
+            for offset, value in constant_bytes
+        ):
             continue
         claimed = database_ids_by_entity.get(entity_id)
         if claimed is None:

@@ -889,6 +889,32 @@ def test_unique_id_uses_the_next_player_header_when_its_uid_is_lower() -> None:
     assert by_uid(players, 2_000_000_004).unique_id == 2_000_000_002
 
 
+def test_unique_id_uses_the_next_player_header_after_an_allocated_opening_id() -> None:
+    first = {**PLAYER_A, "uid": _ALLOCATED_UID_MINIMUM + 20}
+    second = {**PLAYER_B, "pindex": 12, "uid": 700}
+    players = decode_region(player_record_bytes(**first) + player_record_bytes(**second))
+    assert by_uid(players, _ALLOCATED_UID_MINIMUM + 20).unique_id == 700
+
+
+def test_interior_header_after_an_allocated_opening_id_cannot_repeat_an_earlier_uid() -> None:
+    region = b"".join(
+        player_record_bytes(**record)
+        for record in (
+            {**PLAYER_A, "uid": 600},
+            {**PLAYER_B, "uid": 700},
+            {
+                **PLAYER_C,
+                "uid": _ALLOCATED_UID_MINIMUM + 20,
+                "trailing": closing_header_bytes(14, 700),
+            },
+            {**PLAYER_D, "pindex": 15, "uid": 800},
+        )
+    )
+    players = decode_region(region)
+    assert by_uid(players, 600).unique_id == 700
+    assert by_uid(players, _ALLOCATED_UID_MINIMUM + 20).unique_id is None
+
+
 def test_a_header_with_a_uid_out_of_order_is_passed_over() -> None:
     # Two headers carry the next person id, but only one uid lies between this record's uid
     # and the next record's.
@@ -1067,6 +1093,40 @@ def test_closing_unique_id_rejects_the_opening_uid_in_fallback() -> None:
             buffer, 7, 0, len(buffer), uid, None, allocated_uid_minimum=_ALLOCATED_UID_MINIMUM
         )
         is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("headers", "ceiling", "next_header", "expected"),
+    [
+        ((700,), 700, 0, (None, 700)),
+        ((700,), 700, 20, None),
+        ((700,), 700, None, None),
+        ((700,), 800, 0, None),
+        ((700,), 699, 0, None),
+        ((700,), None, 0, None),
+        ((700, 750), 700, 0, None),
+    ],
+)
+def test_closing_header_after_an_allocated_opening_id(
+    headers: tuple[int, ...],
+    ceiling: int | None,
+    next_header: int | None,
+    expected: tuple[None, int] | None,
+) -> None:
+    buffer = b"".join(closing_header_bytes(8, uid) for uid in headers)
+    assert (
+        closing_person_header(
+            buffer,
+            7,
+            0,
+            len(buffer),
+            _ALLOCATED_UID_MINIMUM + 20,
+            ceiling,
+            allocated_uid_minimum=_ALLOCATED_UID_MINIMUM,
+            next_header_offset=next_header,
+        )
+        == expected
     )
 
 

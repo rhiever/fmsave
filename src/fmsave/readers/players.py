@@ -254,6 +254,9 @@ class PlayerDecoder:
             uid,
             next_uid,
             allocated_uid_minimum=layout.allocated_uid_minimum,
+            next_header_offset=(
+                None if next_uid is None else record_window_end + layout.pindex_offset
+            ),
         )
 
     def decode_person(

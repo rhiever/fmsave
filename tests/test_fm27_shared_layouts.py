@@ -31,6 +31,7 @@ SHARED = (
             observed.COMPETITION_ID_PAIRS,
             editor_id_prefix=b"\x07\x01\x00\x6c\x07\x00\x00\xff",
             editor_uid_minimum=2_000_000_000,
+            late_date_offset=-7,
         ),
     ),
     ("game_db", 4000, observed.TAGGED_STREAM),

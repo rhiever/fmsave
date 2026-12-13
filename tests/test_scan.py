@@ -14,6 +14,7 @@ from fmsave._scan import (
     decode_date,
     decode_time_slot,
     find_marker,
+    is_game_date,
     iter_tagged_values,
     read_length_prefixed_string,
     read_u16,
@@ -105,7 +106,9 @@ def test_decode_date_with_time_slot() -> None:
     ],
 )
 def test_decode_date_edge_cases(hex_bytes: str, expected: date | None) -> None:
-    assert decode_date(bytes.fromhex(hex_bytes), 0) == expected
+    packed = bytes.fromhex(hex_bytes)
+    assert decode_date(packed, 0) == expected
+    assert is_game_date(packed, 0) is (expected is not None)
 
 
 def test_decode_date_out_of_bounds_raises() -> None:

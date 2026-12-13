@@ -170,14 +170,16 @@ def closing_person_header(
     uid_ceiling: int | None,
     *,
     allocated_uid_minimum: int,
+    next_header_offset: int | None = None,
 ) -> ClosingPersonHeader | None:
     """Find the database Unique ID from the header closing this person, or return None.
 
     Look for `person_id + 1` starting in `[search_start, search_end)`, followed by a
     non-reserved UID repeated twice. Prefer a unique match within the neighboring UID
     bounds. Career-generated people can appear out of UID order, so when no match falls
-    within the bounds, recover the sole candidate's UID if it is in the allocated range
-    and differs from the opening UID. Leave the offset unset for this weaker match.
+    within the bounds, recover a sole out-of-order allocated UID. Also recover a sole
+    database UID after an allocated opening UID when the sole match is the known next
+    person's header. Leave the offset unset for these fallback matches.
     """
     if person_id >= _LAST_PERSON_ID:
         return None
@@ -186,12 +188,14 @@ def closing_person_header(
     find = game_db.find
     bounded: ClosingPersonHeader | None = None
     candidate_uid = 0
+    candidate_offset = -1
     candidate_count = 0
     hit = find(needle, search_start, search_end)
     while 0 <= hit <= last_start:
         _, uid, uid_copy = _CLOSING_HEADER.unpack_from(game_db, hit)
         if uid == uid_copy and uid not in (0, MISSING_REFERENCE):
             candidate_uid = uid
+            candidate_offset = hit
             candidate_count += 1
             if uid > uid_floor and (uid_ceiling is None or uid <= uid_ceiling):
                 if bounded is not None:
@@ -202,8 +206,15 @@ def closing_person_header(
         return bounded
     if (
         candidate_count == 1
-        and candidate_uid >= allocated_uid_minimum
         and candidate_uid != uid_floor
+        and (
+            candidate_uid >= allocated_uid_minimum
+            or (
+                uid_floor >= allocated_uid_minimum
+                and candidate_offset == next_header_offset
+                and candidate_uid == uid_ceiling
+            )
+        )
     ):
         return ClosingPersonHeader(None, candidate_uid)
     return None
