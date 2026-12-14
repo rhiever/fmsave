@@ -35,8 +35,8 @@ class Stadium:
     """One ground the save's database holds.
 
     Attributes:
-        uid: The ground's uid, which is the stored value plus one, the same convention club
-            uids follow. A stadium uid that equals a club uid is a coincidence: the two are
+        uid: The ground's database uid, also used by fixtures and training grounds.
+            A stadium uid that equals a club uid is a coincidence: the two are
             separate id spaces and must never be joined on (unconfirmed).
         name: The ground's name as the save stores it inline, or None when the save stores
             none, which is the case for nearly every ground: the game takes the name from its

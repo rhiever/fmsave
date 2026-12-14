@@ -231,6 +231,29 @@ def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name() -> None:
     assert (named.pitch_max_length, named.pitch_max_width) == (1200, 900)
 
 
+def test_stadium_ids_follow_closing_headers_across_gaps_and_inline_names() -> None:
+    rows = example_rows(15, first_ordinal=0)
+    rows[13] = named_row_bytes(ordinal=13, name="Example Réserve")
+    # Independent, non-consecutive IDs for the first, named and final grounds.
+    for ordinal, uid in ((1, 410), (14, 810_500)):
+        header = bytearray(rows[ordinal])
+        struct.pack_into("<II", header, 4, uid, uid)
+        rows[ordinal] = bytes(header)
+    table = bytearray(stadium_table_bytes(rows, trailing_bytes=0))
+    struct.pack_into("<II", table, -17, 830_020, 830_020)
+    struct.pack_into("<I", table, -4, 830_020)
+
+    index = read_stadium_index(bytes(table), LAYOUT, FILE_NAME)
+    assert index.reached_table_end
+    assert index.uid_by_ordinal[0] == 410
+    assert index.uid_by_ordinal[1] == CAREER_STADIUM_UID_BASE + 1
+    assert index.uid_by_ordinal[13] == 810_500
+    assert index.uid_by_ordinal[14] == 830_020
+    assert index.rows[13].name == "Example Réserve"
+    assert index.rows[13].all_seater == 5_013
+    assert {row.ordinal: row.uid for row in index.rows} == index.uid_by_ordinal
+
+
 def test_the_table_holds_one_row_per_walked_ground_in_ordinal_order(career_path: Path) -> None:
     with fmsave.open(career_path) as save:
         stadiums = save.stadiums()
@@ -613,8 +636,10 @@ def test_a_row_before_the_head_repeating_a_walked_uid_is_left_out_without_raisin
     A uid the walk already read says the bytes are not the table's first ground, so the table
     the walk read is kept as it is.
     """
-    repeated = _zero_row_with(uid=CAREER_STADIUM_UID_BASE + 5)
-    game_db = stadium_table_bytes([repeated, *example_rows(20)], leading_bytes=0)
+    rows = example_rows(21, first_ordinal=0)
+    # The header at ordinal one supplies the candidate's uid.
+    rows[1] = rows[1][:4] + rows[6][4:12] + rows[1][12:]
+    game_db = stadium_table_bytes(rows, leading_bytes=0)
 
     index = read_stadium_index(game_db, LAYOUT, FILE_NAME)
 
@@ -747,16 +772,19 @@ def test_each_closing_header_component_is_checked(offset: int) -> None:
     table[len(table) - 21 + offset] ^= 1
     index = read_stadium_index(bytes(table), LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 20
+    # Only the first three words are the identity. A bad marker still leaves it intact.
+    assert len(index.rows) == (19 if offset < 12 else 20)
+    assert (20 in index.uid_by_ordinal) == (offset >= 12)
     assert index.reached_table_end is False
 
 
-@pytest.mark.parametrize("closing_bytes", [0, 12, 16, 20])
+@pytest.mark.parametrize("closing_bytes", [0, 4, 8, 11, 12, 16, 20])
 def test_a_truncated_closing_header_does_not_confirm_the_boundary(closing_bytes: int) -> None:
     table = stadium_table_bytes(example_rows(20), trailing_bytes=0)
     index = read_stadium_index(table[: len(table) - 21 + closing_bytes], LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 20
+    assert len(index.rows) == (20 if closing_bytes >= 12 else 19)
+    assert (20 in index.uid_by_ordinal) == (closing_bytes >= 12)
     assert index.reached_table_end is False
 
 
@@ -767,25 +795,18 @@ def test_a_word_from_the_next_table_cannot_hide_an_incomplete_stadium_walk() -> 
     table = stadium_table_bytes([*rows[:-1], bytes(broken)], trailing_bytes=0)
     index = read_stadium_index(table, LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 19
+    # The bad ordinal also invalidates the preceding body's closing identity.
+    assert len(index.rows) == 18
+    assert 19 not in index.uid_by_ordinal
     assert index.reached_table_end is False
 
 
 def test_a_repeated_stadium_uid_raises() -> None:
     """Two rows sharing a uid would merge their home clubs and hand one row the other's owner."""
     repeated_uid = CAREER_STADIUM_UID_BASE + 1
-    rows = [
-        stadium_row_bytes(
-            ordinal=ordinal,
-            # Every row keeps its own ordinal; the thirteenth repeats the first row's uid.
-            uid=repeated_uid if ordinal in (1, 13) else CAREER_STADIUM_UID_BASE + ordinal,
-            all_seater=5_000 + ordinal,
-            expansion=6_000 + ordinal,
-            owner_club_index=None,
-            capacity=0,
-        )
-        for ordinal in range(1, 21)
-    ]
+    rows = example_rows(20)
+    # The thirteenth body's closing header repeats the first body's uid.
+    rows[13] = rows[13][:4] + rows[1][4:12] + rows[13][12:]
 
     with pytest.raises(fmsave.ReaderCheckError) as error_info:
         read_stadium_index(stadium_table_bytes(rows), LAYOUT, FILE_NAME)

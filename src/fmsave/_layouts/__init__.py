@@ -1282,14 +1282,14 @@ class StadiumTableLayout:
     the bytes an unnamed row holds from `name_length_offset` on follow the name instead. A name
     that is not valid UTF-8, or a length outside the range, ends the walk.
 
-    The owner at `owner_offset` is a public club index, and the uid words hold the uid minus
-    one, the same convention club uids use. Ranges are inclusive (lowest, highest).
+    The owner at `owner_offset` is a public club index. The header after each body carries
+    that ground's uid twice. Ranges are inclusive (lowest, highest).
 
     `pitch_length_range` is the pitch length the pitch check accepts, and
     `home_ground_minimum_fixtures` how many first-team home matches of a club the calendar must
     record before the ground it used most counts as that club's home ground.
 
-    A closing header stores the next ordinal and allocation uid twice, then
+    The final header stores the next ordinal and last ground's uid twice, then
     `closing_marker` at `closing_marker_offset` and a third uid at `closing_uid_offset`.
     It is metadata rather than a stadium row and is recognised before the row walk.
     """

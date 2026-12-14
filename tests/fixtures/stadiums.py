@@ -27,7 +27,7 @@ STADIUM_NAME_LENGTH_BYTES = 4
 STADIUM_INLINE_NAME_FLAG = 0x10
 # The u32 an owner field holds when the ground belongs to no club.
 STADIUM_NO_OWNER = 0xFFFFFFFF
-# The closing header's bytes after the next ordinal and two allocation uid words.
+# The closing header's bytes after the next ordinal and two copies of the last uid.
 STADIUM_CLOSING_MARKER = b"\x00\x00\x00\x00\x01"
 STADIUM_TABLE_LEADING_BYTES = 64
 STADIUM_TABLE_TRAILING_BYTES = 32
@@ -74,7 +74,7 @@ def stadium_row_bytes(
     flags: int = 0,
     name: str | None = None,
 ) -> bytes:
-    """One stadium row, with the uid stored twice as the uid minus one.
+    """One body prefixed by the previous identity, for tables with consecutive uids.
 
     `owner_club_index=None` writes the no-owner word. With a `name`, bit 0x10 of the flags
     byte is set, the name's byte length is written at +158 and the name at +162, and the row
@@ -111,7 +111,7 @@ def stadium_table_bytes(
     leading_bytes: int = STADIUM_TABLE_LEADING_BYTES,
     trailing_bytes: int = STADIUM_TABLE_TRAILING_BYTES,
 ) -> bytes:
-    """Zero padding, the rows back to back, then the closing header and zero padding."""
+    """Pad the rows and close the last body with the next consecutive uid."""
     next_ordinal = 1 if not rows else struct.unpack_from("<I", rows[-1], 0)[0] + 1
     next_uid = 1 if not rows else max(struct.unpack_from("<I", row, 4)[0] for row in rows) + 1
     closing = struct.pack("<III", next_ordinal, next_uid, next_uid)
