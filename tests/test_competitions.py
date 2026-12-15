@@ -153,6 +153,63 @@ def test_fm27_id_lookalike_without_a_following_header_cannot_displace_a_mapping(
     }
 
 
+@pytest.mark.parametrize(
+    ("build", "schema", "supports_tail"),
+    [
+        ("27.2.0+2531741", 4000, True),
+        ("27.2.1+2536568", 4000, True),
+        ("27.2.0+2531741", 4001, False),
+        ("27.2.1+2536568", 4001, False),
+        ("27.2.1+3000001", 4000, False),
+    ],
+)
+@pytest.mark.parametrize(
+    ("previous_stride", "last_stride", "last_uid_delta", "duplicate_anchor", "expected"),
+    [
+        (191, 191, 0, False, True),
+        (190, 191, 0, False, False),
+        (191, 190, 0, False, False),
+        (191, 191, 5, False, False),
+        (191, 191, 0, True, False),
+    ],
+)
+def test_fm27_final_competition_needs_a_contiguous_footer_chain(
+    tmp_path: Path,
+    build: str,
+    schema: int,
+    supports_tail: bool,
+    previous_stride: int,
+    last_stride: int,
+    last_uid_delta: int,
+    duplicate_anchor: bool,
+    expected: bool,
+) -> None:
+    competition = THIRD_COMPETITION_ID
+    uid = 2_001_001_035
+    previous = competition_id_pair_bytes(entity_id=competition - 2, database_id=uid - 2)
+    penultimate = competition_id_pair_bytes(entity_id=competition - 1, database_id=uid - 1)
+    final = competition_id_pair_bytes(entity_id=competition, database_id=uid + last_uid_delta)
+    footer = final[: COMPETITION_ID_PAIR_RECORD_OFFSET + struct.calcsize("<III")]
+    data = previous.ljust(previous_stride, b"\x00") + penultimate.ljust(last_stride, b"\x00")
+    data += footer + b"Other table" + (penultimate if duplicate_anchor else b"")
+
+    path = fm27_fragment(
+        tmp_path,
+        build=build,
+        game_db_schema=schema,
+        game_db=data + stage_table_bytes(career_stage_rows()),
+    )
+    with pytest.warns(UserWarning, match="FM27"), fmsave.open(path) as save:
+        result = {
+            row.id: row.database_id for row in save.competitions() if row.database_id is not None
+        }
+
+    expected_ids = {competition - 2: uid - 2, competition - 1: uid - 1}
+    if expected and supports_tail:
+        expected_ids[competition] = uid
+    assert result == expected_ids
+
+
 def example_stage_index() -> StageIndex:
     return read_stage_index(
         stage_table_bytes(career_stage_rows()), find_stage_layout(GAME_DB_SCHEMA, ""), FILE_NAME

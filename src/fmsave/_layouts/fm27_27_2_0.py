@@ -27,7 +27,10 @@ TRAINING = replace(
     block_tail_bytes=33,
 )
 
+COMPETITION_ID_PAIRS = replace(fm27_27_0_0.COMPETITION_ID_PAIRS, compact_tail_stride=191)
+
 LAYOUTS = (
+    LayoutEntry("game_db", 4000, BUILD, COMPETITION_ID_PAIRS),
     LayoutEntry("game_db", 4000, BUILD, STADIUM_TABLE),
     LayoutEntry("game_db", 4000, BUILD, fm27_27_1_1.MATCH_RECORDS),
     LayoutEntry("training_man", 32, BUILD, TRAINING),

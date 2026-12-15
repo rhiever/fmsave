@@ -430,7 +430,7 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
 
 @pytest.mark.parametrize(
     ("selector", "with_stadiums", "expected_uid"),
-    ((14, True, 70013), (0xFFFFFFFF, True, None), (99, True, None), (14, False, None)),
+    ((14, True, 70039), (0xFFFFFFFF, True, None), (99, True, None), (14, False, None)),
 )
 def test_fm27_facilities_resolves_training_stadium_only_when_available(
     tmp_path: Path, selector: int, with_stadiums: bool, expected_uid: int | None
@@ -440,7 +440,7 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
         stadiums = [
             stadium_row_bytes(
                 ordinal=ordinal,
-                uid=70000 + ordinal,
+                uid=70000 + 3 * ordinal,
                 all_seater=12000,
                 expansion=14000,
                 owner_club_index=2,
@@ -456,6 +456,8 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
     with save:
         (row,) = save.facilities().to_dicts(json_ready=True)
         report = fmsave.validate_save(save)
+        if expected_uid is not None:
+            assert save.stadiums()[-1].uid == expected_uid
     assert row["training_stadium_uid"] == expected_uid
     assert row["corporate_facilities_code"] == 17
     expected_status = "verified" if expected_uid is not None else "unconfirmed"

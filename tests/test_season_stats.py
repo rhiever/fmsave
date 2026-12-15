@@ -456,13 +456,21 @@ def test_a_body_cut_short_anywhere_raises_a_reader_check_error(cut: int) -> None
 
 def test_a_repeated_key_builds_rows_once_and_is_counted() -> None:
     line = own_slots(overall=stat_line(minutes=90, starts=1))
-    body = season_stats_body([ExampleRecord(key=OUTFIELD_PINDEX + 1, own_slots=line)] * 2)
+    unplayable = own_slots(overall=stat_line(minutes=90, starts=0))
+    body = season_stats_body(
+        [
+            ExampleRecord(key=OUTFIELD_PINDEX + 1, own_slots=line),
+            ExampleRecord(key=OUTFIELD_PINDEX + 1, own_slots=unplayable),
+        ]
+    )
     players = {OUTFIELD_PINDEX: SeasonPlayer(OUTFIELD_UID, None, OWN_TEAM, False)}
     rows, stats = build_season_stats(
         walk_season_stats(body, LAYOUT, FILE_NAME), body, players, {}, {}, LAYOUT
     )
     assert len(rows) == 1
     assert (stats.records, stats.repeated_keys) == (2, 1)
+    assert (stats.lines, stats.minutes_in_range) == (2, 1)
+    assert (stats.records_with_overall, stats.overall_sums_competitions) == (2, 0)
 
 
 def span_index(tmp_path: Path, *bodies: bytes) -> ContainerIndex:

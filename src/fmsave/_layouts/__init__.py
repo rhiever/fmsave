@@ -1192,6 +1192,7 @@ class CompetitionIdPairLayout:
     editor_id_prefix: bytes = b""
     editor_uid_minimum: int | None = None
     late_date_offset: int | None = None
+    compact_tail_stride: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1267,8 +1268,8 @@ class StadiumTableLayout:
 
     The table is found by its own first rows: a locator pattern built from `row_bytes` matches
     the words 1, 2 and 3 one stride apart, and a hit is accepted only when `locator_rows` rows
-    from there each store their own ordinal, the stadium uid twice, and a zero byte. The head
-    is at no fixed fraction of the section, so nothing here is an offset into `game_db`.
+    from there each store their own ordinal, the previous stadium uid twice, and a zero byte.
+    The head is at no fixed fraction of the section, so nothing here is an offset into `game_db`.
 
     The walk then steps row by row and stops at the first row that does not decode, so it
     never resynchronises: a row whose ordinal is not the next one ends the table. The row with
@@ -1282,14 +1283,14 @@ class StadiumTableLayout:
     the bytes an unnamed row holds from `name_length_offset` on follow the name instead. A name
     that is not valid UTF-8, or a length outside the range, ends the walk.
 
-    The owner at `owner_offset` is a public club index, and the uid words hold the uid minus
-    one, the same convention club uids use. Ranges are inclusive (lowest, highest).
+    The owner at `owner_offset` is a public club index. The uid words belong to the ground
+    whose body precedes them. Ranges are inclusive (lowest, highest).
 
     `pitch_length_range` is the pitch length the pitch check accepts, and
     `home_ground_minimum_fixtures` how many first-team home matches of a club the calendar must
     record before the ground it used most counts as that club's home ground.
 
-    A closing header stores the next ordinal and allocation uid twice, then
+    A closing header stores the next ordinal and last ground's uid twice, then
     `closing_marker` at `closing_marker_offset` and a third uid at `closing_uid_offset`.
     It is metadata rather than a stadium row and is recognised before the row walk.
     """
@@ -2637,9 +2638,18 @@ def _build_modules() -> tuple[_BuildModule, ...]:
         fm27_27_1_0,
         fm27_27_1_1,
         fm27_27_2_0,
+        fm27_27_2_1,
     )
 
-    return (fm26_26_3_2, fm26_26_1_0, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1, fm27_27_2_0)
+    return (
+        fm26_26_3_2,
+        fm26_26_1_0,
+        fm27_27_0_0,
+        fm27_27_1_0,
+        fm27_27_1_1,
+        fm27_27_2_0,
+        fm27_27_2_1,
+    )
 
 
 def registered_layouts() -> tuple[LayoutEntry, ...]:

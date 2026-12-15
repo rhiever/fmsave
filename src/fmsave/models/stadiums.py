@@ -35,9 +35,9 @@ class Stadium:
     """One ground the save's database holds.
 
     Attributes:
-        uid: The ground's uid, which is the stored value plus one, the same convention club
-            uids follow. A stadium uid that equals a club uid is a coincidence: the two are
-            separate id spaces and must never be joined on (unconfirmed).
+        uid: The ground's uid from its closing boundary. A stadium uid that equals a club
+            uid is a coincidence: the two are separate id spaces and must never be joined
+            on that basis (unconfirmed).
         name: The ground's name as the save stores it inline, or None when the save stores
             none, which is the case for nearly every ground: the game takes the name from its
             installed database instead (unconfirmed).
@@ -117,7 +117,7 @@ class Stadium:
 # The capacities, the pitch and the two dates are the fields an independent read of these
 # saves confirms one by one, and two grounds' own facilities screens showed each of them, the
 # maximum pitch dimensions included, in yards against the stored decimetres. The uid
-# convention, the owner's id space, the smallest pitch a ground allows and the
+# value, the owner's id space, the smallest pitch a ground allows and the
 # calendar-derived home grounds are measured rather than displayed anywhere, so they stay
 # unconfirmed until an in-game screen names one. The seated figure matches Facilities
 # screens for grounds with standing room in both FM26 and FM27.
