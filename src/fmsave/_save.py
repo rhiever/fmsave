@@ -1381,7 +1381,9 @@ class Save:
 
     def _stadium_layout(self) -> StadiumTableLayout:
         save_info = self._context.info
-        return find_stadium_layout(save_info.section_schemas.get(GAME_DB_SECTION), save_info.build)
+        return find_stadium_layout(
+            save_info.section_schemas.get(GAME_DB_SECTION), save_info.build
+        ).layout
 
     def _checked_stadium_index(self) -> StadiumIndex:
         """The shared stadium index, once the table's own checks have passed.
@@ -1392,10 +1394,18 @@ class Save:
         stadium reader instead.
         """
         context = self._context
+        schema = self._info.section_schemas.get(GAME_DB_SECTION)
+        match = find_stadium_layout(schema, self._info.build)
+        if match.same_minor_hotfix:
+            for reader in (
+                _checks.STADIUMS_READER,
+                _checks.FIXTURES_READER,
+                _checks.LEAGUE_TABLES_READER,
+                _checks.COMPETITION_RULES_READER,
+            ):
+                self._note_reader_layout(reader, GAME_DB_SECTION, schema, match)
         stadium_index = context.stadium_index()
-        table_stats = stadium_table_stats(
-            stadium_index, context.club_index(), self._stadium_layout()
-        )
+        table_stats = stadium_table_stats(stadium_index, context.club_index(), match.layout)
         self._enforce(
             _checks.STADIUMS_READER,
             _checks.evaluate_stadium_table(

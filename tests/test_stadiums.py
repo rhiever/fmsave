@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import fmsave
+from fmsave import _layouts
 from fmsave._checks import (
     GateResult,
     check_stadiums,
@@ -217,7 +218,7 @@ def example_rows(count: int, *, first_ordinal: int = 1) -> list[bytes]:
     ]
 
 
-@pytest.mark.parametrize("build", ["27.2.0+2531741", "27.2.1+2536568"])
+@pytest.mark.parametrize("build", ["27.2.0+2531741", "27.2.1+2536568", "27.2.2+9000000"])
 def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name(build: str) -> None:
     rows = example_rows(15, first_ordinal=0)
     named_uid = CAREER_STADIUM_UID_BASE + 18
@@ -225,7 +226,7 @@ def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name(build: str
     rows[13] = named_row_bytes(ordinal=13, name="Example Réserve", uid=named_uid)
     rows[14] = _with_word(rows[14], LAYOUT.uid_offset, last_uid)
     shifted_rows = [row[:62] + bytes(3) + row[62:] for row in rows]
-    layout = find_stadium_layout(GAME_DB_SCHEMA, build)
+    layout = find_stadium_layout(GAME_DB_SCHEMA, build).layout
     index = read_stadium_index(stadium_table_bytes(shifted_rows), layout, FILE_NAME)
 
     assert index.reached_table_end
@@ -236,6 +237,48 @@ def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name(build: str
     assert named.name == "Example Réserve"
     assert (named.pitch_min_length, named.pitch_min_width) == (900, 550)
     assert (named.pitch_max_length, named.pitch_max_width) == (1200, 900)
+
+
+@pytest.mark.parametrize(
+    ("build", "schema", "source_build", "exact", "same_minor_hotfix"),
+    [
+        ("27.2.1+2536568", 4000, "27.2.1+2536568", True, False),
+        ("27.2.1+9000000", 4000, "27.2.1+2536568", False, True),
+        ("27.2.1+1000000", 4000, "27.2.0+2531741", False, True),
+        ("27.3.1+9000000", 4000, "27.0.0+2486695", False, False),
+    ],
+)
+def test_only_later_same_minor_builds_borrow_stadium_layouts(
+    build: str, schema: int, source_build: str, exact: bool, same_minor_hotfix: bool
+) -> None:
+    match = find_layout(StadiumTableLayout, GAME_DB_SECTION, schema, build)
+    assert (match.source_build, match.exact, match.same_minor_hotfix) == (
+        source_build,
+        exact,
+        same_minor_hotfix,
+    )
+
+
+def test_27_2_1_borrows_from_27_2_0_when_its_exact_stadium_layout_is_withheld(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exact_build = "27.2.1+2536568"
+    layouts = tuple(
+        entry
+        for entry in _layouts.registered_layouts()
+        if entry.build != exact_build or not isinstance(entry.layout, StadiumTableLayout)
+    )
+    monkeypatch.setattr(_layouts, "registered_layouts", lambda: layouts)
+    match = find_stadium_layout(GAME_DB_SCHEMA, exact_build)
+    assert match.source_build == "27.2.0+2531741"
+    assert match.same_minor_hotfix
+
+
+def test_changed_stadium_schema_uses_existing_warning_fallback() -> None:
+    with pytest.warns(fmsave.UnknownBuildWarning, match="save schema 4001"):
+        match = find_layout(StadiumTableLayout, GAME_DB_SECTION, 4001, "27.2.2+9000000")
+    assert match.source_build == "27.0.0+2486695"
+    assert not match.same_minor_hotfix
 
 
 def test_the_table_holds_one_row_per_walked_ground_in_ordinal_order(career_path: Path) -> None:

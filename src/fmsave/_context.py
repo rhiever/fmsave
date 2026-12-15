@@ -30,7 +30,7 @@ from fmsave._frozen import FrozenMapping
 from fmsave._layouts import NamePoolLayout, PlayerRecordLayout, find_layout, fm27_27_1_0
 from fmsave.models.meta import SaveInfo
 from fmsave.name_maps import _EMPTY_COMPETITION_NAMES  # pyright: ignore[reportPrivateUsage]
-from fmsave.readers._common import GAME_DB_SECTION, SPAN_REGION
+from fmsave.readers._common import GAME_DB_SECTION, SPAN_REGION, layout_mismatch
 from fmsave.readers.clubs import (
     ClubIndex,
     ClubRecordSpan,
@@ -342,17 +342,22 @@ class SaveContext:
         Raises:
             SaveClosedError: The context is closed.
             ReaderCheckError: No stadium table head was accepted, or a stadium uid appears in
-                two rows.
+                two rows, or a borrowed layout did not reach the end of the table.
         """
         return self.cached(STADIUM_INDEX_CACHE_KEY, self._build_stadium_index)
 
     def _build_stadium_index(self) -> StadiumIndex:
         save_info = self._info
-        layout = find_stadium_layout(
-            save_info.section_schemas.get(GAME_DB_SECTION), save_info.build
-        )
+        match = find_stadium_layout(save_info.section_schemas.get(GAME_DB_SECTION), save_info.build)
         with self.section(GAME_DB_SECTION) as game_db:
-            return read_stadium_index(game_db, layout, save_info.file_name)
+            index = read_stadium_index(game_db, match.layout, save_info.file_name)
+        if match.same_minor_hotfix and not index.reached_table_end:
+            raise layout_mismatch(
+                save_info.file_name,
+                "stadium table end was not reached with the borrowed layout",
+                share_detail=True,
+            )
+        return index
 
     def competition_index(self) -> CompetitionIndex:
         """Every competition with its database id and, when the user supplied a name map, its
