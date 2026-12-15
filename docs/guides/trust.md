@@ -145,7 +145,10 @@ Readers prefer the build's own layout and a matching section schema. If the sche
 they try an unambiguous FM27 layout and warn that the fields are unverified. A reader whose
 structure does not fit reports the decode failure. The save summary and `game_info` must
 still pass their metadata checks for the save to open. Schema-free regions such as the fixture
-calendar use their stored markers. FM27 readers use FM27 layouts. Other game editions need
+calendar use their stored markers. An unregistered FM27 hotfix can borrow a stadium layout
+from an earlier build in the same minor version when the section schema matches and the
+reader confirms the end of the stadium table. Validation shows the source of the borrowed
+stadium layout. FM27 readers use FM27 layouts. Other game editions need
 their own layouts.
 
 FM27 returns decoded rows with warnings by default. A sponsorship list with an unreadable row

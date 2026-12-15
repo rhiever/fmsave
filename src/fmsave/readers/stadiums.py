@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 from fmsave._errors import ReaderCheckError
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import StadiumTableLayout, find_layout
+from fmsave._layouts import LayoutMatch, StadiumTableLayout, find_layout
 from fmsave._reader_stats import StadiumStats
 from fmsave._scan import DAY_OF_YEAR_MASK, LATEST_GAME_YEAR
 from fmsave.models.clubs import Club
@@ -299,9 +299,9 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
     )
 
 
-def find_stadium_layout(game_db_schema: int | None, build: str) -> StadiumTableLayout:
+def find_stadium_layout(game_db_schema: int | None, build: str) -> LayoutMatch[StadiumTableLayout]:
     """Look up the stadium table layout for a `game_db` schema, falling back to the build."""
-    return find_layout(StadiumTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
+    return find_layout(StadiumTableLayout, GAME_DB_SECTION, game_db_schema, build)
 
 
 def _boundary_uid(

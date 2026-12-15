@@ -8,6 +8,7 @@ changing its schema. Modules are organised per game year and build.
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from dataclasses import dataclass
 from typing import Protocol
@@ -2612,6 +2613,7 @@ class LayoutMatch[LayoutT]:
     exact: bool
     source_build: str
     source_schema: int | None
+    same_minor_hotfix: bool = False
 
 
 FALLBACK_BUILD = "26.3.2+2329565"
@@ -2724,6 +2726,31 @@ def find_layout[LayoutT: Layout](
     raise LookupError(f"no {layout_type.__name__} registered for region {region!r}")
 
 
+def _numeric_fm27_build(build: str) -> tuple[int, int, int] | None:
+    match = re.fullmatch(r"27\.([0-9]+)\.([0-9]+)\+([0-9]+)", build)
+    if match is None:
+        return None
+    return int(match[1]), int(match[2]), int(match[3])
+
+
+def _prior_stadium_layout(
+    candidates: list[LayoutEntry], schema: int, build: str, lender_builds: tuple[str, ...]
+) -> LayoutEntry | None:
+    """Find the latest earlier build-specific stadium layout in this minor."""
+    version = _numeric_fm27_build(build)
+    if version is None:
+        return None
+    eligible: list[tuple[tuple[int, int, int], LayoutEntry]] = []
+    for entry in candidates:
+        if entry.schema != schema or entry.build in lender_builds:
+            continue
+        prior = _numeric_fm27_build(entry.build)
+        if prior is not None and prior[0] == version[0] and prior < version:
+            eligible.append((prior, entry))
+    latest = max(eligible, key=lambda candidate: candidate[0], default=None)
+    return None if latest is None else latest[1]
+
+
 def _find_fm27_layout[LayoutT: Layout](
     candidates: list[LayoutEntry],
     layout_type: type[LayoutT],
@@ -2741,6 +2768,17 @@ def _find_fm27_layout[LayoutT: Layout](
         if entry.build in lender_builds and isinstance(entry.layout, layout_type)
     ]
     own = [entry for entry in candidates if entry.build == build]
+    if (
+        layout_type is StadiumTableLayout
+        and schema is not None
+        and not own
+        and build not in lender_builds
+    ):
+        prior = _prior_stadium_layout(candidates, schema, build, lender_builds)
+        if prior is not None and isinstance(prior.layout, layout_type):
+            return LayoutMatch(
+                prior.layout, False, prior.build, prior.schema, same_minor_hotfix=True
+            )
     tiers = (
         [entry for entry in own if entry.schema == schema],
         [entry for entry in lent if entry.schema == schema],

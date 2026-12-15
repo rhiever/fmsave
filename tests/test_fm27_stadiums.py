@@ -18,8 +18,9 @@ from fmsave.models.stadiums import Stadium
 from fmsave.readers.clubs import ClubIndex
 from fmsave.readers.stadiums import StadiumIndex, build_stadiums, read_stadium_index
 from fmsave.table import Table
-from tests.fixtures.career import NORTHBRIDGE_UID, career_fragment
-from tests.fixtures.game_db import name_pools_bytes
+from tests.fixtures.career import NORTHBRIDGE_UID, career_fragment, career_stage_rows
+from tests.fixtures.container import SectionFrame, section_body, zstd
+from tests.fixtures.game_db import name_pools_bytes, stage_table_bytes
 from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
 
 LAYOUT = find_layout(StadiumTableLayout, "game_db", 4000, FALLBACK_BUILD).layout
@@ -118,9 +119,12 @@ def test_fm27_validation_does_not_carry_a_failed_calendar_into_independent_stadi
     assert readers["stadiums"].record_count == 0
 
 
-def fm27_stadium_save(tmp_path: Path) -> fmsave.Save:
+def fm27_stadium_save(
+    tmp_path: Path, *, hotfix: bool = False, complete: bool = True, strict: bool = False
+) -> fmsave.Save:
     from tests.test_fm27_club_table import club_body
-    from tests.test_fm27_experimental import fm27_fragment
+    from tests.test_fm27_experimental import BUILD, fm27_fragment
+    from tests.test_fm27_span_readers import calendar, rules_block, summary_block
 
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
     rows = [
@@ -135,9 +139,23 @@ def fm27_stadium_save(tmp_path: Path) -> fmsave.Save:
         )
         for ordinal in range(1, 14)
     ]
+    if hotfix:
+        rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+    stadiums = stadium_table_bytes(rows, trailing_bytes=0)
+    if not complete:
+        stadiums = stadiums[:-9]
     data = name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256)
+    data += stadiums + bytes(64) + stage_table_bytes(career_stage_rows())
+    build = "27.2.2+9000000" if hotfix else BUILD
+    span = calendar() + summary_block(flag=0) + bytes(64) + rules_block() + bytes(64)
+    anchor = SectionFrame(
+        "non_pl_hist_ls",
+        section_body(".dat", 1, bytes(4)),
+        unlisted_frames_after=(zstd.compress(span),),
+    )
+    path = fm27_fragment(tmp_path, build=build, game_db=data, extra_sections=(anchor,))
     with pytest.warns(fmsave.UnknownBuildWarning):
-        return fmsave.open(fm27_fragment(tmp_path, game_db=data + stadium_table_bytes(rows)))
+        return fmsave.open(path, strict=strict)
 
 
 def test_fm27_stadiums_read_with_unknown_home_grounds_when_the_calendar_fails(
@@ -163,3 +181,39 @@ def test_fm27_stadiums_raise_when_the_calendar_finds_the_save_damaged(
     monkeypatch.setattr(fmsave.Save, "fixtures", damaged)
     with fm27_stadium_save(tmp_path) as save, pytest.raises(fmsave.CorruptSaveError):
         save.stadiums()
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_stadium_hotfix_reports_its_layout_and_keeps_the_build_unverified(
+    tmp_path: Path, strict: bool
+) -> None:
+    with fm27_stadium_save(tmp_path, hotfix=True, strict=strict) as save:
+        assert save.info.known_build is False
+        assert len(save.stadiums()) == 13
+        assert [fixture.stadium_uid for fixture in save.fixtures()] == [70_011] * 3
+        assert len(save.league_tables()) == len(save.competition_rules()) == 1
+        report = fmsave.validate_save(save)
+    readers = {reader.reader: reader for reader in report.readers}
+    for name in ("stadiums", "fixtures", "league_tables", "competition_rules"):
+        assert readers[name].status == "ok"
+        layout = readers[name].layout
+        assert layout is not None
+        assert (layout.build, layout.schema, layout.save_schema) == ("27.2.1+2536568", 4000, 4000)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_borrowed_incomplete_stadium_table_fails_every_dependent_reader(
+    tmp_path: Path, strict: bool
+) -> None:
+    with fm27_stadium_save(tmp_path, hotfix=True, complete=False, strict=strict) as save:
+        for read in (save.stadiums, save.fixtures, save.league_tables, save.competition_rules):
+            with pytest.raises(ReaderCheckError, match="table end"):
+                read()
+        report = fmsave.validate_save(save)
+    readers = {reader.reader: reader for reader in report.readers}
+    for name in ("stadiums", "fixtures", "league_tables", "competition_rules"):
+        reader = readers[name]
+        assert reader.status == "failed"
+        assert reader.reason == "stadium table end was not reached with the borrowed layout"
+        assert reader.layout is not None
+        assert reader.layout.build == "27.2.1+2536568"

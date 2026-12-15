@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Changed
+
+- Reuse a stadium layout on later FM27 hotfixes in the same minor version when the schema matches and the stadium table is complete. This also helps fixtures, league tables, and competition rules read through compatible hotfixes. Refs #172, #187.
+
+Thanks to @gbavieira and @KeTam19 for the reports and @rdutra7 for researching stadium layouts. Refs #172, #187.
+
 ## [0.18.6] - 2026-12-15
 
 ### Fixed

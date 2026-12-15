@@ -429,14 +429,22 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
 
 
 @pytest.mark.parametrize(
-    ("selector", "with_stadiums", "expected_uid"),
-    ((14, True, 70039), (0xFFFFFFFF, True, None), (99, True, None), (14, False, None)),
+    ("selector", "stadiums_kind", "expected_uid"),
+    (
+        (14, "registered", 70039),
+        (0xFFFFFFFF, "registered", None),
+        (99, "registered", None),
+        (14, "missing", None),
+        (14, "hotfix", 70039),
+        (14, "incomplete_hotfix", None),
+    ),
 )
 def test_fm27_facilities_resolves_training_stadium_only_when_available(
-    tmp_path: Path, selector: int, with_stadiums: bool, expected_uid: int | None
+    tmp_path: Path, selector: int, stadiums_kind: str, expected_uid: int | None
 ) -> None:
     game_db = _club_table(FINANCE_EXTENSION, training_ground=selector)
-    if with_stadiums:
+    hotfix = stadiums_kind in ("hotfix", "incomplete_hotfix")
+    if stadiums_kind != "missing":
         stadiums = [
             stadium_row_bytes(
                 ordinal=ordinal,
@@ -448,15 +456,21 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
             )
             for ordinal in range(1, 14)
         ]
-        game_db += stadium_table_bytes(stadiums)
+        if hotfix:
+            stadiums = [row[:62] + bytes(3) + row[62:] for row in stadiums]
+        table = stadium_table_bytes(stadiums, trailing_bytes=0)
+        if stadiums_kind == "incomplete_hotfix":
+            table = table[:-9]
+        game_db += table + bytes(64)
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
-    path = fm27_fragment(tmp_path, build=LATEST_BUILD, game_db=game_db, extra_sections=(humans,))
+    build = "27.2.2+9000000" if hotfix else LATEST_BUILD
+    path = fm27_fragment(tmp_path, build=build, game_db=game_db, extra_sections=(humans,))
     with pytest.warns(UserWarning, match="FM27"):
         save = fmsave.open(path, strict=True)
     with save:
         (row,) = save.facilities().to_dicts(json_ready=True)
         report = fmsave.validate_save(save)
-        if expected_uid is not None:
+        if expected_uid is not None and not hotfix:
             assert save.stadiums()[-1].uid == expected_uid
     assert row["training_stadium_uid"] == expected_uid
     assert row["corporate_facilities_code"] == 17
