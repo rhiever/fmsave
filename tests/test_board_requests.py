@@ -446,6 +446,8 @@ def test_competition_objectives_require_a_typed_target_in_the_competition_table(
             competition_goal(1825, SECOND_COMPETITION_ID),
             competition_goal(2596),
             competition_goal(2001),
+            competition_goal(2002, target_type=5),
+            competition_goal(2003, competition_id=FIRST_COMPETITION_ID + (1 << 16)),
             competition_goal(2565, target_type=5),
             competition_goal(2565, competition_id=FIRST_COMPETITION_ID + (1 << 16)),
         ),
@@ -461,6 +463,7 @@ def test_competition_objectives_require_a_typed_target_in_the_competition_table(
             (1803, SECOND_COMPETITION_ID, 1),
             (1825, SECOND_COMPETITION_ID, 1),
             (2596, FIRST_COMPETITION_ID, 1),
+            (2001, FIRST_COMPETITION_ID, 1),
         ]
     assert (
         cli.main(
@@ -476,9 +479,11 @@ def test_competition_objectives_require_a_typed_target_in_the_competition_table(
         "reach_knockout_stage",
         "be_competitive",
         "avoid_relegation",
+        "unknown",
     ]
     assert all(row["club_uid"] == NORTHBRIDGE_UID for row in rows)
     assert rows[0]["kind_code"] == 2565
+    assert rows[-1]["kind_code"] == 2001
 
 
 @pytest.mark.parametrize(

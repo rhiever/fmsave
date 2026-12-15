@@ -233,9 +233,12 @@ def test_fm27_user_record_decodes_its_name_mentality_and_eleven_slot_pairs() -> 
     assert counts.routine_blocks_complete == 1
 
 
+@pytest.mark.parametrize("build", ["27.2.0+2531741", "27.2.1+2536568"])
 @pytest.mark.parametrize("separator", [0xFF, 0x37])
-def test_fm27_27_2_reads_a_custom_tactic_with_its_selections_and_routines(separator: int) -> None:
-    match = find_layout(TacticsLayout, "tactics_man", 27, "27.2.0+2531741")
+def test_fm27_27_2_reads_a_custom_tactic_with_its_selections_and_routines(
+    build: str, separator: int
+) -> None:
+    match = find_layout(TacticsLayout, "tactics_man", 27, build)
     record = bytes.fromhex("2244001b02000102") + fm27_record(FM27_FIRST_TACTIC)[8:]
     unit = bytes.fromhex("020202") + bytes(8) + b"\xff"
     record = record.replace(unit, unit[:-1] + bytes((separator,)), 1)

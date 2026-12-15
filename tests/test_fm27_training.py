@@ -142,13 +142,14 @@ def test_fm27_multiple_team_blocks_consume_variable_length_week_names() -> None:
     assert counts.week_steps == 0
 
 
-def test_fm27_27_2_training_reads_consecutive_named_weeks_and_team_blocks() -> None:
+@pytest.mark.parametrize("build", ["27.2.0+2531741", "27.2.1+2536568"])
+def test_fm27_27_2_training_reads_consecutive_named_weeks_and_team_blocks(build: str) -> None:
     first = fm27_section(updated_calendar=True)
     second = fm27_section(
         days=(62,), names=("Example Recovery",), team_id=NORTHBRIDGE_TEAM_B, updated_calendar=True
     )
     body = first + b"\x00" + second[33:]
-    layout = find_training_layout(32, "27.2.0+2531741")
+    layout = find_training_layout(32, build)
     blocks, counts = walk_training_blocks(
         body, frozenset({NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B}), layout, "fictional.bin"
     )

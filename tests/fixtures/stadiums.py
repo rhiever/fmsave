@@ -35,7 +35,6 @@ STADIUM_TABLE_TRAILING_BYTES = 32
 # Where each field sits inside a row, counted from the row start.
 _ORDINAL_AT = 0
 _UID_AT = 4
-_UID_COPY_AT = 8
 _ZERO_BYTE_AT = 12
 _ALL_SEATER_AT = 13
 _U17_AT = 17
@@ -74,7 +73,7 @@ def stadium_row_bytes(
     flags: int = 0,
     name: str | None = None,
 ) -> bytes:
-    """One stadium row, with the uid stored twice as the uid minus one.
+    """One stadium body with its ordinal and uid for `stadium_table_bytes`.
 
     `owner_club_index=None` writes the no-owner word. With a `name`, bit 0x10 of the flags
     byte is set, the name's byte length is written at +158 and the name at +162, and the row
@@ -83,7 +82,7 @@ def stadium_row_bytes(
     name_bytes = b"" if name is None else name.encode("utf-8")
     written_flags = flags | (STADIUM_INLINE_NAME_FLAG if name is not None else 0)
     row = bytearray(STADIUM_ROW_BYTES)
-    struct.pack_into("<III", row, _ORDINAL_AT, ordinal, uid - 1, uid - 1)
+    struct.pack_into("<III", row, _ORDINAL_AT, ordinal, uid, uid)
     row[_ZERO_BYTE_AT] = 0
     struct.pack_into("<IIII", row, _ALL_SEATER_AT, all_seater, u17, expansion, u25)
     struct.pack_into(
@@ -111,12 +110,18 @@ def stadium_table_bytes(
     leading_bytes: int = STADIUM_TABLE_LEADING_BYTES,
     trailing_bytes: int = STADIUM_TABLE_TRAILING_BYTES,
 ) -> bytes:
-    """Zero padding, the rows back to back, then the closing header and zero padding."""
+    """Write each body's uid at the boundary that follows it."""
     next_ordinal = 1 if not rows else struct.unpack_from("<I", rows[-1], 0)[0] + 1
-    next_uid = 1 if not rows else max(struct.unpack_from("<I", row, 4)[0] for row in rows) + 1
-    closing = struct.pack("<III", next_ordinal, next_uid, next_uid)
-    closing += STADIUM_CLOSING_MARKER + struct.pack("<I", next_uid)
-    return bytes(leading_bytes) + b"".join(rows) + closing + bytes(trailing_bytes)
+    previous_uid = 0 if not rows else max(0, struct.unpack_from("<I", rows[0], _UID_AT)[0] - 1)
+    framed = bytearray(leading_bytes)
+    for row in rows:
+        ordinal, uid = struct.unpack_from("<II", row)
+        framed += struct.pack("<III", ordinal, previous_uid, previous_uid) + row[_ZERO_BYTE_AT:]
+        previous_uid = uid
+    framed += struct.pack("<III", next_ordinal, previous_uid, previous_uid)
+    framed += STADIUM_CLOSING_MARKER + struct.pack("<I", previous_uid)
+    framed += bytes(trailing_bytes)
+    return bytes(framed)
 
 
 # The example table: 102 rows, ordinals 0 to 101, whose uids run from the base. Row 0 is the

@@ -12,6 +12,7 @@ from fmsave.models.common import CodedValue
 class CompetitionObjectiveKind(IntEnum):
     """Kinds matched to objectives shown in Club Vision."""
 
+    UNKNOWN = -1
     CHALLENGE_FOR_CUP = 265
     REACH_LATTER_STAGES = 1802
     REACH_KNOCKOUT_STAGE = 1803
@@ -22,11 +23,11 @@ class CompetitionObjectiveKind(IntEnum):
 
 @dataclass(frozen=True, slots=True)
 class CompetitionObjective:
-    """One saved competition objective with a verified kind and a resolved competition.
+    """One saved competition objective with a resolved competition.
 
     Attributes:
         club_uid: The UID of the managed club (unconfirmed).
-        kind: The objective kind and its stored code (unconfirmed).
+        kind: The objective kind, or UNKNOWN, and its stored code (unconfirmed).
         competition_id: The competition's save-local ID from `competitions()` (unconfirmed).
         competition_name: The name from the supplied competition name map, when available
             (unconfirmed).

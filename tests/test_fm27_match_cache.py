@@ -221,7 +221,7 @@ def test_declared_mode_reads_a_populated_history_its_declaration_names() -> None
     assert located.history_declarations.unknown == 0
 
 
-@pytest.mark.parametrize("build", [FM27_27_1_1_BUILD, "27.2.0+2531741"])
+@pytest.mark.parametrize("build", [FM27_27_1_1_BUILD, "27.2.0+2531741", "27.2.1+2536568"])
 def test_fm27_match_positions_export_labels_and_raw_masks(build: str) -> None:
     positions = {
         1: "goalkeeper",
@@ -261,13 +261,19 @@ def test_fm27_match_positions_export_labels_and_raw_masks(build: str) -> None:
     assert_matches_json_normalize(list(table), PlayerMatchStats)
 
 
-def test_fm27_match_position_labels_require_the_observed_build_and_schema() -> None:
-    for build in ("27.0.0+2486695", "27.1.0+2505117", "27.1.1+3000001"):
-        assert find_match_record_layout(4000, build).position_bits == ((0, "GOALKEEPER"),)
+@pytest.mark.parametrize("build", [FM27_27_1_1_BUILD, "27.2.0+2531741", "27.2.1+2536568"])
+def test_fm27_match_position_labels_require_the_observed_schema(build: str) -> None:
     with pytest.warns(UserWarning, match="schema"):
-        layout = find_match_record_layout(4001, FM27_27_1_1_BUILD)
+        layout = find_match_record_layout(4001, build)
     assert layout.position_bits == ((0, "GOALKEEPER"),)
     assert layout.declared_histories_required
+
+
+@pytest.mark.parametrize(
+    "build", ["27.0.0+2486695", "27.1.0+2505117", "27.1.1+3000001", "27.2.1+3000001"]
+)
+def test_fm27_match_position_labels_require_the_observed_build(build: str) -> None:
+    assert find_match_record_layout(4000, build).position_bits == ((0, "GOALKEEPER"),)
 
 
 def test_ambiguous_match_histories_do_not_count_toward_declared_coverage() -> None:

@@ -76,6 +76,7 @@ game stores its data:
 <a href="https://github.com/paul-anthony-oneill" title="@paul-anthony-oneill"><img src="https://github.com/paul-anthony-oneill.png?size=80" width="40" height="40" alt="@paul-anthony-oneill"></a>
 <a href="https://github.com/rdutra7" title="@rdutra7"><img src="https://github.com/rdutra7.png?size=80" width="40" height="40" alt="@rdutra7"></a>
 <a href="https://github.com/rui7avares-create" title="@rui7avares-create"><img src="https://github.com/rui7avares-create.png?size=80" width="40" height="40" alt="@rui7avares-create"></a>
+<a href="https://github.com/S0rian0" title="@S0rian0"><img src="https://github.com/S0rian0.png?size=80" width="40" height="40" alt="@S0rian0"></a>
 <a href="https://github.com/SabrinaDoesStuff" title="@SabrinaDoesStuff"><img src="https://github.com/SabrinaDoesStuff.png?size=80" width="40" height="40" alt="@SabrinaDoesStuff"></a>
 <a href="https://github.com/sebheusig" title="@sebheusig"><img src="https://github.com/sebheusig.png?size=80" width="40" height="40" alt="@sebheusig"></a>
 <a href="https://github.com/spencergilbert" title="@spencergilbert"><img src="https://github.com/spencergilbert.png?size=80" width="40" height="40" alt="@spencergilbert"></a>

@@ -93,6 +93,7 @@ class _LineReader:
     struct_object: struct.Struct
     start_offset: int
     getter: Callable[[tuple[object, ...]], tuple[object, ...]]
+    summary: Callable[[tuple[int, ...]], tuple[int, ...]]
     scaled: tuple[tuple[int, int], ...]
     rating_position: int
     rating_sum_index: int
@@ -310,6 +311,7 @@ def _line_readers(layout: SeasonStatsLayout) -> tuple[_LineReader, _LineReader]:
             struct_object=struct_object,
             start_offset=start_offset,
             getter=operator.itemgetter(*order),
+            summary=operator.itemgetter(*(index_by_name[name] for name in _SUMMARY_FIELDS)),
             scaled=tuple(
                 (position, unit_by_name[name])
                 for position, name in enumerate(_ROW_FIELDS)
@@ -330,9 +332,8 @@ def _field_at(layout: SeasonStatsLayout, offset: int) -> str:
     raise ValueError(f"no field of the layout sits at offset {offset}")
 
 
-def _decode(body: bytes, offset: int, line_reader: _LineReader, rating_scale: int) -> list[object]:
+def _decode(values: tuple[int, ...], line_reader: _LineReader, rating_scale: int) -> list[object]:
     """A line's statistic fields, in model order."""
-    values = line_reader.struct_object.unpack_from(body, offset + line_reader.start_offset)
     decoded = list(line_reader.getter((*values, None)))
     for position, unit in line_reader.scaled:
         decoded[position] = decoded[position] / unit  # pyright: ignore[reportOperatorIssue]
@@ -409,63 +410,69 @@ def build_season_stats(
         return summary_order(summary_struct.unpack_from(body, offset + summary_start))
 
     for record in walk.records:
-        all_lines = [*record.own_lines, *(line for _, team in record.other_teams for line in team)]
-        for line in all_lines:
-            if line is None:
-                continue
-            lines += 1
-            values = summary(line)
-            appearances = values[starts_at] + values[substitutes_at]
-            minutes_in_range += values[minutes_at] <= maximum_minutes * appearances
-        overall = record.own_lines[overall_slot]
-        if overall is not None:
-            records_with_overall += 1
-            parts = [record.own_lines[slot] for slot in competition_slots]
-            added = [0] * len(_SUMMARY_FIELDS)
-            for part in parts:
-                if part is not None:
-                    added = [
-                        total + value for total, value in zip(added, summary(part), strict=True)
-                    ]
-            overall_sums += tuple(added) == summary(overall)
+        player = None
         if record.key in keys_seen:
             repeated_keys += 1
-            continue
-        keys_seen.add(record.key)
-        player = players_by_pindex.get(record.key - 1)
-        if player is None:
-            continue
-        records_keyed += 1
-        players_seen.add(record.key - 1)
-        line_reader = goalkeeper_reader if player.goalkeeper else outfield_reader
-        teams = [(player.team_id, record.own_lines), *record.other_teams]
-        for team_id, team_lines in teams:
-            club_uid, club_name, club_short_name, team_slot = _club_fields(
-                team_id, team_to_club, club_by_uid
+        else:
+            keys_seen.add(record.key)
+            player = players_by_pindex.get(record.key - 1)
+        line_reader = None
+        own_team_id = None
+        if player is not None:
+            records_keyed += 1
+            players_seen.add(record.key - 1)
+            own_team_id = player.team_id
+            line_reader = goalkeeper_reader if player.goalkeeper else outfield_reader
+        own_summaries: list[tuple[int, ...] | None] = [None] * len(record.own_lines)
+        teams = [(own_team_id, record.own_lines), *record.other_teams]
+        for team_number, (team_id, team_lines) in enumerate(teams):
+            club_uid, club_name, club_short_name, team_slot = (
+                _club_fields(team_id, team_to_club, club_by_uid) if player is not None else _NO_CLUB
             )
             for slot, line in enumerate(team_lines):
                 if line is None:
                     continue
-                teams_resolved += club_uid is not None
-                kind = slot_kinds[slot]
-                decoded = _decode(body, line, line_reader, rating_scale)
-                minutes_since_goal = decoded.pop(_MINUTES_SINCE_GOAL_POSITION)
-                if kind is not SeasonStatsKind.OVERALL or not decoded[_GOALS_POSITION]:
-                    minutes_since_goal = None
-                rows.append(
-                    PlayerSeasonStats(
-                        player.uid,
-                        player.name,
-                        kind,
-                        team_id,
-                        club_uid,
-                        club_name,
-                        club_short_name,
-                        team_slot,
-                        *decoded,  # pyright: ignore[reportArgumentType]
-                        minutes_since_last_goal=minutes_since_goal,  # pyright: ignore[reportArgumentType]
+                lines += 1
+                if player is None or line_reader is None:
+                    totals = summary(line)
+                else:
+                    raw = line_reader.struct_object.unpack_from(
+                        body, line + line_reader.start_offset
                     )
-                )
+                    totals = line_reader.summary(raw)
+                    teams_resolved += club_uid is not None
+                    kind = slot_kinds[slot]
+                    decoded = _decode(raw, line_reader, rating_scale)
+                    minutes_since_goal = decoded.pop(_MINUTES_SINCE_GOAL_POSITION)
+                    if kind is not SeasonStatsKind.OVERALL or not decoded[_GOALS_POSITION]:
+                        minutes_since_goal = None
+                    rows.append(
+                        PlayerSeasonStats(
+                            player.uid,
+                            player.name,
+                            kind,
+                            team_id,
+                            club_uid,
+                            club_name,
+                            club_short_name,
+                            team_slot,
+                            *decoded,  # pyright: ignore[reportArgumentType]
+                            minutes_since_last_goal=minutes_since_goal,  # pyright: ignore[reportArgumentType]
+                        )
+                    )
+                appearances = totals[starts_at] + totals[substitutes_at]
+                minutes_in_range += totals[minutes_at] <= maximum_minutes * appearances
+                if team_number == 0:
+                    own_summaries[slot] = totals
+        overall = own_summaries[overall_slot]
+        if overall is not None:
+            records_with_overall += 1
+            added = [0] * len(_SUMMARY_FIELDS)
+            for slot in competition_slots:
+                part = own_summaries[slot]
+                if part is not None:
+                    added = [total + value for total, value in zip(added, part, strict=True)]
+            overall_sums += tuple(added) == overall
     stats = SeasonStatsStats(
         records=len(walk.records),
         records_keyed_to_players=records_keyed,
@@ -486,8 +493,9 @@ def decode_season_line(
     body: bytes, offset: int, goalkeeper: bool, layout: SeasonStatsLayout
 ) -> list[object]:
     """Decode the shared statistic fields of a complete current-style line."""
-    readers = _line_readers(layout)
-    decoded = _decode(body, offset, readers[int(goalkeeper)], layout.rating_scale)
+    line_reader = _line_readers(layout)[int(goalkeeper)]
+    values = line_reader.struct_object.unpack_from(body, offset + line_reader.start_offset)
+    decoded = _decode(values, line_reader, layout.rating_scale)
     decoded.pop(_MINUTES_SINCE_GOAL_POSITION)
     return decoded
 

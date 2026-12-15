@@ -22,7 +22,7 @@ import functools
 import re
 import struct
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from fmsave._layouts import CompetitionIdPairLayout, find_layout
 from fmsave._reader_stats import CompetitionStats
@@ -136,11 +136,60 @@ def find_competition_id_pair_layout(
     game_db_schema: int | None, build: str
 ) -> CompetitionIdPairLayout:
     """Look up the id-pair layout for a `game_db` schema, falling back to the build."""
-    return find_layout(CompetitionIdPairLayout, GAME_DB_SECTION, game_db_schema, build).layout
+    match = find_layout(CompetitionIdPairLayout, GAME_DB_SECTION, game_db_schema, build)
+    if not match.exact and match.layout.compact_tail_stride is not None:
+        return replace(match.layout, compact_tail_stride=None)
+    return match.layout
+
+
+def _compact_tail_id(
+    game_db: bytes,
+    layout: CompetitionIdPairLayout,
+    scan: _IdPairScan,
+    last_competition_id: int,
+    anchor_offsets: Mapping[int, int | None],
+    claims: Mapping[int, set[int]],
+) -> int | None:
+    """Read a terminal footer only as the continuation of two fully checked compact records."""
+    stride = layout.compact_tail_stride
+    uid_minimum = layout.editor_uid_minimum
+    if stride is None or uid_minimum is None:
+        return None
+    if not scan.lowest_entity_id <= last_competition_id <= scan.highest_entity_id:
+        return None
+    previous = anchor_offsets.get(last_competition_id - 1)
+    earlier = anchor_offsets.get(last_competition_id - 2)
+    if previous is None or earlier is None or previous - earlier != stride:
+        return None
+    final = previous + stride
+    if final + scan.words_start + scan.words_struct.size > len(game_db):
+        return None
+    words_at = scan.words_struct.unpack_from
+    final_words = words_at(game_db, final + scan.words_start)
+    uid: int = final_words[scan.uid_index]
+    if (
+        final_words[scan.entity_id_index] != last_competition_id
+        or final_words[scan.database_id_index] != uid
+        or not uid_minimum <= uid <= scan.highest_database_id
+    ):
+        return None
+    for row_offset, expected_uid in ((earlier, uid - 2), (previous, uid - 1)):
+        words = words_at(game_db, row_offset + scan.words_start)
+        if words[scan.uid_index] != expected_uid or words[scan.database_id_index] != expected_uid:
+            return None
+    footer_prefix = game_db[final - layout.prefix_bytes : final]
+    if not footer_prefix.startswith(b"\xff" * 16) or any(
+        game_db[row - layout.prefix_bytes : row] != footer_prefix for row in (earlier, previous)
+    ):
+        return None
+    return None if any(uid in values for values in claims.values()) else uid
 
 
 def locate_competition_database_ids(
-    game_db: bytes, layout: CompetitionIdPairLayout
+    game_db: bytes,
+    layout: CompetitionIdPairLayout,
+    *,
+    last_competition_id: int | None = None,
 ) -> dict[int, int]:
     """The editor database id of every stage-space entity the save pairs with exactly one.
 
@@ -152,7 +201,9 @@ def locate_competition_database_ids(
     A record must fit inside `game_db`, keep its ids in range, and match the layout's
     signature. The two stored ids agree in ordinary records. In the FM27 editor
     variant, the first is a remapped UID and the second is the stable editor ID.
-    An entity with conflicting database IDs is left out.
+    An entity with conflicting database IDs is left out. The last competition can have no
+    following marker. In the compact layout, two preceding records with matching stride,
+    prefix and ID sequence can establish the terminal footer instead.
 
     Raises:
         ValueError: The layout is inconsistent (see `_id_pair_scan`).
@@ -177,6 +228,12 @@ def locate_competition_database_ids(
     late_date_offset = layout.late_date_offset
 
     database_ids_by_entity: dict[int, set[int]] = {}
+    tail_anchors: set[int] = (
+        {last_competition_id - 2, last_competition_id - 1}
+        if last_competition_id is not None and layout.compact_tail_stride is not None
+        else set()
+    )
+    anchor_offsets: dict[int, int | None] = {}
     for match in scan.marker.finditer(game_db):
         record_start = match.start() - marker_offset
         if record_start + lowest_offset < 0 or record_start + highest_offset_end > buffer_length:
@@ -211,6 +268,18 @@ def locate_competition_database_ids(
             database_ids_by_entity[entity_id] = {database_id}
         else:
             claimed.add(database_id)
+        if entity_id in tail_anchors:
+            anchor_offsets[entity_id] = None if entity_id in anchor_offsets else record_start
+    if (
+        last_competition_id is not None
+        and len(anchor_offsets) == 2
+        and max(database_ids_by_entity) == last_competition_id - 1
+    ):
+        tail_id = _compact_tail_id(
+            game_db, layout, scan, last_competition_id, anchor_offsets, database_ids_by_entity
+        )
+        if tail_id is not None:
+            database_ids_by_entity[last_competition_id] = {tail_id}
     return {
         entity_id: next(iter(database_ids))
         for entity_id, database_ids in database_ids_by_entity.items()

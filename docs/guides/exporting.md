@@ -149,8 +149,8 @@ Export saved captaincy assignments for your senior team on supported FM26 and FM
 fmsave export career.fm captaincy --managed-club --format json
 ```
 
-Export stored competition objectives with verified kinds for your club on the supported
-single-manager FM27 builds.
+Export stored competition objectives for your club on supported single-manager FM27 builds.
+Unrecognized kinds appear as `unknown` with their original `kind_code`.
 
 ```console
 fmsave export career.fm competition-objectives --managed-club --format json

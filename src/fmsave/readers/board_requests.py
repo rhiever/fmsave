@@ -328,15 +328,13 @@ def read_competition_objectives(
         if data[at + 22] != _COMPETITION_REFERENCE:
             continue
         kind_code = read_u16(data, at + 16)
-        if kind_code not in CompetitionObjectiveKind:
-            continue
         competition_id = int.from_bytes(data[at + 19 : at + 22], "little")
         competition = competitions.competition_by_id.get(competition_id)
         if competition is not None:
             rows.append(
                 CompetitionObjective(
                     club_uid,
-                    CodedValue(CompetitionObjectiveKind(kind_code), kind_code),
+                    CodedValue.from_raw(CompetitionObjectiveKind, kind_code),
                     competition.id,
                     competition.name,
                     data[at + 2],

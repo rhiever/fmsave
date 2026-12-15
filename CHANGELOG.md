@@ -4,6 +4,21 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-15
+
+### Fixed
+
+- Preserve the raw kind code for FM27 competition objectives whose labels are unknown. Refs #141.
+- Recover the final competition database ID from supported compact records in FM27 27.2.0. Refs #178.
+- Correct stadium UIDs in stadium, fixture, and club facilities exports when IDs have gaps. Refs #186.
+- Restore stadium, fixture, league table, competition rule, training, and mentoring reads on FM27 27.2.1. Select the matching tactics layout and recover player match position labels. Refs #187.
+
+### Changed
+
+- Reuse decoded player season statistics when checking line totals. Refs #177.
+
+Thanks to @KeTam19 for the reports and for researching reader performance and @S0rian0 for the report. Refs #177, #178, #186, #187.
+
 ## [0.18.5] - 2026-12-13
 
 ### Fixed

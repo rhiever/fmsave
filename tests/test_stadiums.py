@@ -52,6 +52,7 @@ from tests.fixtures.career import (
     UNLISTED_STADIUM_FIXTURE,
     ExampleFixture,
     career_fragment,
+    career_game_db,
 )
 from tests.fixtures.container import packed_date
 from tests.fixtures.stadiums import (
@@ -65,6 +66,7 @@ from tests.fixtures.stadiums import (
     NULL_DATE,
     STADIUM_INLINE_NAME_FLAG,
     STADIUM_TABLE_LEADING_BYTES,
+    career_stadium_rows,
     stadium_row_bytes,
     stadium_table_bytes,
 )
@@ -187,11 +189,11 @@ def failed_gate_names(results: Sequence[GateResult]) -> list[str]:
     return [result.name for result in results if result.applied and not result.passed]
 
 
-def named_row_bytes(*, ordinal: int, name: str) -> bytes:
+def named_row_bytes(*, ordinal: int, name: str, uid: int | None = None) -> bytes:
     """One row carrying an inline name, for the walk traps around a name's stored length."""
     return stadium_row_bytes(
         ordinal=ordinal,
-        uid=CAREER_STADIUM_UID_BASE + ordinal,
+        uid=CAREER_STADIUM_UID_BASE + ordinal if uid is None else uid,
         all_seater=5_000 + ordinal,
         expansion=6_000 + ordinal,
         owner_club_index=None,
@@ -215,16 +217,21 @@ def example_rows(count: int, *, first_ordinal: int = 1) -> list[bytes]:
     ]
 
 
-def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name() -> None:
+@pytest.mark.parametrize("build", ["27.2.0+2531741", "27.2.1+2536568"])
+def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name(build: str) -> None:
     rows = example_rows(15, first_ordinal=0)
-    rows[13] = named_row_bytes(ordinal=13, name="Example Réserve")
+    named_uid = CAREER_STADIUM_UID_BASE + 18
+    last_uid = CAREER_STADIUM_UID_BASE + 25
+    rows[13] = named_row_bytes(ordinal=13, name="Example Réserve", uid=named_uid)
+    rows[14] = _with_word(rows[14], LAYOUT.uid_offset, last_uid)
     shifted_rows = [row[:62] + bytes(3) + row[62:] for row in rows]
-    layout = find_stadium_layout(GAME_DB_SCHEMA, "27.2.0+2531741")
+    layout = find_stadium_layout(GAME_DB_SCHEMA, build)
     index = read_stadium_index(stadium_table_bytes(shifted_rows), layout, FILE_NAME)
 
     assert index.reached_table_end
     assert [row.ordinal for row in index.rows] == list(range(15))
-    assert index.uid_by_ordinal[13] == CAREER_STADIUM_UID_BASE + 13
+    assert index.uid_by_ordinal[13] == named_uid
+    assert index.uid_by_ordinal[14] == last_uid
     named = index.rows[13]
     assert named.name == "Example Réserve"
     assert (named.pitch_min_length, named.pitch_min_width) == (900, 550)
@@ -427,6 +434,23 @@ def test_each_fixture_carries_the_ground_its_record_stores(career_path: Path) ->
     assert [fixture.stadium_name for fixture in fixtures if fixture.stadium_name is not None] == []
 
 
+def test_fixture_uses_the_stadium_uid_after_a_gap(tmp_path: Path) -> None:
+    rows = career_stadium_rows()
+    original_table = stadium_table_bytes(rows)
+    for ordinal in range(FIRST_OWNED_GROUND, len(rows)):
+        uid = CAREER_STADIUM_UID_BASE + ordinal + 3
+        rows[ordinal] = _with_word(rows[ordinal], LAYOUT.uid_offset, uid)
+    game_db = career_game_db().replace(original_table, stadium_table_bytes(rows), 1)
+    path = career_fragment(game_db_section=game_db).write(tmp_path / FILE_NAME)
+    with fmsave.open(path) as save:
+        stadium = save.stadiums()[FIRST_OWNED_GROUND]
+        fixture = save.fixtures()[FIRST_LEAGUE_MATCH]
+
+    assert stadium.uid == FIRST_GROUND_UID + 3
+    assert fixture.stadium_uid == stadium.uid
+    assert stadium.home_club_uids == (NORTHBRIDGE_UID,)
+
+
 def test_a_match_at_a_named_ground_carries_that_name(tmp_path: Path) -> None:
     """The few grounds that store a name fill the match's stadium_name; the rest leave it empty."""
     at_the_named_ground = ExampleFixture(
@@ -500,13 +524,12 @@ def test_a_decoy_run_of_ordinals_is_skipped_for_the_real_table() -> None:
         for ordinal in range(1, 4)
     ]
     # Break the doubled uid on every decoy row, which is what the acceptance test rejects.
-    broken_decoy = []
-    for row in decoy:
-        mutable_row = bytearray(row)
-        struct.pack_into("<I", mutable_row, 8, 42)
-        broken_decoy.append(bytes(mutable_row))
+    broken_decoy = bytearray(stadium_table_bytes(decoy))
+    for ordinal in range(len(decoy)):
+        row_start = STADIUM_TABLE_LEADING_BYTES + ordinal * LAYOUT.row_bytes
+        struct.pack_into("<I", broken_decoy, row_start + LAYOUT.uid_copy_offset, 42)
     rows = example_rows(20)
-    game_db = stadium_table_bytes(broken_decoy) + stadium_table_bytes(rows)
+    game_db = bytes(broken_decoy) + stadium_table_bytes(rows)
 
     index = read_stadium_index(game_db, LAYOUT, FILE_NAME)
 
@@ -571,9 +594,6 @@ def _with_word(row: bytes, offset: int, value: int) -> bytes:
         pytest.param(bytes(LAYOUT.row_bytes), id="a-run-of-zero-bytes"),
         pytest.param(_zero_row_with(ordinal=7), id="an-ordinal-that-is-not-zero"),
         pytest.param(
-            _with_word(_zero_row_with(), LAYOUT.uid_copy_offset, 42), id="a-uid-not-doubled"
-        ),
-        pytest.param(
             _with_byte(_zero_row_with(), LAYOUT.zero_byte_offset, 1), id="no-zero-byte-after-it"
         ),
         pytest.param(
@@ -593,6 +613,26 @@ def test_a_row_before_the_head_that_does_not_read_as_ordinal_zero_is_left_out(
 
     assert [row.ordinal for row in index.rows] == list(range(1, 21))
     assert 0 not in index.uid_by_ordinal
+    assert index.reached_table_end is True
+
+
+def test_a_disagreeing_uid_before_the_first_ground_body_leaves_it_out() -> None:
+    game_db = stadium_table_bytes(example_rows(21, first_ordinal=0), leading_bytes=0)
+    index = read_stadium_index(_with_word(game_db, LAYOUT.uid_copy_offset, 42), LAYOUT, FILE_NAME)
+
+    assert [row.ordinal for row in index.rows] == list(range(1, 21))
+    assert index.reached_table_end is True
+
+
+def test_ground_zero_gets_its_uid_from_the_following_boundary() -> None:
+    table = stadium_table_bytes(example_rows(21, first_ordinal=0), leading_bytes=0)
+    leading_uid = CAREER_STADIUM_UID_BASE - 4
+    table = _with_word(table, LAYOUT.uid_offset, leading_uid)
+    table = _with_word(table, LAYOUT.uid_copy_offset, leading_uid)
+
+    index = read_stadium_index(table, LAYOUT, FILE_NAME)
+
+    assert index.uid_by_ordinal[0] == CAREER_STADIUM_UID_BASE
     assert index.reached_table_end is True
 
 
@@ -747,7 +787,7 @@ def test_each_closing_header_component_is_checked(offset: int) -> None:
     table[len(table) - 21 + offset] ^= 1
     index = read_stadium_index(bytes(table), LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 20
+    assert len(index.rows) == (19 if offset < 12 or offset == 17 else 20)
     assert index.reached_table_end is False
 
 
@@ -756,7 +796,7 @@ def test_a_truncated_closing_header_does_not_confirm_the_boundary(closing_bytes:
     table = stadium_table_bytes(example_rows(20), trailing_bytes=0)
     index = read_stadium_index(table[: len(table) - 21 + closing_bytes], LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 20
+    assert len(index.rows) == (19 if closing_bytes < 12 else 20)
     assert index.reached_table_end is False
 
 
@@ -767,7 +807,7 @@ def test_a_word_from_the_next_table_cannot_hide_an_incomplete_stadium_walk() -> 
     table = stadium_table_bytes([*rows[:-1], bytes(broken)], trailing_bytes=0)
     index = read_stadium_index(table, LAYOUT, FILE_NAME)
 
-    assert len(index.rows) == 19
+    assert len(index.rows) == 18
     assert index.reached_table_end is False
 
 

@@ -375,7 +375,11 @@ class SaveContext:
             # and the id-pair records are read from the very same ones, so a cold call
             # decompresses game_db once for both rather than once each.
             stage_index = self.stage_index()
-            database_ids = locate_competition_database_ids(game_db, layout)
+            database_ids = locate_competition_database_ids(
+                game_db,
+                layout,
+                last_competition_id=max(stage_index.stage_ids_by_competition_id, default=None),
+            )
         return build_competition_index(stage_index, database_ids, self._competition_names)
 
     def match_file_entries(self) -> tuple[DirectoryEntry, ...]:

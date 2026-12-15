@@ -756,10 +756,10 @@ class Save:
         """Saved competition objective definitions for the current managed club.
 
         Available for FM27 builds 27.1.1+2511875 and 27.2.0+2531741 with one human
-        manager and a supported manager section. Each row has a verified kind and a competition
-        that resolves in the save. A competition can have several rows, and stored rows can
-        come from different seasons. Club Vision can display additional objectives,
-        importance, and assessments.
+        manager and a supported manager section. Each row has a competition that resolves in
+        the save. Kinds without verified labels keep their raw codes. A competition can have
+        several stored rows from different seasons. Club Vision can display additional
+        objectives, importance, and assessments.
 
         Raises:
             UnsupportedGameError: The build, schema, or number of human managers is unsupported.

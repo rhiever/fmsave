@@ -3,7 +3,7 @@
 The table is a run of rows whose first field is the row's own place in it, counting from zero.
 That is what makes it findable: a pattern matching the words 1, 2 and 3 one row apart is
 common enough to hit dozens of places in a section this size, so a hit counts only when a
-dozen rows from there each store their own ordinal with the stadium uid written twice and a
+dozen rows from there each store their own ordinal with the preceding stadium's uid twice and a
 zero byte after it. One candidate survived that on every save measured, and the head sits at no
 fixed fraction of the section, so nothing here is a fixed offset.
 
@@ -20,8 +20,8 @@ row shapes exist, and one flag bit tells them apart: a row that carries its name
 longer by the name and the word holding its length.
 
 The ordinal itself is never exposed. It is a position in a table, not an id the game shows,
-and a save that added a row would renumber everything after it. What leaves this module is the
-uid, which is the stored value plus one, the same convention club uids follow.
+and a save that added a row would renumber everything after it. The uid comes from the
+boundary after the ground's body, where both copies of the id must agree.
 
 The home ground link in `stadiums()` comes from the fixture calendar. Once the calendar records
 enough home matches, it links a club to the ground that hosted the most of its first-team home
@@ -138,9 +138,9 @@ class StadiumIndex:
 class _StadiumTableScan:
     """Everything the walk needs from a `StadiumTableLayout`, derived once.
 
-    `locator` matches the first three rows' ordinals one stride apart, `head_struct` unpacks
-    the three fields a row is recognised by, and `row_struct` every field a row stores; both
-    unpack from the row start. The `*_index` fields give each value's position in its result.
+    `locator` matches the first three rows' ordinals one stride apart. `head_struct` unpacks
+    the ordinal and uid copies at a row boundary, and `row_struct` unpacks the body's fields
+    from the row start. The `*_index` fields give each value's position in its result.
     """
 
     locator: re.Pattern[bytes]
@@ -148,9 +148,8 @@ class _StadiumTableScan:
     head_ordinal_index: int
     head_uid_index: int
     head_uid_copy_index: int
-    head_zero_byte_index: int
+    zero_byte_offset: int
     row_struct: struct.Struct
-    uid_index: int
     all_seater_index: int
     u17_index: int
     expansion_index: int
@@ -214,10 +213,8 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         (layout.ordinal_offset, "I", "ordinal"),
         (layout.uid_offset, "I", "uid"),
         (layout.uid_copy_offset, "I", "uid_copy"),
-        (layout.zero_byte_offset, "B", "zero_byte"),
     ]
     row_specs = [
-        (layout.uid_offset, "I", "uid"),
         (layout.all_seater_offset, "I", "all_seater"),
         (layout.u17_offset, "I", "u17"),
         (layout.expansion_offset, "I", "expansion"),
@@ -247,7 +244,11 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
                 f"field {field_name!r} at offset {offset} ends past the {layout.row_bytes}-byte "
                 "stadium row"
             )
-    for offset, format_code, field_name in (*head_specs, *row_specs):
+    for offset, format_code, field_name in (
+        *head_specs,
+        *row_specs,
+        (layout.zero_byte_offset, "B", "zero_byte"),
+    ):
         if offset + struct.calcsize(format_code) > layout.row_bytes:
             raise ValueError(
                 f"field {field_name!r} at offset {offset} ends past the {layout.row_bytes}-byte "
@@ -264,9 +265,8 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         head_ordinal_index=head_indexes["ordinal"],
         head_uid_index=head_indexes["uid"],
         head_uid_copy_index=head_indexes["uid_copy"],
-        head_zero_byte_index=head_indexes["zero_byte"],
+        zero_byte_offset=layout.zero_byte_offset,
         row_struct=row_struct,
-        uid_index=row_indexes["uid"],
         all_seater_index=row_indexes["all_seater"],
         u17_index=row_indexes["u17"],
         expansion_index=row_indexes["expansion"],
@@ -304,16 +304,28 @@ def find_stadium_layout(game_db_schema: int | None, build: str) -> StadiumTableL
     return find_layout(StadiumTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
 
 
-def _row_heads_at(game_db: bytes, row_offset: int, scan: _StadiumTableScan, expected: int) -> bool:
-    """Whether a row with ordinal `expected` starts here: the uid doubled, then a zero byte."""
-    if row_offset < 0 or row_offset + scan.row_bytes > len(game_db):
-        return False
-    field_values = scan.head_struct.unpack_from(game_db, row_offset)
+def _boundary_uid(
+    game_db: bytes, offset: int, scan: _StadiumTableScan, expected: int
+) -> int | None:
+    """The preceding body's uid when the next ordinal and both copies agree."""
+    if offset < 0 or offset + scan.head_struct.size > len(game_db):
+        return None
+    field_values = scan.head_struct.unpack_from(game_db, offset)
     if field_values[scan.head_ordinal_index] != expected:
-        return False
-    if field_values[scan.head_uid_index] != field_values[scan.head_uid_copy_index]:
-        return False
-    return field_values[scan.head_zero_byte_index] == 0
+        return None
+    uid: int = field_values[scan.head_uid_index]
+    if uid != field_values[scan.head_uid_copy_index]:
+        return None
+    return uid
+
+
+def _row_heads_at(game_db: bytes, row_offset: int, scan: _StadiumTableScan, expected: int) -> bool:
+    """Whether a row with ordinal `expected` starts at this boundary."""
+    return (
+        row_offset + scan.row_bytes <= len(game_db)
+        and _boundary_uid(game_db, row_offset, scan, expected) is not None
+        and game_db[row_offset + scan.zero_byte_offset] == 0
+    )
 
 
 def _table_starts_here(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> bool:
@@ -373,16 +385,21 @@ def _ground_date(game_db: bytes, offset: int) -> datetime.date | None:
 
 
 def _decoded_row(
-    game_db: bytes, row_offset: int, ordinal: int, name: str | None, scan: _StadiumTableScan
+    game_db: bytes,
+    row_offset: int,
+    ordinal: int,
+    uid: int,
+    name: str | None,
+    scan: _StadiumTableScan,
 ) -> RawStadium:
-    """One row's fields, with the uid raised into the public space and the dates decoded."""
+    """One ground's fields, using the uid confirmed at the end of its body."""
     field_values = scan.row_struct.unpack_from(game_db, row_offset)
     owner_club_index: int | None = field_values[scan.owner_index]
     if owner_club_index == MISSING_REFERENCE:
         owner_club_index = None
     return RawStadium(
         ordinal=ordinal,
-        uid=field_values[scan.uid_index] + 1,
+        uid=uid,
         name=name,
         all_seater=field_values[scan.all_seater_index],
         u17=field_values[scan.u17_index],
@@ -452,7 +469,10 @@ def _ordinal_zero_row(
         return None
     if game_db[row_offset + scan.flags_offset] & scan.inline_name_flag:
         return None
-    row = _decoded_row(game_db, row_offset, 0, None, scan)
+    uid = _boundary_uid(game_db, head_offset, scan, 1)
+    if uid is None:
+        return None
+    row = _decoded_row(game_db, row_offset, 0, uid, None, scan)
     lowest_length, highest_length = layout.pitch_length_range
     if not lowest_length <= row.pitch_length <= highest_length:
         return None
@@ -476,10 +496,27 @@ def _walk_rows(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> _Wa
             if read_name is None:
                 break
             name, row_length = read_name
-        rows.append(_decoded_row(game_db, row_offset, ordinal, name, scan))
-        row_offset += row_length
+        next_offset = row_offset + row_length
+        uid = _boundary_uid(game_db, next_offset, scan, ordinal + 1)
+        closing_uid = _closing_uid(game_db, next_offset, scan)
+        if uid is None or (closing_uid is not None and closing_uid != uid):
+            break
+        rows.append(_decoded_row(game_db, row_offset, ordinal, uid, name, scan))
+        row_offset = next_offset
         ordinal += 1
     return _WalkedRows(rows, row_offset)
+
+
+def _closing_uid(game_db: bytes, offset: int, scan: _StadiumTableScan) -> int | None:
+    """The third uid copy when the closing marker and that word are present."""
+    uid_start = offset + scan.closing_uid_offset
+    marker_start = offset + scan.closing_marker_offset
+    if offset < 0 or uid_start + _WORD.size > len(game_db):
+        return None
+    if game_db[marker_start : marker_start + len(scan.closing_marker)] != scan.closing_marker:
+        return None
+    uid: int = _WORD.unpack_from(game_db, uid_start)[0]
+    return uid
 
 
 def _reached_table_end(
@@ -487,27 +524,10 @@ def _reached_table_end(
 ) -> bool:
     """Recognise the closing header before decoding it as a ground.
 
-    The header repeats the next ordinal and allocation uid, followed by a fixed marker and
-    a third copy of that uid. Bytes after it belong to another table, so neither a row-sized
-    read nor a single word from the following data can establish the boundary.
+    Its marker, next ordinal and three copies of the last ground's uid must agree.
     """
-    marker_start = stop_offset + scan.closing_marker_offset
-    uid_start = stop_offset + scan.closing_uid_offset
-    end = max(
-        scan.head_struct.size,
-        scan.closing_uid_offset + _WORD.size,
-        scan.closing_marker_offset + len(scan.closing_marker),
-    )
-    if stop_offset < 0 or stop_offset + end > len(game_db):
-        return False
-    values = scan.head_struct.unpack_from(game_db, stop_offset)
-    uid = values[scan.head_uid_index]
-    return (
-        values[scan.head_ordinal_index] == expected_ordinal
-        and values[scan.head_uid_copy_index] == uid
-        and game_db[marker_start : marker_start + len(scan.closing_marker)] == scan.closing_marker
-        and _WORD.unpack_from(game_db, uid_start)[0] == uid
-    )
+    uid = _closing_uid(game_db, stop_offset, scan)
+    return uid is not None and uid == _boundary_uid(game_db, stop_offset, scan, expected_ordinal)
 
 
 def read_stadium_index(game_db: bytes, layout: StadiumTableLayout, file_name: str) -> StadiumIndex:
