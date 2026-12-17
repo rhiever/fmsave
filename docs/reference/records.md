@@ -227,10 +227,10 @@ the UIDs to player names.
 ## Competition objectives
 
 `competition_objectives()` returns saved competition objectives for the managed club in
-single-manager saves from FM27 builds `27.1.1+2511875` and `27.2.0+2531741`. When a competition ID
-resolves, the row includes that ID and the raw audience code. Kinds matched to Club Vision have
-labels. Other kinds appear as `unknown` with their original `kind_code`. Use `competitions()` to
-look up the ID.
+single-manager saves from FM27 builds `27.1.1+2511875`, `27.2.0+2531741`, and `27.2.1+2536568`.
+When a competition ID resolves, the row includes that ID and the raw audience code. Kinds matched
+to Club Vision have labels. Other kinds appear as `unknown` with their original `kind_code`. Use
+`competitions()` to look up the ID.
 The same competition can appear in multiple stored rows, including rows for different
 seasons. The export gives no active status or season assignment. Club Vision also displays
 additional objectives, importance, judgments, and board and supporter confidence.
