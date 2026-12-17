@@ -432,7 +432,7 @@ def competition_goal(
     return bytes(goal)
 
 
-@pytest.mark.parametrize("build", [OBJECTIVE_BUILD, FM27_27_2_BUILD])
+@pytest.mark.parametrize("build", [OBJECTIVE_BUILD, FM27_27_2_BUILD, "27.2.1+2536568"])
 def test_competition_objectives_require_a_typed_target_in_the_competition_table(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], build: str
 ) -> None:
@@ -511,6 +511,9 @@ def test_rejects_competition_objectives_without_an_owned_block(tmp_path: Path, d
         (OBJECTIVE_BUILD, 35, 2),
         (FM27_27_2_BUILD, 36, 1),
         (FM27_27_2_BUILD, 35, 2),
+        ("27.2.1+2536568", 36, 1),
+        ("27.2.1+2536568", 35, 2),
+        ("27.2.2+2537000", 35, 1),
     ],
 )
 def test_competition_objectives_require_a_supported_single_manager_save(

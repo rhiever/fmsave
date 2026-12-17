@@ -49,6 +49,7 @@ from fmsave._layouts import (
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
+from fmsave._layouts.fm27_27_2_1 import BUILD as FM27_27_2_1_BUILD
 from fmsave._reader_stats import ResultStats, SelectionStats, TacticStats
 from fmsave._version import read_save_metadata, read_structured_summary
 from fmsave.models.affiliates import AffiliateGroup
@@ -755,9 +756,9 @@ class Save:
     def competition_objectives(self) -> Table[CompetitionObjective]:
         """Saved competition objective definitions for the current managed club.
 
-        Available for FM27 builds 27.1.1+2511875 and 27.2.0+2531741 with one human
-        manager and a supported manager section. Each row has a competition that resolves in
-        the save. Kinds without verified labels keep their raw codes. A competition can have
+        Available for FM27 builds 27.1.1+2511875, 27.2.0+2531741, and 27.2.1+2536568 with
+        one human manager and a supported manager section. Each row has a competition that
+        resolves in the save. Kinds without verified labels keep their raw codes. A competition can have
         several stored rows from different seasons. Club Vision can display additional
         objectives, importance, and assessments.
 
@@ -776,7 +777,7 @@ class Save:
         context = self._context
         info = self._info
         schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
-        humans_layout = self._fm27_manager_humans_layout()
+        humans_layout = self._fm27_manager_humans_layout(additional_builds=(FM27_27_2_1_BUILD,))
         if humans_layout is None or schema != BOARD_REQUESTS_SCHEMA:
             raise UnsupportedGameError(
                 f"competition objectives have no supported layout for {info.game} "
@@ -876,12 +877,14 @@ class Save:
             AGENT_CONTRACT_DISCUSSIONS_TABLE_CACHE_KEY, self._read_agent_contract_discussions
         )
 
-    def _fm27_manager_humans_layout(self) -> HumansLayout | None:
+    def _fm27_manager_humans_layout(
+        self, *, additional_builds: tuple[str, ...] = ()
+    ) -> HumansLayout | None:
         info = self._info
         schema = info.section_schemas.get(HUMANS_SECTION)
         if (
             info.game != "FM27"
-            or info.build not in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+            or info.build not in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD, *additional_builds)
             or schema != AGENT_DISCUSSIONS_SCHEMA
         ):
             return None

@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.18.7] - 2026-12-16
+
+### Fixed
+
+- Restore competition objective exports on supported single-manager FM27 27.2.1 saves. Refs #141.
+
 ### Changed
 
 - Reuse a stadium layout on later FM27 hotfixes in the same minor version when the schema matches and the stadium table is complete. This also helps fixtures, league tables, and competition rules read through compatible hotfixes. Refs #172, #187.
