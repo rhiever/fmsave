@@ -152,6 +152,8 @@ def window_end(records: PlayerRecords, position: int, game_db_length: int) -> in
 _CLOSING_HEADER = struct.Struct("<III")
 _LAST_PERSON_ID = 0xFFFFFFFF
 _STAFF_OBJECT_KIND = 1
+_COMPACT_PERSON_OBJECT_KIND = 0x10
+_COMPACT_PERSON_OBJECT_BYTES = 30
 
 
 class ClosingPersonHeader(NamedTuple):
@@ -220,15 +222,15 @@ def closing_person_header(
     return None
 
 
-def unordered_staff_boundary(
+def unordered_person_boundary(
     game_db: bytes,
     person_id: int,
     search_start: int,
     search_end: int,
     opening_uid: int,
-    allocated_uid_minimum: int,
+    layout: PlayerRecordLayout,
 ) -> int | None:
-    """The sole next-person header when it is fully contained and starts a staff object."""
+    """The sole next-person header when supported by its object framing."""
     header = closing_person_header(
         game_db,
         person_id,
@@ -236,14 +238,54 @@ def unordered_staff_boundary(
         search_end,
         0,
         None,
-        allocated_uid_minimum=allocated_uid_minimum,
+        allocated_uid_minimum=layout.allocated_uid_minimum,
     )
     if header is None or header.offset is None or header.uid == opening_uid:
         return None
     kind_at = header.offset + _CLOSING_HEADER.size
-    if kind_at >= search_end or game_db[kind_at] != _STAFF_OBJECT_KIND:
+    if kind_at >= search_end:
         return None
-    return header.offset
+    kind = game_db[kind_at]
+    if kind == _STAFF_OBJECT_KIND:
+        return header.offset
+    if kind != _COMPACT_PERSON_OBJECT_KIND:
+        return None
+    # Confirm the compact object with the following person's sequential header.
+    following = header.offset + _COMPACT_PERSON_OBJECT_BYTES
+    following_kind_at = following + _CLOSING_HEADER.size
+    if following_kind_at >= search_end:
+        return None
+    next_id, uid, uid_copy = _CLOSING_HEADER.unpack_from(game_db, following)
+    if (
+        next_id != person_id + 2
+        or uid != uid_copy
+        or uid in (0, MISSING_REFERENCE, header.uid, opening_uid)
+    ):
+        return None
+    following_kind = game_db[following_kind_at]
+    next_player_header = search_end + layout.pindex_offset if search_end < len(game_db) else None
+    if following_kind in layout.player_kinds:
+        return header.offset if following == next_player_header else None
+    if following_kind != _STAFF_OBJECT_KIND:
+        return None
+    if next_player_header is not None:
+        if following_kind_at >= next_player_header:
+            return None
+        next_player_id = _CLOSING_HEADER.unpack_from(game_db, next_player_header)[0]
+        if next_player_id in (person_id + 1, next_id):
+            return None
+    # A staff header must be unique in the rest of this window, including the
+    # known next player's header so a duplicate person index cannot confirm it.
+    confirmation = closing_person_header(
+        game_db,
+        person_id + 1,
+        kind_at + 1,
+        search_end,
+        0,
+        None,
+        allocated_uid_minimum=layout.allocated_uid_minimum,
+    )
+    return header.offset if confirmation == ClosingPersonHeader(following, uid) else None
 
 
 def closing_unique_id(

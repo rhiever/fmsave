@@ -21,7 +21,7 @@ from fmsave.table import Table
 from tests.fixtures.career import NORTHBRIDGE_UID, career_fragment, career_stage_rows
 from tests.fixtures.container import SectionFrame, section_body, zstd
 from tests.fixtures.game_db import name_pools_bytes, stage_table_bytes
-from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
+from tests.fixtures.stadiums import hotfix_stadium_row, stadium_row_bytes, stadium_table_bytes
 
 LAYOUT = find_layout(StadiumTableLayout, "game_db", 4000, FALLBACK_BUILD).layout
 BOUNDS = find_layout(GateBounds, "game_db", 4000, FALLBACK_BUILD).layout
@@ -120,7 +120,12 @@ def test_fm27_validation_does_not_carry_a_failed_calendar_into_independent_stadi
 
 
 def fm27_stadium_save(
-    tmp_path: Path, *, hotfix: bool = False, complete: bool = True, strict: bool = False
+    tmp_path: Path,
+    *,
+    hotfix: bool = False,
+    complete: bool = True,
+    strict: bool = False,
+    short_row: bool = False,
 ) -> fmsave.Save:
     from tests.test_fm27_club_table import club_body
     from tests.test_fm27_experimental import BUILD, fm27_fragment
@@ -135,19 +140,27 @@ def fm27_stadium_save(
             expansion=12_000,
             owner_club_index=1,
             capacity=8_000,
-            name=None,
+            name="Example Arena" if short_row and ordinal == 15 else None,
         )
-        for ordinal in range(1, 14)
+        for ordinal in range(1, 16 if short_row else 14)
     ]
     if hotfix:
-        rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+        rows = [hotfix_stadium_row(row) for row in rows]
+    if short_row:
+        rows[12] = rows[12][:79] + b"\x00" + rows[12][146:]
     stadiums = stadium_table_bytes(rows, trailing_bytes=0)
     if not complete:
         stadiums = stadiums[:-9]
     data = name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256)
     data += stadiums + bytes(64) + stage_table_bytes(career_stage_rows())
     build = "27.2.2+9000000" if hotfix else BUILD
-    span = calendar() + summary_block(flag=0) + bytes(64) + rules_block() + bytes(64)
+    span = (
+        calendar(stadium_ordinal=15 if short_row else 11)
+        + summary_block(flag=0)
+        + bytes(64)
+        + rules_block()
+        + bytes(64)
+    )
     anchor = SectionFrame(
         "non_pl_hist_ls",
         section_body(".dat", 1, bytes(4)),
@@ -217,3 +230,17 @@ def test_borrowed_incomplete_stadium_table_fails_every_dependent_reader(
         assert reader.reason == "stadium table end was not reached with the borrowed layout"
         assert reader.layout is not None
         assert reader.layout.build == "27.2.1+2536568"
+
+
+def test_stadium_hotfix_links_fixtures_after_short_row(tmp_path: Path) -> None:
+    with fm27_stadium_save(tmp_path, hotfix=True, short_row=True) as save:
+        grounds = save.stadiums()
+        fixtures = save.fixtures()
+        check = save.reader_check("stadiums")
+        assert check is not None
+        assert check.anomalies["walk_stopped_before_the_table_end"] == 0
+    assert len(grounds) == 15
+    assert grounds[-1].name == "Example Arena"
+    assert grounds[-1].uid == 70_015
+    assert [fixture.stadium_uid for fixture in fixtures] == [70_015] * 3
+    assert [fixture.stadium_name for fixture in fixtures] == ["Example Arena"] * 3

@@ -68,6 +68,7 @@ from tests.fixtures.stadiums import (
     STADIUM_INLINE_NAME_FLAG,
     STADIUM_TABLE_LEADING_BYTES,
     career_stadium_rows,
+    hotfix_stadium_row,
     stadium_row_bytes,
     stadium_table_bytes,
 )
@@ -225,7 +226,7 @@ def test_fm27_27_2_stadiums_read_shifted_pitch_limits_and_inline_name(build: str
     last_uid = CAREER_STADIUM_UID_BASE + 25
     rows[13] = named_row_bytes(ordinal=13, name="Example Réserve", uid=named_uid)
     rows[14] = _with_word(rows[14], LAYOUT.uid_offset, last_uid)
-    shifted_rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+    shifted_rows = [hotfix_stadium_row(row) for row in rows]
     layout = find_stadium_layout(GAME_DB_SCHEMA, build).layout
     index = read_stadium_index(stadium_table_bytes(shifted_rows), layout, FILE_NAME)
 
@@ -1077,7 +1078,7 @@ def test_the_reader_check_reports_the_counts_and_the_anomalies() -> None:
 def test_hotfix_stadium_aliases_require_confirmation_at_the_table_end(footer_kind: str) -> None:
     layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
     rows = [*example_rows(20), named_row_bytes(ordinal=21, name="Example Park")]
-    rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+    rows = [hotfix_stadium_row(row) for row in rows]
     table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
     alias_ordinal = 16
     alias_uid = CAREER_STADIUM_UID_BASE + alias_ordinal
@@ -1109,7 +1110,7 @@ def test_hotfix_stadium_aliases_require_confirmation_at_the_table_end(footer_kin
 @pytest.mark.parametrize("matching_uid", [False, True])
 def test_hotfix_stadium_body_cannot_mimic_a_counted_closing_footer(matching_uid: bool) -> None:
     layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
-    rows = [row[:62] + bytes(3) + row[62:] for row in example_rows(40)]
+    rows = [hotfix_stadium_row(row) for row in example_rows(40)]
     table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
     row_start = 15 * layout.row_bytes
     # The zero byte and the beginning of the seated capacity can resemble a count.
@@ -1125,7 +1126,7 @@ def test_hotfix_stadium_body_cannot_mimic_a_counted_closing_footer(matching_uid:
 
 def test_hotfix_counted_footer_can_contain_the_next_ordinal() -> None:
     layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
-    rows = [row[:62] + bytes(3) + row[62:] for row in example_rows(20)]
+    rows = [hotfix_stadium_row(row) for row in example_rows(20)]
     table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
     alias_ordinal = 16
     alias_uid = CAREER_STADIUM_UID_BASE + alias_ordinal
@@ -1144,3 +1145,49 @@ def test_hotfix_counted_footer_can_contain_the_next_ordinal() -> None:
     assert index.reached_table_end
     assert len(index.rows) == 20
     assert index.uid_by_ordinal[alias_ordinal] == alias_uid
+
+
+@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.parametrize("footer_kind", ["confirmed", "wrong_pair", "truncated"])
+def test_hotfix_stadium_walk_recovers_short_row_and_alias_tail(
+    named: bool, footer_kind: str
+) -> None:
+    layout = find_stadium_layout(4000, "27.2.1+2536568").layout
+    rows = [*example_rows(20), named_row_bytes(ordinal=21, name="Example Park")]
+    if named:
+        rows[17] = named_row_bytes(ordinal=18, name="Example Arena")
+    rows = [hotfix_stadium_row(row) for row in rows]
+    rows[17] = rows[17][:79] + b"\x00" + rows[17][146:]
+    table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
+    alias_uid = CAREER_STADIUM_UID_BASE + 16
+    alternate_id = 840_001
+    struct.pack_into("<I", table, 16 * layout.row_bytes + 8, alternate_id)
+    footer = len(table) - 21
+    footer_alternate = alternate_id + 1 if footer_kind == "wrong_pair" else alternate_id
+    table[footer + 12 : footer + 16] = struct.pack("<IIII", 1, 123, alias_uid, footer_alternate)
+    if footer_kind == "truncated":
+        table = table[:-1]
+    index = read_stadium_index(bytes(table), layout, FILE_NAME)
+    if footer_kind == "confirmed":
+        assert index.reached_table_end
+        assert len(index.rows) == 21
+        assert index.uid_by_ordinal[16] == alias_uid
+        assert index.rows[17].name == ("Example Arena" if named else None)
+        assert index.rows[17].pitch_min_length == 900
+        assert index.rows[-1].name == "Example Park"
+    else:
+        assert not index.reached_table_end
+        assert len(index.rows) == 15
+
+
+def test_hotfix_short_stadium_without_alias_requires_footer() -> None:
+    layout = find_stadium_layout(4000, "27.2.1+2536568").layout
+    rows = [hotfix_stadium_row(row) for row in example_rows(20)]
+    rows[-1] = rows[-1][:79] + b"\x00" + rows[-1][146:]
+    table = stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0)
+    index = read_stadium_index(table, layout, FILE_NAME)
+    assert index.reached_table_end
+    assert len(index.rows) == 20
+    incomplete = read_stadium_index(table[:-1], layout, FILE_NAME)
+    assert not incomplete.reached_table_end
+    assert len(incomplete.rows) == 19

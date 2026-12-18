@@ -202,6 +202,15 @@ class SaveContext:
         stored = self._cache.get(key)
         return None if isinstance(stored, _FailedBuild) else stored
 
+    def cached_values(self, prefix: str) -> tuple[object, ...]:
+        """Return a snapshot of ready cache values whose keys start with prefix."""
+        self._require_open()
+        return tuple(
+            value
+            for key, value in self._cache.items()
+            if key.startswith(prefix) and not isinstance(value, _FailedBuild)
+        )
+
     def club_index(self) -> ClubIndex:
         """Every club with the team to club map, read from `game_db` once and then cached.
 

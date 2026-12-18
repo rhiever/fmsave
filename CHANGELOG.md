@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+### Added
+
+- List cached reader checks with `Save.reader_checks()` without additional decoding. Refs #191.
+
+### Fixed
+
+- Recover missing stadiums and fixture stadium links after a short row near the end of an FM27 stadium table. Refs #193.
+- Recover missing FM27 player names and birth dates after confirming an intervening person record. Refs #196.
+
+Thanks to @sebheusig for the feature request and @KeTam19 and @S0rian0 for the reports. Refs #191, #193, #196.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added

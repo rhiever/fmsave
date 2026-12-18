@@ -40,6 +40,7 @@ from fmsave.readers.player_scan import (
     closing_person_header,
     closing_unique_id,
     locate_player_records,
+    unordered_person_boundary,
     window_end,
 )
 from fmsave.readers.players import _tail_layout, build_player_decoder
@@ -971,21 +972,27 @@ def test_fallback_contract_dates_come_only_from_the_players_own_object(
 
 
 @pytest.mark.parametrize(
-    ("boundary_uid", "kind", "duplicate", "own_person", "expected_id", "resolved"),
+    ("boundary_uid", "kind", "duplicate", "own_person", "stub_length", "expected_id", "resolved"),
     [
-        (2_000_000_020, 1, False, True, 2_000_000_020, True),
-        (780_020, 1, False, True, None, True),
-        (2_000_000_030, 1, False, True, None, False),
-        (2_000_000_020, 1, False, False, 2_000_000_020, False),
-        (2_000_000_020, 4, False, True, 2_000_000_020, False),
-        (2_000_000_020, 1, True, True, None, False),
+        (2_000_000_020, 1, False, True, None, 2_000_000_020, True),
+        (780_020, 1, False, True, None, None, True),
+        (2_000_000_030, 1, False, True, None, None, False),
+        (2_000_000_020, 1, False, False, None, 2_000_000_020, False),
+        (2_000_000_020, 4, False, True, None, 2_000_000_020, False),
+        (2_000_000_020, 1, True, True, None, None, False),
+        (2_000_000_020, 0x10, False, True, 30, 2_000_000_020, True),
+        (2_000_000_020, 0x10, False, False, 30, 2_000_000_020, False),
+        (2_000_000_020, 0x10, False, True, 29, 2_000_000_020, False),
+        (2_000_000_020, 0x10, False, True, None, 2_000_000_020, False),
+        (2_000_000_020, 0x10, True, True, 30, None, False),
     ],
 )
-def test_allocated_player_identity_stops_before_an_out_of_order_staff_object(
+def test_allocated_player_identity_stops_before_an_out_of_order_person_object(
     boundary_uid: int,
     kind: int,
     duplicate: bool,
     own_person: bool,
+    stub_length: int | None,
     expected_id: int | None,
     resolved: bool,
 ) -> None:
@@ -1003,6 +1010,8 @@ def test_allocated_player_identity_stops_before_an_out_of_order_staff_object(
         )
 
     boundary = closing_header_bytes(13, boundary_uid, kind)
+    if stub_length is not None:
+        boundary = boundary[:stub_length] + closing_header_bytes(14, 2_000_000_025)
     if duplicate:
         boundary += closing_header_bytes(13, boundary_uid - 1)
     uid = 2_000_000_030
@@ -1016,7 +1025,7 @@ def test_allocated_player_identity_stops_before_an_out_of_order_staff_object(
         + pair
         + bytes(200),
     }
-    second = {**PLAYER_A, "pindex": 14, "uid": 2_000_000_040}
+    second = {**PLAYER_A, "pindex": 14 if stub_length is None else 15, "uid": 2_000_000_040}
     player = by_uid(
         decode_region(
             player_record_bytes(**first) + player_record_bytes(**second),
@@ -1026,9 +1035,73 @@ def test_allocated_player_identity_stops_before_an_out_of_order_staff_object(
     )
     assert player.unique_id == expected_id
     assert player.legal_name == ("Own Example" if resolved else None)
+    assert player.name == ("Own Example" if resolved else None)
+    assert player.full_name is None
     assert player.birth_date == (date(2007, 1, 20) if resolved else None)
+    assert player.age == (24 if resolved else None)
+    assert player.nation_id == (3 if resolved else None)
     assert player.contract is not None
     assert player.contract.end == date(2033, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("following_id", "uid", "uid_copy", "kind", "exact_player_header", "expected"),
+    [
+        (14, 800, 800, 1, False, 0),
+        (14, 800, 800, 2, True, 0),
+        (14, 800, 800, 3, True, 0),
+        (14, 800, 800, 2, False, None),
+        (14, 800, 800, 4, True, None),
+        (15, 800, 800, 1, False, None),
+        (14, 800, 801, 1, False, None),
+        (14, 700, 700, 1, False, None),
+        (14, 0, 0, 1, False, None),
+    ],
+)
+def test_compact_person_boundary_requires_a_confirmed_following_header(
+    following_id: int,
+    uid: int,
+    uid_copy: int,
+    kind: int,
+    exact_player_header: bool,
+    expected: int | None,
+) -> None:
+    layout = registered_player_layout()
+    stub = closing_header_bytes(13, 700, 0x10)[:30]
+    following = struct.pack("<IIIB", following_id, uid, uid_copy, kind) + bytes(40)
+    game_db = stub + following
+    search_end = 30 - layout.pindex_offset if exact_player_header else len(game_db)
+    assert unordered_person_boundary(game_db, 12, 0, search_end, 900, layout) == expected
+    # The following header must fit in the current search window.
+    assert unordered_person_boundary(game_db, 12, 0, 42, 900, layout) is None
+
+
+@pytest.mark.parametrize(
+    "contradiction",
+    ["overlap", "duplicate_staff", "duplicate_player", "aliased_stub_index", "aliased_staff_index"],
+)
+def test_compact_person_boundary_rejects_contradictory_staff_header(
+    contradiction: str,
+) -> None:
+    layout = registered_player_layout()
+    stub = closing_header_bytes(13, 700, 0x10)[:30]
+    staff = closing_header_bytes(14, 800, 1)
+    if contradiction == "overlap":
+        game_db = stub + staff + bytes(40)
+        search_end = len(stub) - layout.pindex_offset
+    elif contradiction == "duplicate_staff":
+        game_db = stub + staff + closing_header_bytes(14, 801, 1)
+        search_end = len(game_db)
+    else:
+        next_player = len(stub) + len(staff)
+        if contradiction == "duplicate_player":
+            player = closing_header_bytes(14, 801, 2)
+        else:
+            pindex = 13 if contradiction == "aliased_stub_index" else 14
+            player = struct.pack("<IIIB", pindex, 801, 802, 2) + bytes(40)
+        game_db = stub + staff + player + bytes(40)
+        search_end = next_player - layout.pindex_offset
+    assert unordered_person_boundary(game_db, 12, 0, search_end, 900, layout) is None
 
 
 def test_recovered_unique_id_does_not_shorten_the_contract_window() -> None:

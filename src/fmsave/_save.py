@@ -550,6 +550,24 @@ class Save:
         stored = self._context.cached_value(_check_cache_key(reader_name))
         return stored if isinstance(stored, ReaderCheck) else None
 
+    def reader_checks(self) -> Mapping[str, ReaderCheck]:
+        """Return an immutable snapshot of every currently cached reader check.
+
+        Like `reader_check()`, this lookup performs no additional decoding. Shared
+        decode passes can cache checks for several readers. Readers without a cached
+        check are omitted. A snapshot remains available after the save closes.
+
+        Raises:
+            SaveClosedError: The save is closed.
+        """
+        return FrozenMapping(
+            {
+                check.reader: check
+                for check in self._context.cached_values(_check_cache_key(""))
+                if isinstance(check, ReaderCheck)
+            }
+        )
+
     _reader_check = reader_check
 
     def clubs(self) -> Table[Club]:

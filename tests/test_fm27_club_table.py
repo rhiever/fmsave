@@ -31,7 +31,7 @@ from tests.fixtures.game_db import (
     game_db_body,
     status_record_bytes,
 )
-from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
+from tests.fixtures.stadiums import hotfix_stadium_row, stadium_row_bytes, stadium_table_bytes
 from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.0.0+2486695"
@@ -465,7 +465,7 @@ def test_fm27_facilities_resolves_training_stadium_only_when_available(
             for ordinal in range(1, 14)
         ]
         if hotfix:
-            stadiums = [row[:62] + bytes(3) + row[62:] for row in stadiums]
+            stadiums = [hotfix_stadium_row(row) for row in stadiums]
         table = stadium_table_bytes(stadiums, trailing_bytes=0)
         if stadiums_kind == "incomplete_hotfix":
             table = table[:-9]

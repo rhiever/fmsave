@@ -2120,3 +2120,29 @@ def test_public_reader_check_only_returns_cached_results(
             strict_save.clubs()
         assert error.value.checks[0].gates == failures
         assert strict_save.reader_check("clubs") is None
+
+
+def test_public_reader_checks_snapshot_includes_shared_pass_checks(
+    counted_fragment_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbid_sections(*args: object, **kwargs: object) -> None:
+        pytest.fail("reader_checks must not read save sections")
+
+    with fmsave.open(counted_fragment_path) as save:
+        with monkeypatch.context() as patch:
+            patch.setattr(type(save._context), "section", forbid_sections)
+            empty = save.reader_checks()
+            assert empty == {}
+        save.players()
+        with monkeypatch.context() as patch:
+            patch.setattr(type(save._context), "section", forbid_sections)
+            checks = save.reader_checks()
+            assert {"players", "contracts", "suspensions"} <= checks.keys()
+            assert all(save.reader_check(name) is check for name, check in checks.items())
+            assert empty == {}
+            assert "staff" not in checks
+            with pytest.raises(TypeError):
+                checks["staff"] = checks["players"]  # type: ignore[index]
+    with pytest.raises(fmsave.SaveClosedError):
+        save.reader_checks()
+    assert checks["players"].record_count == 2
