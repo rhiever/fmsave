@@ -3361,7 +3361,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                     and any(uid is not None for uid in row.player_uids)
                     for row in table
                 )
-            reader_check = career_save._reader_check(reader_name)  # pyright: ignore[reportPrivateUsage]
+            reader_check = career_save.reader_check(reader_name)
             validations.append(
                 _completed_validation(reader_name, len(table), table.coverage, reader_check)
             )

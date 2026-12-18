@@ -21,7 +21,8 @@ longer by the name and the word holding its length.
 
 The ordinal itself is never exposed. It is a position in a table, not an id the game shows,
 and a save that added a row would renumber everything after it. The uid comes from the
-boundary after the ground's body, where both copies of the id must agree.
+boundary after the ground's body. FM27 hotfixes can store a different second identifier,
+confirmed against the closing header's entries.
 
 The home ground link in `stadiums()` comes from the fixture calendar. Once the calendar records
 enough home matches, it links a club to the ground that hosted the most of its first-team home
@@ -61,6 +62,7 @@ _FIRST_TEAM_SLOT = 0
 _DATE_BYTES = 4
 # One little-endian u32, which reads the third date as one int and a named row's name length.
 _WORD = struct.Struct("<I")
+_ALIAS_ENTRY = struct.Struct("<III")
 # A stored date: the day of the year in the low bits of the first word, then the year.
 _DATE_WORDS = struct.Struct("<HH")
 # The date a row stores when it holds none: day 1 of 1900.
@@ -179,6 +181,7 @@ class _StadiumTableScan:
     closing_marker_offset: int
     closing_marker: bytes
     closing_uid_offset: int
+    closing_alias_entries: bool
 
 
 @functools.cache
@@ -296,6 +299,7 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         closing_marker_offset=layout.closing_marker_offset,
         closing_marker=layout.closing_marker,
         closing_uid_offset=layout.closing_uid_offset,
+        closing_alias_entries=layout.closing_alias_entries,
     )
 
 
@@ -305,25 +309,37 @@ def find_stadium_layout(game_db_schema: int | None, build: str) -> LayoutMatch[S
 
 
 def _boundary_uid(
-    game_db: bytes, offset: int, scan: _StadiumTableScan, expected: int
+    game_db: bytes,
+    offset: int,
+    scan: _StadiumTableScan,
+    expected: int,
+    *,
+    allow_alias: bool = False,
 ) -> int | None:
-    """The preceding body's uid when the next ordinal and both copies agree."""
+    """The preceding body's uid at the expected ordinal, checking both IDs unless deferred."""
     if offset < 0 or offset + scan.head_struct.size > len(game_db):
         return None
     field_values = scan.head_struct.unpack_from(game_db, offset)
     if field_values[scan.head_ordinal_index] != expected:
         return None
     uid: int = field_values[scan.head_uid_index]
-    if uid != field_values[scan.head_uid_copy_index]:
+    if not allow_alias and uid != field_values[scan.head_uid_copy_index]:
         return None
     return uid
 
 
-def _row_heads_at(game_db: bytes, row_offset: int, scan: _StadiumTableScan, expected: int) -> bool:
+def _row_heads_at(
+    game_db: bytes,
+    row_offset: int,
+    scan: _StadiumTableScan,
+    expected: int,
+    *,
+    allow_alias: bool = False,
+) -> bool:
     """Whether a row with ordinal `expected` starts at this boundary."""
     return (
         row_offset + scan.row_bytes <= len(game_db)
-        and _boundary_uid(game_db, row_offset, scan, expected) is not None
+        and _boundary_uid(game_db, row_offset, scan, expected, allow_alias=allow_alias) is not None
         and game_db[row_offset + scan.zero_byte_offset] == 0
     )
 
@@ -486,8 +502,12 @@ def _walk_rows(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> _Wa
     ordinal = 1
     inline_name_flag = scan.inline_name_flag
     flags_offset = scan.flags_offset
+    first_alias: tuple[int, int] | None = None
+    aliases: set[tuple[int, int]] = set()
     while not _reached_table_end(game_db, row_offset, scan, ordinal):
-        if not _row_heads_at(game_db, row_offset, scan, ordinal):
+        if not _row_heads_at(
+            game_db, row_offset, scan, ordinal, allow_alias=scan.closing_alias_entries
+        ):
             break
         name: str | None = None
         row_length = scan.row_bytes
@@ -497,26 +517,104 @@ def _walk_rows(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> _Wa
                 break
             name, row_length = read_name
         next_offset = row_offset + row_length
-        uid = _boundary_uid(game_db, next_offset, scan, ordinal + 1)
+        uid = _boundary_uid(
+            game_db, next_offset, scan, ordinal + 1, allow_alias=scan.closing_alias_entries
+        )
         closing_uid = _closing_uid(game_db, next_offset, scan)
         if uid is None or (closing_uid is not None and closing_uid != uid):
             break
+        if scan.closing_alias_entries:
+            alternate = scan.head_struct.unpack_from(game_db, next_offset)[scan.head_uid_copy_index]
+            if uid != alternate:
+                if first_alias is None:
+                    first_alias = (len(rows), row_offset)
+                aliases.add((uid, alternate))
         rows.append(_decoded_row(game_db, row_offset, ordinal, uid, name, scan))
         row_offset = next_offset
         ordinal += 1
+    if first_alias is not None and not (
+        _reached_table_end(game_db, row_offset, scan, ordinal)
+        and _closing_confirms_aliases(game_db, row_offset, scan, aliases)
+    ):
+        return _WalkedRows(rows[: first_alias[0]], first_alias[1])
     return _WalkedRows(rows, row_offset)
 
 
-def _closing_uid(game_db: bytes, offset: int, scan: _StadiumTableScan) -> int | None:
-    """The third uid copy when the closing marker and that word are present."""
+def _closing_candidate(
+    game_db: bytes, offset: int, scan: _StadiumTableScan
+) -> tuple[int, int] | None:
+    """The uid and entry count when the closing marker and that word are present."""
     uid_start = offset + scan.closing_uid_offset
     marker_start = offset + scan.closing_marker_offset
     if offset < 0 or uid_start + _WORD.size > len(game_db):
         return None
-    if game_db[marker_start : marker_start + len(scan.closing_marker)] != scan.closing_marker:
+    marker = scan.closing_marker
+    count = 0
+    if scan.closing_alias_entries:
+        count = _WORD.unpack_from(game_db, marker_start)[0]
+        extra_bytes = count * _ALIAS_ENTRY.size
+        uid_start += extra_bytes
+        marker_start += _WORD.size + extra_bytes
+        marker = marker[_WORD.size :]
+    if uid_start + _WORD.size > len(game_db):
+        return None
+    if game_db[marker_start : marker_start + len(marker)] != marker:
         return None
     uid: int = _WORD.unpack_from(game_db, uid_start)[0]
+    if count:
+        # An ordinary row's capacity bytes can look like the count. A variable footer
+        # is a candidate only when its three uid words agree.
+        head = scan.head_struct.unpack_from(game_db, offset)
+        if uid != head[scan.head_uid_index] or uid != head[scan.head_uid_copy_index]:
+            return None
+    return uid, count
+
+
+def _closing_uid(game_db: bytes, offset: int, scan: _StadiumTableScan) -> int | None:
+    """The closing uid, giving a well-framed continuing row priority over counted candidates."""
+    candidate = _closing_candidate(game_db, offset, scan)
+    if candidate is None:
+        return None
+    uid, count = candidate
+    if not count:
+        return uid
+    ordinal: int = scan.head_struct.unpack_from(game_db, offset)[scan.head_ordinal_index]
+    if not _row_heads_at(game_db, offset, scan, ordinal):
+        return uid
+    # A count divisible by 256 can resemble a row's zero byte and capacity.
+    # Check the boundary at the body's length for either a continuing row or a footer.
+    row_length = scan.row_bytes
+    if game_db[offset + scan.flags_offset] & scan.inline_name_flag:
+        named = _inline_name(game_db, offset, scan)
+        if named is None:
+            return uid
+        row_length = named[1]
+    next_offset = offset + row_length
+    if _row_heads_at(game_db, next_offset, scan, ordinal + 1, allow_alias=True):
+        return None
+    next_footer = _closing_candidate(game_db, next_offset, scan)
+    if next_footer is not None and next_footer[0] == _boundary_uid(
+        game_db, next_offset, scan, ordinal + 1
+    ):
+        return None
     return uid
+
+
+def _closing_confirms_aliases(
+    game_db: bytes, offset: int, scan: _StadiumTableScan, aliases: set[tuple[int, int]]
+) -> bool:
+    """Every differing pair encountered in the walk must also occur in the confirmed footer."""
+    count_at = offset + scan.closing_marker_offset
+    count = _WORD.unpack_from(game_db, count_at)[0]
+    if count < len(aliases):
+        return False
+    start = count_at + _WORD.size
+    for entry_at in range(start, start + count * _ALIAS_ENTRY.size, _ALIAS_ENTRY.size):
+        _, uid, alternate = _ALIAS_ENTRY.unpack_from(game_db, entry_at)
+        aliases.discard((uid, alternate))
+        if not aliases:
+            return True
+    return False
 
 
 def _reached_table_end(

@@ -1293,6 +1293,8 @@ class StadiumTableLayout:
 
     A closing header stores the next ordinal and last ground's uid twice, then
     `closing_marker` at `closing_marker_offset` and a third uid at `closing_uid_offset`.
+    On layouts with `closing_alias_entries`, the count at the start of the marker can
+    introduce 12-byte entries before the marker byte and third uid.
     It is metadata rather than a stadium row and is recognised before the row walk.
     """
 
@@ -1329,6 +1331,7 @@ class StadiumTableLayout:
     closing_marker_offset: int
     closing_marker: bytes
     closing_uid_offset: int
+    closing_alias_entries: bool = False
 
 
 @dataclass(frozen=True, slots=True)

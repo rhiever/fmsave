@@ -22,9 +22,13 @@ from fmsave._layouts import (
     ClubRecordLayout,
     ClubStatusLayout,
     ClubTableLayout,
+    LayoutMatch,
     TeamListLayout,
     find_layout,
+    fm27_27_0_0,
     fm27_27_1_0,
+    fm27_27_2_0,
+    fm27_27_2_1,
     known_builds,
 )
 from fmsave._reader_stats import ClubStats
@@ -53,25 +57,29 @@ class ClubLayouts:
     team_lists: TeamListLayout
     statuses: ClubStatusLayout
     table: ClubTableLayout
-    fallback_table: ClubTableLayout | None = None
+    fallback: LayoutMatch[ClubTableLayout] | None = None
 
 
 def find_club_layouts(game_db_schema: int | None, build: str) -> ClubLayouts:
     """Look up the club layouts for a `game_db` schema, falling back to the build."""
     table = find_layout(ClubTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
-    fallback_table = (
-        fm27_27_1_0.CLUB_TABLE
-        if build.startswith("27.")
+    fallback = None
+    if build in (fm27_27_2_0.BUILD, fm27_27_2_1.BUILD) and table is fm27_27_1_0.CLUB_TABLE:
+        # These builds previously tried the earlier layout first. Preserve that
+        # authenticated read when the newer layout does not frame the table.
+        fallback = LayoutMatch(fm27_27_0_0.CLUB_TABLE, False, fm27_27_0_0.BUILD, 4000)
+    elif (
+        build.startswith("27.")
         and table is not fm27_27_1_0.CLUB_TABLE
         and build not in known_builds()
-        else None
-    )
+    ):
+        fallback = LayoutMatch(fm27_27_1_0.CLUB_TABLE, False, fm27_27_1_0.BUILD, 4000)
     return ClubLayouts(
         records=find_layout(ClubRecordLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         team_lists=find_layout(TeamListLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         statuses=find_layout(ClubStatusLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         table=table,
-        fallback_table=fallback_table,
+        fallback=fallback,
     )
 
 
@@ -257,6 +265,7 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
         table_row_count,
         teamless_without_main_nation,
         table_layout,
+        status_search_start,
     ) = _bind_club_table(game_db, records, layouts, file_name)
     omitted_kinds = list(omitted_table_rows.values())
     if not records:
@@ -286,7 +295,10 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
     affiliates = _link_affiliate_teams(records, team_lists, teams_by_record, team_to_club)
     index_order = sorted(range(len(records)), key=lambda position: records[position].club_index)
     statuses, normal_status_count, confirmed_status_count = _read_statuses(
-        game_db, [records[position] for position in index_order], layouts.statuses
+        game_db,
+        [records[position] for position in index_order],
+        layouts.statuses,
+        status_search_start,
     )
     unique_ids = _footer_unique_ids(game_db, records, record_ends, layouts.records)
 
@@ -468,27 +480,29 @@ def _find_counted_club_tables(
 
 def _bind_club_table(
     game_db: bytes, records: list[_ClubRecord], layouts: ClubLayouts, file_name: str
-) -> tuple[list[_ClubRecord], dict[int, OmittedRowKind], int | None, int, ClubTableLayout | None]:
+) -> tuple[
+    list[_ClubRecord], dict[int, OmittedRowKind], int | None, int, ClubTableLayout | None, int
+]:
     """Authenticate a counted table before admitting its initial club and footer bounds.
 
     Also return the omitted rows, declared row count, count of rejected teamless rows without a
-    main nation, and the layout that authenticated the table.
+    main nation, the layout that authenticated the table, and the end of the last footer.
 
     Only here, where the table frames the row, can a club with no main nation be admitted
     (see `_accepted_record`); it must also hold a team list. The record scan never admits one.
     """
     record_layout, table_layout = layouts.records, layouts.table
     has_header, tables = _find_counted_club_tables(game_db, records, record_layout, table_layout)
-    if not tables and (fallback := layouts.fallback_table) is not None:
+    if not tables and (fallback := layouts.fallback) is not None:
         fallback_has_header, tables = _find_counted_club_tables(
-            game_db, records, record_layout, fallback
+            game_db, records, record_layout, fallback.layout
         )
         has_header = has_header or fallback_has_header
-        table_layout = fallback
+        table_layout = fallback.layout
     if not has_header and not tables:
         if len(game_db) >= FULL_SAVE_MINIMUM_GAME_DB_BYTES:
             raise layout_mismatch(file_name, "no complete club table was found")
-        return records, {}, None, 0, None
+        return records, {}, None, 0, None, 0
     if len(tables) != 1:
         raise layout_mismatch(file_name, "club table framing is invalid or ambiguous")
     rows = tables[0]
@@ -550,7 +564,14 @@ def _bind_club_table(
                 youth_ratings=row.youth_ratings,
             )
         )
-    return bounded, omitted, len(rows), teamless_without_main_nation, table_layout
+    return (
+        bounded,
+        omitted,
+        len(rows),
+        teamless_without_main_nation,
+        table_layout,
+        rows[-1].footer_start + 3 * _UINT32.size,
+    )
 
 
 def _reject_repeated_club_keys(records: Sequence[_ClubRecord], file_name: str) -> None:
@@ -997,13 +1018,17 @@ def _parse_team_list(
 
 
 def _read_statuses(
-    game_db: bytes, records_in_index_order: Sequence[_ClubRecord], layout: ClubStatusLayout
+    game_db: bytes,
+    records_in_index_order: Sequence[_ClubRecord],
+    layout: ClubStatusLayout,
+    search_start: int,
 ) -> tuple[list[tuple[int | None, int | None]], int, int]:
     """Walk the status table once, in club index order.
 
     Returns the (reputation, position) pair of every club, the number of normal status records
     accepted, and how many of those the stored club index before the record confirms.
 
+    Start beyond the counted club bodies so a club header cannot anchor the status walk.
     Until a hit is accepted each search runs to the end of the buffer, and the walk gives up
     after `maximum_leading_misses` clubs in a row miss. After that, a hit must start at most
     `search_window_bytes` past the cursor.
@@ -1024,7 +1049,7 @@ def _read_statuses(
     statuses: list[tuple[int | None, int | None]] = []
     normal_status_count = 0
     confirmed_status_count = 0
-    cursor = 0
+    cursor = search_start
     previous_ordinal = -1
     found_first_status = False
     leading_misses = 0

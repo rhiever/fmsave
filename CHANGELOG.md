@@ -4,6 +4,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
+### Added
+
+- Inspect cached reader checks with `Save.reader_check()` without running full save validation. Refs #191.
+
+### Fixed
+
+- Recover club reputation and last league position when club headers resemble status records. Refs #192.
+- Recover trailing FM27 stadiums and their fixture links when stadium identifiers differ and the closing table confirms them. Refs #193.
+- Prefer the matching club and sponsorship layouts on FM27 27.2.0 and 27.2.1 and retain a structurally checked fallback for the earlier layout. Refs #194.
+
+Thanks to @sebheusig for the feature request and @KeTam19 for the reports. Refs #191, #192, #193, #194.
+
 ## [0.18.7] - 2026-12-16
 
 ### Fixed

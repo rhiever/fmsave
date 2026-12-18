@@ -25,13 +25,19 @@ from tests.fixtures.finances import (
     sponsor_chain_bytes,
     sponsor_row_bytes,
 )
-from tests.fixtures.game_db import club_record_bytes, contract_bytes, game_db_body
+from tests.fixtures.game_db import (
+    club_record_bytes,
+    contract_bytes,
+    game_db_body,
+    status_record_bytes,
+)
 from tests.fixtures.stadiums import stadium_row_bytes, stadium_table_bytes
 from tests.test_fm27_experimental import fm27_fragment
 
 BUILD = "27.0.0+2486695"
 PATCH_BUILD = "27.1.0+2505117"
 LATEST_BUILD = "27.1.1+2511875"
+HOTFIX_BUILDS = ("27.2.0+2531741", "27.2.1+2536568")
 UNKNOWN_BUILD = "27.2.0+3000001"
 FINANCE_EXTENSION = b"\x02" + packed_date(1, 1900)
 BALANCE = -123_456
@@ -245,18 +251,20 @@ def test_fm27_multiplayer_can_combine_a_local_uid_and_a_database_id(
 
 
 @pytest.mark.parametrize(
-    ("build", "finance_extension", "fallback", "strict"),
+    ("build", "finance_extension", "fallback_build", "strict"),
     [
-        (BUILD, b"", False, False),
-        (PATCH_BUILD, FINANCE_EXTENSION, False, False),
-        (LATEST_BUILD, FINANCE_EXTENSION, False, True),
-        (UNKNOWN_BUILD, b"", False, False),
-        (UNKNOWN_BUILD, FINANCE_EXTENSION, True, False),
-        (UNKNOWN_BUILD, FINANCE_EXTENSION, True, True),
+        (BUILD, b"", None, False),
+        (PATCH_BUILD, FINANCE_EXTENSION, None, False),
+        (LATEST_BUILD, FINANCE_EXTENSION, None, True),
+        *((build, FINANCE_EXTENSION, None, True) for build in HOTFIX_BUILDS),
+        *((build, b"", BUILD, True) for build in HOTFIX_BUILDS),
+        (UNKNOWN_BUILD, b"", None, False),
+        (UNKNOWN_BUILD, FINANCE_EXTENSION, PATCH_BUILD, False),
+        (UNKNOWN_BUILD, FINANCE_EXTENSION, PATCH_BUILD, True),
     ],
 )
 def test_fm27_club_table_and_finance_readers_share_the_validated_layout(
-    tmp_path: Path, build: str, finance_extension: bytes, fallback: bool, strict: bool
+    tmp_path: Path, build: str, finance_extension: bytes, fallback_build: str | None, strict: bool
 ) -> None:
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
     path = fm27_fragment(
@@ -287,9 +295,9 @@ def test_fm27_club_table_and_finance_readers_share_the_validated_layout(
     fallback_warnings = [
         str(item.message) for item in caught if isinstance(item.message, fmsave.UnknownBuildWarning)
     ]
-    assert len(fallback_warnings) == int(fallback)
-    if fallback:
-        assert PATCH_BUILD in fallback_warnings[0]
+    assert len(fallback_warnings) == int(fallback_build is not None)
+    if fallback_build is not None:
+        assert fallback_build in fallback_warnings[0]
 
 
 @pytest.mark.parametrize(
@@ -693,7 +701,10 @@ def test_sponsor_recovery_requires_the_exact_declared_count_offset(
     assert not result.unsupported_amount_rows
 
 
-@pytest.mark.parametrize(("build", "corrupt_footer"), [(UNKNOWN_BUILD, True), (BUILD, False)])
+@pytest.mark.parametrize(
+    ("build", "corrupt_footer"),
+    [(UNKNOWN_BUILD, True), (BUILD, False), *((build, True) for build in HOTFIX_BUILDS)],
+)
 def test_fm27_fallback_requires_an_unknown_build_and_a_complete_table(
     tmp_path: Path, build: str, corrupt_footer: bool
 ) -> None:
@@ -718,13 +729,42 @@ def test_fm27_fallback_can_find_a_header_when_the_first_club_has_full_finances(
         assert [row.unique_id for row in save.clubs()] == [6100, 6200, 6300]
 
 
-def test_fm27_keeps_the_default_when_both_layouts_fit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("build", [UNKNOWN_BUILD, *HOTFIX_BUILDS])
+def test_fm27_keeps_the_default_when_both_layouts_fit(tmp_path: Path, build: str) -> None:
     # Without a full finance block, the counted table has the same shape in both layouts.
     data = _club_table(b"", (0, 2))
-    path = fm27_fragment(tmp_path, build=UNKNOWN_BUILD, game_db=data)
+    path = fm27_fragment(tmp_path, build=build, game_db=data)
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path)
     with save, warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         assert [row.unique_id for row in save.clubs()] == [6100, 6200]
     assert not any(isinstance(item.message, fmsave.UnknownBuildWarning) for item in caught)
+
+
+@pytest.mark.parametrize("build", [PATCH_BUILD, *HOTFIX_BUILDS])
+@pytest.mark.parametrize("decoy_position", ["body", "footer"])
+def test_club_status_search_starts_after_the_counted_table(
+    tmp_path: Path, build: str, decoy_position: str
+) -> None:
+    decoy = struct.pack("<III", 40, 6100, 6100) + bytes((11,))
+    status = status_record_bytes(
+        ordinal=51, club_index=1, uid=6101, kind=10, last_league_position=4, reputation=3400
+    )
+    table = bytearray(_club_table(FINANCE_EXTENSION))
+    tail = b""
+    if decoy_position == "body":
+        # The counted list within the first club has room for nonzero entries.
+        at = table.index(struct.pack("<H", 260) + bytes(260 * 4)) + 2
+        table[at : at + len(decoy)] = decoy
+    else:
+        # A shifted UID pair spans the last footer and the following two bytes.
+        struct.pack_into("<II", table, len(table) - 8, 6100 << 8, 6100 << 8)
+        tail = bytes((0, 11))
+    data = bytes(table) + tail + bytes(300_000) + status
+    path = fm27_fragment(tmp_path, build=build, game_db=data)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        club = next(club for club in save.clubs() if club.uid == 6101)
+    assert (club.reputation, club.last_league_position) == (3400, 4)

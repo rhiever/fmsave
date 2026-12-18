@@ -21,7 +21,13 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import FinanceChainLayout, SponsorChainLayout, find_layout, fm27_27_1_0
+from fmsave._layouts import (
+    FinanceChainLayout,
+    SponsorChainLayout,
+    find_layout,
+    fm27_27_0_0,
+    fm27_27_1_0,
+)
 from fmsave._reader_stats import FinanceStats
 from fmsave._scan import decode_date
 from fmsave.models.common import CodedValue
@@ -59,6 +65,8 @@ class FinanceLayouts:
 
     def for_clubs(self, club_index: ClubIndex) -> FinanceLayouts:
         """Use the finance suffix paired with the club layout that passed the table walk."""
+        if club_index.table_layout is fm27_27_0_0.CLUB_TABLE:
+            return replace(self, sponsors=fm27_27_0_0.SPONSOR_CHAINS)
         if club_index.table_layout is fm27_27_1_0.CLUB_TABLE:
             return replace(self, sponsors=fm27_27_1_0.SPONSOR_CHAINS)
         return self
