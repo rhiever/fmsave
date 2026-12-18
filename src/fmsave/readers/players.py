@@ -33,7 +33,7 @@ from fmsave.readers.player_scan import (
     build_header_layout,
     closing_person_header,
     indexed_struct,
-    unordered_staff_boundary,
+    unordered_person_boundary,
 )
 from fmsave.readers.suspensions import SuspensionEntry, player_suspensions
 
@@ -275,15 +275,15 @@ class PlayerDecoder:
             and self.person_decoder.require_unique_candidate
             and uid >= self.layout.allocated_uid_minimum
         ):
-            # Out-of-order UIDs do not bound contracts. An unambiguous staff header can
-            # still keep a neighboring person's name block outside this player's search.
-            closing_offset = unordered_staff_boundary(
+            # Out-of-order UIDs do not bound contracts. A confirmed next-person header
+            # can still keep a neighboring person's name block outside this player's search.
+            closing_offset = unordered_person_boundary(
                 game_db,
                 pindex,
                 record_offset + self.layout.decode_extent,
                 record_window_end,
                 uid,
-                self.layout.allocated_uid_minimum,
+                self.layout,
             )
         person_window_end = record_window_end if closing_offset is None else closing_offset
         person_window_start = record_offset + self.person_window_start_offset

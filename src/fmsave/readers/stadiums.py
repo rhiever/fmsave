@@ -16,8 +16,9 @@ starts at ordinal one.
 The walk then steps row by row and stops at the first row that is not the next one. It never
 resynchronises, deliberately: a walk that skipped over bytes it could not read would turn a
 layout that had moved into a shorter, quietly wrong table instead of a visibly empty one. Two
-row shapes exist, and one flag bit tells them apart: a row that carries its name inline is
-longer by the name and the word holding its length.
+name shapes exist, and one flag bit tells them apart: a row that carries its name inline is
+longer by the name and the word holding its length. Some FM27 rows omit an optional
+block before the name flag. The walk retains such rows only when it reaches the footer.
 
 The ordinal itself is never exposed. It is a position in a table, not an id the game shows,
 and a save that added a row would renumber everything after it. The uid comes from the
@@ -165,8 +166,9 @@ class _StadiumTableScan:
     pitch_min_width_index: int
     pitch_max_length_index: int
     pitch_max_width_index: int
-    flags_index: int
     flags_offset: int
+    optional_block_flag_offset: int | None
+    optional_block_bytes: int
     built_offset: int
     rebuilt_offset: int
     date_58_offset: int
@@ -231,7 +233,6 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         (layout.pitch_min_width_offset, "H", "pitch_min_width"),
         (layout.pitch_max_length_offset, "H", "pitch_max_length"),
         (layout.pitch_max_width_offset, "H", "pitch_max_width"),
-        (layout.flags_offset, "B", "flags"),
     ]
     head_struct, _head_start, head_indexes = build_gap_padded_struct(head_specs, start_offset=0)
     row_struct, _row_start, row_indexes = build_gap_padded_struct(row_specs, start_offset=0)
@@ -240,6 +241,7 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         (layout.rebuilt_offset, _DATE_BYTES, "rebuilt"),
         (layout.date_58_offset, _DATE_BYTES, "date_58"),
         (layout.name_length_offset, 4, "name_length"),
+        (layout.flags_offset, 1, "flags"),
     ]
     for offset, field_bytes, field_name in dated_specs:
         if offset + field_bytes > layout.row_bytes:
@@ -283,8 +285,9 @@ def _stadium_table_scan(layout: StadiumTableLayout) -> _StadiumTableScan:
         pitch_min_width_index=row_indexes["pitch_min_width"],
         pitch_max_length_index=row_indexes["pitch_max_length"],
         pitch_max_width_index=row_indexes["pitch_max_width"],
-        flags_index=row_indexes["flags"],
         flags_offset=layout.flags_offset,
+        optional_block_flag_offset=layout.optional_block_flag_offset,
+        optional_block_bytes=layout.optional_block_bytes,
         built_offset=layout.built_offset,
         rebuilt_offset=layout.rebuilt_offset,
         date_58_offset=layout.date_58_offset,
@@ -338,7 +341,7 @@ def _row_heads_at(
 ) -> bool:
     """Whether a row with ordinal `expected` starts at this boundary."""
     return (
-        row_offset + scan.row_bytes <= len(game_db)
+        row_offset + scan.row_bytes - scan.optional_block_bytes <= len(game_db)
         and _boundary_uid(game_db, row_offset, scan, expected, allow_alias=allow_alias) is not None
         and game_db[row_offset + scan.zero_byte_offset] == 0
     )
@@ -406,6 +409,7 @@ def _decoded_row(
     ordinal: int,
     uid: int,
     name: str | None,
+    flags: int,
     scan: _StadiumTableScan,
 ) -> RawStadium:
     """One ground's fields, using the uid confirmed at the end of its body."""
@@ -433,31 +437,39 @@ def _decoded_row(
         pitch_min_width=field_values[scan.pitch_min_width_index],
         pitch_max_length=field_values[scan.pitch_max_length_index],
         pitch_max_width=field_values[scan.pitch_max_width_index],
-        flags=field_values[scan.flags_index],
+        flags=flags,
     )
 
 
-def _inline_name(
+def _row_shape(
     game_db: bytes, row_offset: int, scan: _StadiumTableScan
-) -> tuple[str, int] | None:
-    """(name, row length) for a row carrying one, or None when the name cannot be read.
-
-    A length outside the layout's range, a name running past the section, and text that is not
-    valid UTF-8 all read as None, which ends the walk: the next row's position depends on this
-    length, so a length that cannot be trusted makes every row after it unreadable too.
-    """
-    name_length = _WORD.unpack_from(game_db, row_offset + scan.name_length_offset)[0]
+) -> tuple[str | None, int, int, bool] | None:
+    """Name, length, flags and whether the optional block is absent."""
+    shift = 0
+    if scan.optional_block_flag_offset is not None:
+        flag = game_db[row_offset + scan.optional_block_flag_offset]
+        if flag == 0:
+            shift = scan.optional_block_bytes
+        elif flag != 1:
+            return None
+    row_length = scan.row_bytes - shift
+    if row_offset + row_length > len(game_db):
+        return None
+    flags = game_db[row_offset + scan.flags_offset - shift]
+    if not flags & scan.inline_name_flag:
+        return None, row_length, flags, bool(shift)
+    name_length = _WORD.unpack_from(game_db, row_offset + scan.name_length_offset - shift)[0]
     if not scan.lowest_name_length <= name_length <= scan.highest_name_length:
         return None
-    text_start = row_offset + scan.name_offset
-    row_length = scan.row_bytes + scan.named_row_extra_bytes + name_length
+    text_start = row_offset + scan.name_offset - shift
+    row_length += scan.named_row_extra_bytes + name_length
     if row_offset + row_length > len(game_db):
         return None
     try:
         name = game_db[text_start : text_start + name_length].decode("utf-8")
     except UnicodeDecodeError:
         return None
-    return name, row_length
+    return name, row_length, flags, bool(shift)
 
 
 @dataclass(frozen=True, slots=True)
@@ -483,12 +495,13 @@ def _ordinal_zero_row(
     row_offset = head_offset - scan.row_bytes
     if not _row_heads_at(game_db, row_offset, scan, 0):
         return None
-    if game_db[row_offset + scan.flags_offset] & scan.inline_name_flag:
+    shape = _row_shape(game_db, row_offset, scan)
+    if shape is None or shape[0] is not None or shape[1] != scan.row_bytes:
         return None
     uid = _boundary_uid(game_db, head_offset, scan, 1)
     if uid is None:
         return None
-    row = _decoded_row(game_db, row_offset, 0, uid, None, scan)
+    row = _decoded_row(game_db, row_offset, 0, uid, None, shape[2], scan)
     lowest_length, highest_length = layout.pitch_length_range
     if not lowest_length <= row.pitch_length <= highest_length:
         return None
@@ -500,22 +513,20 @@ def _walk_rows(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> _Wa
     rows: list[RawStadium] = []
     row_offset = head_offset
     ordinal = 1
-    inline_name_flag = scan.inline_name_flag
-    flags_offset = scan.flags_offset
-    first_alias: tuple[int, int] | None = None
+    # Short rows and differing identities require a complete walk before they can be kept.
+    first_unconfirmed: tuple[int, int] | None = None
     aliases: set[tuple[int, int]] = set()
     while not _reached_table_end(game_db, row_offset, scan, ordinal):
         if not _row_heads_at(
             game_db, row_offset, scan, ordinal, allow_alias=scan.closing_alias_entries
         ):
             break
-        name: str | None = None
-        row_length = scan.row_bytes
-        if game_db[row_offset + flags_offset] & inline_name_flag:
-            read_name = _inline_name(game_db, row_offset, scan)
-            if read_name is None:
-                break
-            name, row_length = read_name
+        shape = _row_shape(game_db, row_offset, scan)
+        if shape is None:
+            break
+        name, row_length, flags, short_row = shape
+        if short_row and first_unconfirmed is None:
+            first_unconfirmed = (len(rows), row_offset)
         next_offset = row_offset + row_length
         uid = _boundary_uid(
             game_db, next_offset, scan, ordinal + 1, allow_alias=scan.closing_alias_entries
@@ -526,17 +537,17 @@ def _walk_rows(game_db: bytes, head_offset: int, scan: _StadiumTableScan) -> _Wa
         if scan.closing_alias_entries:
             alternate = scan.head_struct.unpack_from(game_db, next_offset)[scan.head_uid_copy_index]
             if uid != alternate:
-                if first_alias is None:
-                    first_alias = (len(rows), row_offset)
+                if first_unconfirmed is None:
+                    first_unconfirmed = (len(rows), row_offset)
                 aliases.add((uid, alternate))
-        rows.append(_decoded_row(game_db, row_offset, ordinal, uid, name, scan))
+        rows.append(_decoded_row(game_db, row_offset, ordinal, uid, name, flags, scan))
         row_offset = next_offset
         ordinal += 1
-    if first_alias is not None and not (
+    if first_unconfirmed is not None and not (
         _reached_table_end(game_db, row_offset, scan, ordinal)
-        and _closing_confirms_aliases(game_db, row_offset, scan, aliases)
+        and (not aliases or _closing_confirms_aliases(game_db, row_offset, scan, aliases))
     ):
-        return _WalkedRows(rows[: first_alias[0]], first_alias[1])
+        return _WalkedRows(rows[: first_unconfirmed[0]], first_unconfirmed[1])
     return _WalkedRows(rows, row_offset)
 
 
@@ -583,13 +594,10 @@ def _closing_uid(game_db: bytes, offset: int, scan: _StadiumTableScan) -> int | 
         return uid
     # A count divisible by 256 can resemble a row's zero byte and capacity.
     # Check the boundary at the body's length for either a continuing row or a footer.
-    row_length = scan.row_bytes
-    if game_db[offset + scan.flags_offset] & scan.inline_name_flag:
-        named = _inline_name(game_db, offset, scan)
-        if named is None:
-            return uid
-        row_length = named[1]
-    next_offset = offset + row_length
+    shape = _row_shape(game_db, offset, scan)
+    if shape is None:
+        return uid
+    next_offset = offset + shape[1]
     if _row_heads_at(game_db, next_offset, scan, ordinal + 1, allow_alias=True):
         return None
     next_footer = _closing_candidate(game_db, next_offset, scan)

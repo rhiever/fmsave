@@ -65,16 +65,16 @@ def result_packet(home_goals: int, away_goals: int, events: int = 1) -> bytes:
     return bytes(packet)
 
 
-def calendar() -> bytes:
+def calendar(*, stadium_ordinal: int = 11) -> bytes:
     """Three records: the second one played 3-1, the third one not yet played."""
     return (
         bytes(64)
-        + calendar_record(home=70001, away=70002)
+        + calendar_record(home=70001, away=70002, stadium_ordinal=stadium_ordinal)
         + b"\x01"
         + result_packet(3, 1)
-        + calendar_record(home=70003, away=70004, round_index=4)
+        + calendar_record(home=70003, away=70004, round_index=4, stadium_ordinal=stadium_ordinal)
         + b"\x00"
-        + calendar_record(home=70005, away=70006, round_index=5)
+        + calendar_record(home=70005, away=70006, round_index=5, stadium_ordinal=stadium_ordinal)
         + b"\x00"
         + bytes(64)
     )

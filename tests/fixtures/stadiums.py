@@ -188,3 +188,9 @@ def career_stadium_rows() -> list[bytes]:
             )
         )
     return rows
+
+
+def hotfix_stadium_row(row: bytes) -> bytes:
+    """Adapt a full-length fictional stadium row to the hotfix layout."""
+    shifted = row[:62] + bytes(3) + row[62:]
+    return shifted[:79] + b"\x01" + shifted[80:]

@@ -1283,6 +1283,8 @@ class StadiumTableLayout:
     follow at `name_offset`, and the row is `row_bytes + named_row_extra_bytes` plus the name:
     the bytes an unnamed row holds from `name_length_offset` on follow the name instead. A name
     that is not valid UTF-8, or a length outside the range, ends the walk.
+    When `optional_block_flag_offset` is set, a zero flag omits
+    `optional_block_bytes` before the flags and name; a one retains the full body.
 
     The owner at `owner_offset` is a public club index. The uid words belong to the ground
     whose body precedes them. Ranges are inclusive (lowest, highest).
@@ -1332,6 +1334,8 @@ class StadiumTableLayout:
     closing_marker: bytes
     closing_uid_offset: int
     closing_alias_entries: bool = False
+    optional_block_flag_offset: int | None = None
+    optional_block_bytes: int = 0
 
 
 @dataclass(frozen=True, slots=True)

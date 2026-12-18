@@ -11,6 +11,8 @@ STADIUM_TABLE = replace(
     fm26_26_3_2.STADIUM_TABLE,
     row_bytes=184,
     closing_alias_entries=True,
+    optional_block_flag_offset=79,
+    optional_block_bytes=66,
     pitch_min_length_offset=70,
     pitch_min_width_offset=72,
     pitch_max_length_offset=74,
