@@ -27,7 +27,7 @@ from fmsave._container import (
 )
 from fmsave._errors import FmsaveError, SaveClosedError, UnknownBuildWarning
 from fmsave._frozen import FrozenMapping
-from fmsave._layouts import NamePoolLayout, PlayerRecordLayout, find_layout, fm27_27_1_0
+from fmsave._layouts import NamePoolLayout, PlayerRecordLayout, find_layout
 from fmsave.models.meta import SaveInfo
 from fmsave.name_maps import _EMPTY_COMPETITION_NAMES  # pyright: ignore[reportPrivateUsage]
 from fmsave.readers._common import GAME_DB_SECTION, SPAN_REGION, layout_mismatch
@@ -217,11 +217,11 @@ class SaveContext:
         layouts = find_club_layouts(save_info.section_schemas.get(GAME_DB_SECTION), save_info.build)
         with self.section(GAME_DB_SECTION) as game_db:
             index = read_club_index(game_db, layouts, save_info.file_name)
-        if layouts.fallback_table is not None and index.table_layout is layouts.fallback_table:
+        if layouts.fallback is not None and index.table_layout is layouts.fallback.layout:
             warnings.warn(
                 UnknownBuildWarning(
                     f"{save_info.file_name}: FM27 build {save_info.build} uses the club and "
-                    f"finance layouts from {fm27_27_1_0.BUILD}. The club table passed structural "
+                    f"finance layouts from {layouts.fallback.source_build}. The club table passed structural "
                     "checks. Decoded fields are unverified."
                 ),
                 skip_file_prefixes=(os.path.dirname(__file__) + os.sep,),

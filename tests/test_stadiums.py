@@ -1071,3 +1071,76 @@ def test_the_reader_check_reports_the_counts_and_the_anomalies() -> None:
         "unset_capacities": 38_346,
         "clubs_with_home_ground": 3_365,
     }
+
+
+@pytest.mark.parametrize("footer_kind", ["confirmed", "wrong_pair", "truncated", "oversized"])
+def test_hotfix_stadium_aliases_require_confirmation_at_the_table_end(footer_kind: str) -> None:
+    layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
+    rows = [*example_rows(20), named_row_bytes(ordinal=21, name="Example Park")]
+    rows = [row[:62] + bytes(3) + row[62:] for row in rows]
+    table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
+    alias_ordinal = 16
+    alias_uid = CAREER_STADIUM_UID_BASE + alias_ordinal
+    alternate_id = 840_001
+    boundary = alias_ordinal * layout.row_bytes
+    struct.pack_into("<I", table, boundary + layout.uid_copy_offset, alternate_id)
+    footer = len(table) - 21
+    entry = struct.pack(
+        "<III", 123, alias_uid, alternate_id + 1 if footer_kind == "wrong_pair" else alternate_id
+    )
+    table[footer + 12 : footer + 16] = struct.pack("<I", 1) + entry
+
+    if footer_kind == "truncated":
+        table = table[:-1]
+    elif footer_kind == "oversized":
+        struct.pack_into("<I", table, footer + 12, 0xFFFFFFFF)
+
+    index = read_stadium_index(bytes(table), layout, FILE_NAME)
+    if footer_kind == "confirmed":
+        assert index.reached_table_end
+        assert index.uid_by_ordinal[alias_ordinal] == alias_uid
+        assert index.rows[-1].name == "Example Park"
+        assert len(index.rows) == 21
+    else:
+        assert not index.reached_table_end
+        assert len(index.rows) == alias_ordinal - 1
+
+
+@pytest.mark.parametrize("matching_uid", [False, True])
+def test_hotfix_stadium_body_cannot_mimic_a_counted_closing_footer(matching_uid: bool) -> None:
+    layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
+    rows = [row[:62] + bytes(3) + row[62:] for row in example_rows(40)]
+    table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
+    row_start = 15 * layout.row_bytes
+    # The zero byte and the beginning of the seated capacity can resemble a count.
+    struct.pack_into("<I", table, row_start + 13, 1)
+    false_marker = row_start + 16 + 256 * 12
+    table[false_marker] = 1
+    preceding_uid = struct.unpack_from("<I", table, row_start + layout.uid_offset)[0]
+    struct.pack_into("<I", table, false_marker + 1, preceding_uid if matching_uid else 123)
+    index = read_stadium_index(bytes(table), layout, FILE_NAME)
+    assert index.reached_table_end
+    assert len(index.rows) == 40
+
+
+def test_hotfix_counted_footer_can_contain_the_next_ordinal() -> None:
+    layout = find_layout(StadiumTableLayout, "game_db", 4000, "27.2.0+2531741").layout
+    rows = [row[:62] + bytes(3) + row[62:] for row in example_rows(20)]
+    table = bytearray(stadium_table_bytes(rows, leading_bytes=0, trailing_bytes=0))
+    alias_ordinal = 16
+    alias_uid = CAREER_STADIUM_UID_BASE + alias_ordinal
+    alternate_id = 840_001
+    boundary = alias_ordinal * layout.row_bytes
+    struct.pack_into("<I", table, boundary + layout.uid_copy_offset, alternate_id)
+    footer = len(table) - 21
+    entries = [(123, alias_uid, alternate_id)]
+    entries.extend((123, 840_000 + i, 860_000 + i) for i in range(1, 256))
+    # The apparent next row ends at entry 15, but entry 16 does not have row framing.
+    entries[14] = (22, 840_014, 860_014)
+    table[footer + 12 : footer + 16] = struct.pack("<I", len(entries)) + b"".join(
+        struct.pack("<III", *entry) for entry in entries
+    )
+    index = read_stadium_index(bytes(table), layout, FILE_NAME)
+    assert index.reached_table_end
+    assert len(index.rows) == 20
+    assert index.uid_by_ordinal[alias_ordinal] == alias_uid

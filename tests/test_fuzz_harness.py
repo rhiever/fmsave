@@ -38,7 +38,7 @@ def test_the_harness_runs_every_public_reader() -> None:
     public_readers = {
         name
         for name, member in vars(fmsave.Save).items()
-        if not name.startswith("_") and callable(member) and name != "close"
+        if not name.startswith("_") and callable(member) and name not in {"close", "reader_check"}
     }
     assert len(READER_NAMES) == len(set(READER_NAMES))
     assert set(READER_NAMES) == public_readers

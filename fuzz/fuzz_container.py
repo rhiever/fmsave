@@ -145,6 +145,7 @@ def run_one_input(data: bytes) -> None:
                             len(result)
                     except fmsave.FmsaveError:
                         pass
+                    career_save.reader_check(reader_name)
 
 
 def main() -> None:

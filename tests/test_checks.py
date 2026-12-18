@@ -2082,3 +2082,41 @@ def test_validate_save_leaves_a_strict_save_strict(
         with pytest.raises(fmsave.ReaderCheckError):
             career_save.clubs()
     assert reader_by_name(report)["clubs"].status == "failed"
+
+
+def test_public_reader_check_only_returns_cached_results(
+    counted_fragment_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failures = (failing_gate("status_normal"), failing_gate("status_confirmation"))
+    monkeypatch.setattr(_checks, "evaluate_clubs", lambda *_: failures)
+
+    def forbid_sections(*args: object, **kwargs: object) -> None:
+        pytest.fail("reader_check must not read save sections")
+
+    with fmsave.open(counted_fragment_path) as save:
+        with monkeypatch.context() as patch:
+            patch.setattr(type(save._context), "section", forbid_sections)
+            assert save.reader_check("clubs") is None
+            assert save.reader_check("players") is None
+        assert save._context.cached_value(CLUBS_TABLE_CACHE_KEY) is None
+        with pytest.warns(fmsave.ReaderCheckWarning):
+            clubs = save.clubs()
+        with monkeypatch.context() as patch:
+            patch.setattr(type(save._context), "section", forbid_sections)
+            check = save.reader_check("clubs")
+            assert isinstance(check, fmsave.ReaderCheck)
+            assert check.record_count == len(clubs)
+            assert check.gates == failures
+            assert [gate.advisory for gate in check.gates] == [True, False]
+            assert save.reader_check("clubs") is check
+            assert save.reader_check("players") is None
+            assert save.reader_check("unknown") is None
+        assert save._context.cached_value(PLAYERS_TABLE_CACHE_KEY) is None
+    with pytest.raises(fmsave.SaveClosedError):
+        save.reader_check("clubs")
+
+    with fmsave.open(counted_fragment_path, strict=True) as strict_save:
+        with pytest.raises(fmsave.GateCheckError) as error:
+            strict_save.clubs()
+        assert error.value.checks[0].gates == failures
+        assert strict_save.reader_check("clubs") is None

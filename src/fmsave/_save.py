@@ -534,6 +534,24 @@ class Save:
         """Whether the save has been closed. Readers raise SaveClosedError once it is."""
         return self._context.closed
 
+    def reader_check(self, reader_name: str) -> ReaderCheck | None:
+        """Return the cached checks for a reader, including failed advisory and blocking gates.
+
+        This lookup never reads save sections or evaluates additional checks. A shared
+        decode pass can cache checks for multiple readers. Returns None when no
+        `ReaderCheck` has been cached, including unknown reader names and readers
+        that run without caching their own checks. This can occur even after a
+        reader has returned a table. In strict mode, `GateCheckError.checks` carries
+        the checks from a failed pass.
+
+        Raises:
+            SaveClosedError: The save is closed.
+        """
+        stored = self._context.cached_value(_check_cache_key(reader_name))
+        return stored if isinstance(stored, ReaderCheck) else None
+
+    _reader_check = reader_check
+
     def clubs(self) -> Table[Club]:
         """Every club in the save's game database, in club index order.
 
@@ -3383,11 +3401,6 @@ class Save:
     def _reader_layout(self, reader_name: str) -> _checks.ReaderLayout | None:
         stored = self._context.cached_value(f"layout:{reader_name}")
         return stored if isinstance(stored, _checks.ReaderLayout) else None
-
-    def _reader_check(self, reader_name: str) -> ReaderCheck | None:
-        """The checks a reader passed when its table was read, or None before it was read."""
-        stored = self._context.cached_value(_check_cache_key(reader_name))
-        return stored if isinstance(stored, ReaderCheck) else None
 
     def _shared_pass_cached(self, pass_name: str) -> bool:
         """Whether the decode the readers of a pass share has finished and been kept.

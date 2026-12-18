@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from fmsave._layouts import LayoutEntry, fm26_26_3_2, fm27_27_0_0, fm27_27_1_1
+from fmsave._layouts import LayoutEntry, fm26_26_3_2, fm27_27_0_0, fm27_27_1_0, fm27_27_1_1
 
 BUILD = "27.2.0+2531741"
 KNOWN_BUILDS: tuple[str, ...] = ()
@@ -10,6 +10,7 @@ KNOWN_BUILDS: tuple[str, ...] = ()
 STADIUM_TABLE = replace(
     fm26_26_3_2.STADIUM_TABLE,
     row_bytes=184,
+    closing_alias_entries=True,
     pitch_min_length_offset=70,
     pitch_min_width_offset=72,
     pitch_max_length_offset=74,
@@ -30,6 +31,8 @@ TRAINING = replace(
 COMPETITION_ID_PAIRS = replace(fm27_27_0_0.COMPETITION_ID_PAIRS, compact_tail_stride=191)
 
 LAYOUTS = (
+    LayoutEntry("game_db", 4000, BUILD, fm27_27_1_0.CLUB_TABLE),
+    LayoutEntry("game_db", 4000, BUILD, fm27_27_1_0.SPONSOR_CHAINS),
     LayoutEntry("game_db", 4000, BUILD, COMPETITION_ID_PAIRS),
     LayoutEntry("game_db", 4000, BUILD, STADIUM_TABLE),
     LayoutEntry("game_db", 4000, BUILD, fm27_27_1_1.MATCH_RECORDS),
