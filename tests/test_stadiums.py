@@ -276,10 +276,27 @@ def test_27_2_1_borrows_from_27_2_0_when_its_exact_stadium_layout_is_withheld(
 
 
 def test_changed_stadium_schema_uses_existing_warning_fallback() -> None:
-    with pytest.warns(fmsave.UnknownBuildWarning, match="save schema 4001"):
+    with pytest.warns(fmsave.UnknownBuildWarning, match="save schema 4001") as caught:
         match = find_layout(StadiumTableLayout, GAME_DB_SECTION, 4001, "27.2.2+9000000")
     assert match.source_build == "27.0.0+2486695"
     assert not match.same_minor_hotfix
+    warning = caught[0].message
+    assert isinstance(warning, fmsave.UnknownBuildWarning)
+    assert warning.region == GAME_DB_SECTION
+    assert warning.source_build == match.source_build
+    assert warning.source_schema == match.source_schema
+    assert warning.save_schema == 4001
+    assert warning.fallback_checked is False
+
+
+def test_general_build_warning_has_no_fallback_provenance() -> None:
+    warning = fmsave.UnknownBuildWarning("Example build warning")
+    assert warning.region is None
+    assert warning.source_build is None
+    assert warning.source_schema is None
+    assert warning.save_schema is None
+    assert warning.fallback_checked is None
+    assert str(warning) == "Example build warning"
 
 
 def test_the_table_holds_one_row_per_walked_ground_in_ordinal_order(career_path: Path) -> None:

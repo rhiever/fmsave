@@ -260,6 +260,25 @@ class TeamListLayout:
 
 
 @dataclass(frozen=True, slots=True)
+class TeamTableLayout:
+    """The counted team table's club and stub bodies and shared metadata tail."""
+
+    club_kind: int
+    stub_kind: int
+    club_squad_count_offset: int
+    stub_squad_count_offset: int
+    stub_entry_count_offset: int
+    stub_entry_bytes: int
+    squad_selector_bytes: int
+    squad_suffix_bytes: int
+    type_offset: int
+    max_age_offset: int
+    club_index_offset: int
+    names_offset: int
+    max_name_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class ClubStatusLayout:
     """Where a club's reputation and last league position sit in the club-status table.
 
@@ -2570,6 +2589,7 @@ type Layout = (
     | ClubRecordLayout
     | ClubTableLayout
     | TeamListLayout
+    | TeamTableLayout
     | ClubStatusLayout
     | PlayerRecordLayout
     | PersonBlockLayout
@@ -2807,7 +2827,12 @@ def _find_fm27_layout[LayoutT: Layout](
             warnings.warn(
                 UnknownBuildWarning(
                     f"FM27 build {build}: trying {first.build}'s {region!r} layout at schema "
-                    f"{first.schema} on save schema {schema}. Decoded fields are unverified."
+                    f"{first.schema} on save schema {schema}. Decoded fields are unverified.",
+                    region=region,
+                    source_build=first.build,
+                    source_schema=first.schema,
+                    save_schema=schema,
+                    fallback_checked=False,
                 ),
                 skip_file_prefixes=(os.path.dirname(os.path.dirname(__file__)) + os.sep,),
             )

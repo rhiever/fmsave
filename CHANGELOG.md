@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
+### Added
+
+- Inspect layout fallback details on `UnknownBuildWarning` when a reader reports a fallback. Refs #191.
+- Read team types, age limits, and custom names in `Club.teams` from complete FM27 team tables. Refs #198.
+
+### Fixed
+
+- Recover player names and birth dates across additional confirmed FM27 person boundaries. Refs #196.
+
+Thanks to @sebheusig for the feature requests and @S0rian0 and @hsw0810 for the reports. Refs #191, #196, #198.
+
 ## [0.20.0] - 2026-12-18
 
 ### Added

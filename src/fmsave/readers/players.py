@@ -273,7 +273,13 @@ class PlayerDecoder:
         if (
             closing_offset is None
             and self.person_decoder.require_unique_candidate
-            and uid >= self.layout.allocated_uid_minimum
+            and (
+                uid >= self.layout.allocated_uid_minimum
+                or (
+                    closing_header is not None
+                    and closing_header.uid >= self.layout.allocated_uid_minimum
+                )
+            )
         ):
             # Out-of-order UIDs do not bound contracts. A confirmed next-person header
             # can still keep a neighboring person's name block outside this player's search.

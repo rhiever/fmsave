@@ -24,6 +24,7 @@ from fmsave._layouts import (
     ClubTableLayout,
     LayoutMatch,
     TeamListLayout,
+    TeamTableLayout,
     find_layout,
     fm27_27_0_0,
     fm27_27_1_0,
@@ -37,6 +38,7 @@ from fmsave.models.clubs import Club, ClubGender, Team
 from fmsave.models.common import CodedValue
 from fmsave.readers._common import GAME_DB_SECTION, MISSING_REFERENCE, layout_mismatch
 from fmsave.readers.club_table import ClubTableRecord, club_record, walk_club_table
+from fmsave.readers.team_table import read_team_metadata
 
 _UINT32 = struct.Struct("<I")
 _UINT16 = struct.Struct("<H")
@@ -58,6 +60,7 @@ class ClubLayouts:
     statuses: ClubStatusLayout
     table: ClubTableLayout
     fallback: LayoutMatch[ClubTableLayout] | None = None
+    team_table: TeamTableLayout | None = None
 
 
 def find_club_layouts(game_db_schema: int | None, build: str) -> ClubLayouts:
@@ -80,6 +83,11 @@ def find_club_layouts(game_db_schema: int | None, build: str) -> ClubLayouts:
         statuses=find_layout(ClubStatusLayout, GAME_DB_SECTION, game_db_schema, build).layout,
         table=table,
         fallback=fallback,
+        team_table=(
+            find_layout(TeamTableLayout, GAME_DB_SECTION, game_db_schema, build).layout
+            if build.startswith("27.") and game_db_schema == 4000
+            else None
+        ),
     )
 
 
@@ -292,6 +300,28 @@ def read_club_index(game_db: bytes, layouts: ClubLayouts, file_name: str) -> Clu
         for record, team_list in zip(records, team_lists, strict=True)
     ]
     team_to_club = _map_teams_to_clubs(records, teams_by_record, file_name)
+    if layouts.team_table is not None and table_layout is not None:
+        owner_indexes = {record.uid: record.club_index for record in records}
+        metadata = read_team_metadata(
+            game_db,
+            status_search_start,
+            {team_id: owner_indexes[uid] for team_id, (uid, _) in team_to_club.items()},
+            layouts.team_table,
+        )
+        if metadata:
+            teams_by_record = [
+                tuple(
+                    replace(
+                        team,
+                        team_type=metadata[team.team_id].team_type,
+                        raw_max_age=metadata[team.team_id].raw_max_age,
+                        name=metadata[team.team_id].name,
+                        short_name=metadata[team.team_id].short_name,
+                    )
+                    for team in teams
+                )
+                for teams in teams_by_record
+            ]
     affiliates = _link_affiliate_teams(records, team_lists, teams_by_record, team_to_club)
     index_order = sorted(range(len(records)), key=lambda position: records[position].club_index)
     statuses, normal_status_count, confirmed_status_count = _read_statuses(
@@ -886,6 +916,9 @@ def _link_affiliate_teams(
     does not is left out and stays in the listed count, where the club checks can see it; the
     ids that do link keep their order and follow the controlling club's own slots.
     """
+    own_teams_by_club = {
+        record.uid: teams for record, teams in zip(records, teams_by_record, strict=True)
+    }
     teams_by_affiliate_record: list[tuple[Team, ...]] = []
     affiliate_team_to_club: dict[int, tuple[int, int]] = {}
     parent_by_club_uid: dict[int, int] = {}
@@ -908,10 +941,9 @@ def _link_affiliate_teams(
             ):
                 continue
             affiliate_teams.append(
-                Team(
-                    team_id=team_id,
+                replace(
+                    own_teams_by_club[storing_club[0]][storing_club[1]],
                     slot=len(own_teams) + len(affiliate_teams),
-                    club_uid=storing_club[0],
                     is_affiliate=True,
                 )
             )
