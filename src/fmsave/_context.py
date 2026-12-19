@@ -231,7 +231,12 @@ class SaveContext:
                 UnknownBuildWarning(
                     f"{save_info.file_name}: FM27 build {save_info.build} uses the club and "
                     f"finance layouts from {layouts.fallback.source_build}. The club table passed structural "
-                    "checks. Decoded fields are unverified."
+                    "checks. Decoded fields are unverified.",
+                    region=GAME_DB_SECTION,
+                    source_build=layouts.fallback.source_build,
+                    source_schema=layouts.fallback.source_schema,
+                    save_schema=save_info.section_schemas.get(GAME_DB_SECTION),
+                    fallback_checked=True,
                 ),
                 skip_file_prefixes=(os.path.dirname(__file__) + os.sep,),
             )

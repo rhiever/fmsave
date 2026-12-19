@@ -30,7 +30,7 @@ from fmsave.models.affiliates import AffiliateGroup
 from fmsave.models.agent_contract_discussions import AgentContractDiscussion
 from fmsave.models.board_requests import BoardRequest, BoardRequestKind, BoardRequestStatus
 from fmsave.models.captaincy import Captaincy
-from fmsave.models.clubs import Club, ClubGender, Team
+from fmsave.models.clubs import Club, ClubGender, Team, TeamType
 from fmsave.models.common import CodedValue, ContractEndSource, TransferValueState
 from fmsave.models.competition_objectives import CompetitionObjective, CompetitionObjectiveKind
 from fmsave.models.competitions import Competition, CompetitionRound, Stage
@@ -252,6 +252,7 @@ __all__ = [
     "Team",
     "TeamMatchStats",
     "TeamTraining",
+    "TeamType",
     "TrainingDay",
     "TrainingSchedule",
     "TrainingSession",

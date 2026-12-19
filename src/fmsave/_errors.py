@@ -64,7 +64,33 @@ class FmsaveWarning(UserWarning):
 class UnknownBuildWarning(FmsaveWarning):
     """The save comes from an FM26 build fmsave has no full set of layout tables for, or from
     FM27, which fmsave reads only in part. For an unverified FM27 build, the message also
-    explains how fmsave tries registered FM27 layouts."""
+    explains how fmsave tries registered FM27 layouts.
+
+    Attributes:
+        region: Region of a reported layout fallback, or None for a general build warning.
+        source_build: Build supplying the reported layout.
+        source_schema: Schema of that layout, when known.
+        save_schema: Schema of the save's region, when known.
+        fallback_checked: True when the warning follows a successful structural check of
+            the fallback, False when fmsave is about to try it, and None for a general
+            build warning. A structural check does not verify the meaning of decoded fields.
+    """
+
+    def __init__(
+        self,
+        *args: object,
+        region: str | None = None,
+        source_build: str | None = None,
+        source_schema: int | None = None,
+        save_schema: int | None = None,
+        fallback_checked: bool | None = None,
+    ) -> None:
+        super().__init__(*args)
+        self.region = region
+        self.source_build = source_build
+        self.source_schema = source_schema
+        self.save_schema = save_schema
+        self.fallback_checked = fallback_checked
 
 
 class ReaderCheckWarning(FmsaveWarning):

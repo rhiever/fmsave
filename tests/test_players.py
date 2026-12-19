@@ -981,6 +981,8 @@ def test_fallback_contract_dates_come_only_from_the_players_own_object(
         (2_000_000_020, 4, False, True, None, 2_000_000_020, False),
         (2_000_000_020, 1, True, True, None, None, False),
         (2_000_000_020, 0x10, False, True, 30, 2_000_000_020, True),
+        (2_000_000_020, 0x10, False, True, 26, 2_000_000_020, True),
+        (2_000_000_020, 0x10, False, True, 27, 2_000_000_020, False),
         (2_000_000_020, 0x10, False, False, 30, 2_000_000_020, False),
         (2_000_000_020, 0x10, False, True, 29, 2_000_000_020, False),
         (2_000_000_020, 0x10, False, True, None, 2_000_000_020, False),
@@ -1042,6 +1044,44 @@ def test_allocated_player_identity_stops_before_an_out_of_order_person_object(
     assert player.nation_id == (3 if resolved else None)
     assert player.contract is not None
     assert player.contract.end == date(2033, 1, 1)
+
+
+@pytest.mark.parametrize("contradictory_next_player", [False, True])
+def test_allocated_closing_uid_can_bound_person_after_database_opening_uid(
+    contradictory_next_player: bool,
+) -> None:
+    own_person = person_block_bytes(
+        first_name_id=0xFFFFFFFF,
+        surname_id=0xFFFFFFFF,
+        common_name_id=0xFFFFFFFF,
+        legal_name="Own Example",
+        birth=packed_date(20, 2007),
+        nation_id=3,
+        personality=(10,) * 8,
+        trait_bits=0,
+        relations=(),
+    )
+    neighbor = own_person.replace(b"Own Example", b"Other Names")
+    first = {
+        **PLAYER_B,
+        "uid": 800,
+        "trailing": own_person + closing_header_bytes(13, 2_000_000_020) + neighbor,
+    }
+    second = (
+        {**PLAYER_A, "pindex": 13, "uid": 2_000_000_010, "doubled_uid": False, "object_kind": 2}
+        if contradictory_next_player
+        else {**PLAYER_A, "pindex": 14, "uid": 900}
+    )
+    player = by_uid(
+        decode_region(
+            player_record_bytes(**first) + player_record_bytes(**second),
+            require_unique_person=True,
+        ),
+        800,
+    )
+    assert player.unique_id == 2_000_000_020
+    assert player.name == (None if contradictory_next_player else "Own Example")
+    assert player.birth_date == (None if contradictory_next_player else date(2007, 1, 20))
 
 
 @pytest.mark.parametrize(

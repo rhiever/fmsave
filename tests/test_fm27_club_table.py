@@ -48,6 +48,7 @@ def club_body(
     finance: int,
     extended: bool = False,
     team_id: int = 71001,
+    affiliate_team_ids: tuple[int, ...] = (),
     finance_details: bytes = bytes(4 + 72 + 67 + 1),
     youth_ratings: tuple[int, int] | None = None,
     training_ground: int = 0,
@@ -70,7 +71,8 @@ def club_body(
     else:
         money = sponsor_chain_bytes(())
     tail = bytes(3) + struct.pack("<I", training_ground) + bytes(3)
-    tail += bytes((1,)) + struct.pack("<I", team_id) + bytes(1)
+    tail += bytes((1,)) + struct.pack("<I", team_id) + bytes((len(affiliate_team_ids),))
+    tail += b"".join(struct.pack("<I", team) for team in affiliate_team_ids)
     # Exercise a widened count above the u8 range, not merely zero padding.
     tail += struct.pack("<H", 260) + bytes(260 * 4)
     tail += struct.pack("<H", 1) + bytes(4) + struct.pack("<H", 0)
@@ -725,8 +727,20 @@ def test_fm27_fallback_can_find_a_header_when_the_first_club_has_full_finances(
     path = fm27_fragment(tmp_path, build=UNKNOWN_BUILD, game_db=data)
     with pytest.warns(fmsave.UnknownBuildWarning):
         save = fmsave.open(path)
-    with save, pytest.warns(fmsave.UnknownBuildWarning, match="uses the club and finance layouts"):
+    with (
+        save,
+        pytest.warns(
+            fmsave.UnknownBuildWarning, match="uses the club and finance layouts"
+        ) as caught,
+    ):
         assert [row.unique_id for row in save.clubs()] == [6100, 6200, 6300]
+    warning = caught[0].message
+    assert isinstance(warning, fmsave.UnknownBuildWarning)
+    assert warning.region == "game_db"
+    assert warning.source_build == PATCH_BUILD
+    assert warning.source_schema == 4000
+    assert warning.save_schema == 4000
+    assert warning.fallback_checked is True
 
 
 @pytest.mark.parametrize("build", [UNKNOWN_BUILD, *HOTFIX_BUILDS])

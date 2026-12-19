@@ -14,6 +14,7 @@ from fmsave._layouts import (
     SaveSummaryLayout,
     SquadPlannerLayout,
     SummaryStringsLayout,
+    TeamTableLayout,
 )
 from fmsave._layouts.fm26_26_3_2 import (
     AFFILIATE_GROUPS as FM26_AFFILIATE_GROUPS,
@@ -389,6 +390,22 @@ COMPETITION_ID_PAIRS = replace(
     late_date_offset=-7,
 )
 
+TEAM_TABLE = TeamTableLayout(
+    club_kind=0x0A,
+    stub_kind=0x0B,
+    club_squad_count_offset=34,
+    stub_squad_count_offset=88,
+    stub_entry_count_offset=54,
+    stub_entry_bytes=10,
+    squad_selector_bytes=4,
+    squad_suffix_bytes=12,
+    type_offset=6,
+    max_age_offset=9,
+    club_index_offset=12,
+    names_offset=16,
+    max_name_bytes=1024,
+)
+
 LAYOUTS = (
     LayoutEntry("game_info", 47, BUILD, GAME_INFO),
     LayoutEntry("save_game_summary", 31, BUILD, SAVE_SUMMARY),
@@ -398,6 +415,7 @@ LAYOUTS = (
     LayoutEntry("game_db", 4000, BUILD, CLUB_RECORDS),
     LayoutEntry("game_db", 4000, BUILD, CLUB_TABLE),
     LayoutEntry("game_db", 4000, BUILD, TEAM_LISTS),
+    LayoutEntry("game_db", 4000, BUILD, TEAM_TABLE),
     LayoutEntry("game_db", 4000, BUILD, CLUB_STATUSES),
     LayoutEntry("game_db", 4000, BUILD, PERSON_BLOCKS),
     LayoutEntry("game_db", 4000, BUILD, PLAYER_RECORDS),

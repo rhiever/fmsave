@@ -980,8 +980,30 @@ def test_clubs_export_with_nested_teams() -> None:
     assert "teams" in export.column_names(Club)
     first_row = clubs_table.to_dicts(json_ready=True)[0]
     assert first_row["teams"] == [
-        {"team_id": 70001, "slot": 0, "club_uid": 5001, "is_affiliate": False},
-        {"team_id": 70002, "slot": 1, "club_uid": 5001, "is_affiliate": False},
+        {
+            "team_id": 70001,
+            "slot": 0,
+            "club_uid": 5001,
+            "is_affiliate": False,
+            "team_type": None,
+            "team_type_code": None,
+            "raw_max_age": None,
+            "name": None,
+            "short_name": None,
+            "max_age": None,
+        },
+        {
+            "team_id": 70002,
+            "slot": 1,
+            "club_uid": 5001,
+            "is_affiliate": False,
+            "team_type": None,
+            "team_type_code": None,
+            "raw_max_age": None,
+            "name": None,
+            "short_name": None,
+            "max_age": None,
+        },
     ]
     assert first_row["reputation"] == 6500
     assert first_row["unique_id"] == 5001

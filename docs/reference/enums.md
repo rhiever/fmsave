@@ -84,6 +84,8 @@ label, and the status types that say whether a field's meaning is verified.
    :members:
 .. autoclass:: fmsave.TrainingSession
    :members:
+.. autoclass:: fmsave.TeamType
+   :members:
 .. autoclass:: fmsave.TransferOfferStatus
    :members:
 .. autoclass:: fmsave.TransferValueState

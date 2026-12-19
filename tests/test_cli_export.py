@@ -420,8 +420,30 @@ def test_clubs_nation_as_a_json_array(save_path: Path, capsys: pytest.CaptureFix
     assert isinstance(clubs, list)
     assert [club["uid"] for club in clubs] == [5001, 5002]
     assert clubs[0]["teams"] == [
-        {"team_id": 70001, "slot": 0, "club_uid": 5001, "is_affiliate": False},
-        {"team_id": 70002, "slot": 1, "club_uid": 5001, "is_affiliate": False},
+        {
+            "team_id": 70001,
+            "slot": 0,
+            "club_uid": 5001,
+            "is_affiliate": False,
+            "team_type": None,
+            "team_type_code": None,
+            "raw_max_age": None,
+            "name": None,
+            "short_name": None,
+            "max_age": None,
+        },
+        {
+            "team_id": 70002,
+            "slot": 1,
+            "club_uid": 5001,
+            "is_affiliate": False,
+            "team_type": None,
+            "team_type_code": None,
+            "raw_max_age": None,
+            "name": None,
+            "short_name": None,
+            "max_age": None,
+        },
     ]
 
 

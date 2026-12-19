@@ -134,6 +134,11 @@ their checks before relying on the output. fmsave also issues it for every FM27 
 FM27 coverage is partial, and for an FM27 build with no registered layouts it also says that
 fmsave tries layouts from registered FM27 builds and warns when it uses a different schema.
 
+When a warning reports a specific layout fallback, its `region`, `source_build`,
+`source_schema`, and `save_schema` attributes describe the selection. `fallback_checked`
+is true if the reported fallback passed structural checks and false if fmsave is about
+to try it. General build and coverage warnings have none of these details.
+
 
 ## FM27 coverage
 
