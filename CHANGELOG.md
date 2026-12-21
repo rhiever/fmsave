@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
 ### Added
 
 - Check whether a save meets the initial requirements for 6 readers with `Save.reader_availability()`. Refs #191.
@@ -11,9 +13,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Changed
 
 - Report FM27 team age limits and custom names as verified when the complete team table decodes. Refs #198.
+- Report FM27 average ratings and clearances as verified on the matching 27.2.1 season statistics layout. Refs #63.
 
-Thanks to @sebheusig for the feature request and for help testing. Refs #191, #198.
+### Fixed
 
+- Read goalkeeper clearances in FM27 current-season statistics. Refs #63.
+
+Thanks to @sebheusig for the feature request and for help testing and @stefg27 for help testing. Refs #63, #191, #198.
 
 ## [0.21.0] - 2026-12-19
 
