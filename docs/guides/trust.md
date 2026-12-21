@@ -142,10 +142,10 @@ to try it. General build and coverage warnings have none of these details.
 
 ## FM27 coverage
 
-FM27 build `27.0.0+2486695` opens normally and reports `known_build` true: every reader has a
-layout registered for it, which does not confirm any field's meaning.
+FM27 build `27.0.0+2486695` reports `known_build` true because it is registered for full
+layout coverage. Individual readers can still require a specific schema or manager scope.
 
-Other FM27 builds report `known_build` false, and `fmsave info` shows them as unverified.
+Other FM27 builds report `known_build` false and may have layouts for individual readers.
 Readers prefer the build's own layout and a matching section schema. If the schema differs,
 they try an unambiguous FM27 layout and warn that the fields are unverified. A reader whose
 structure does not fit reports the decode failure. The save summary and `game_info` must

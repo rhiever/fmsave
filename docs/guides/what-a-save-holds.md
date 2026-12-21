@@ -133,9 +133,10 @@ names the football association's nation and is None when that nation is unset.
 On FM27, `Club.teams` can include the stored team type, age limit, and custom names.
 `Team.team_type` distinguishes known senior, reserve, and youth team codes and retains
 the raw code for unknown types. `Team.max_age` treats the stored values 100 and 255 as
-open age; `Team.raw_max_age` preserves the original number. Team names are None when
-the game stores no custom name. These fields are unconfirmed and are available when
-fmsave can walk the complete team table and match each listed team's owner.
+open age. `Team.raw_max_age` preserves the original number. Team names are None when
+the game stores no custom name. When fmsave can walk the complete team table and
+match each listed team's owner, the validation report marks the age limits and custom
+names as verified. Team type labels remain unconfirmed.
 
 ## Competitions
 

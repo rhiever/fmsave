@@ -43,6 +43,8 @@ class Team:
 
     A club's team list holds its own stored team slots, in stored order, then the teams it
     fields at the clubs it controls, such as a B or C team stored as a club of its own.
+    FM27 validation reports verify the age limit and custom names when the complete
+    team table decodes and matches the club records.
 
     Attributes:
         team_id: The team's id, which player records use to name their team (unconfirmed).
