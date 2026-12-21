@@ -56,6 +56,7 @@ from fmsave._layouts import (
 )
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
+from fmsave._layouts.fm27_27_2_1 import BUILD as FM27_27_2_1_BUILD
 from fmsave._package import __version__
 from fmsave._reader_stats import (
     AffiliateStats,
@@ -194,6 +195,12 @@ _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS = frozenset(
         "PlayerSeasonStats.assists",
         "PlayerSeasonStats.clean_sheets",
         "PlayerSeasonStats.goals_allowed",
+    }
+)
+_FM27_27_2_1_SEASON_VERIFIED_FIELDS = frozenset(
+    {
+        "PlayerSeasonStats.average_rating",
+        "PlayerSeasonStats.clearances",
     }
 )
 _FM27_PRESSURES_VERIFIED_FIELDS = frozenset(
@@ -3472,6 +3479,12 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 fm27_verified |= _FM27_PRESSURES_VERIFIED_FIELDS
                 if (season_stats_report.record_count or 0) > 0:
                     fm27_verified |= _FM27_27_1_1_SEASON_COUNTS_VERIFIED_FIELDS
+            if (
+                game_db_schema == 4000
+                and save_info.build == FM27_27_2_1_BUILD
+                and (season_stats_report.record_count or 0) > 0
+            ):
+                fm27_verified |= _FM27_27_2_1_SEASON_VERIFIED_FIELDS
         if planner_has_resolved_rank and any(
             validation.reader == SQUAD_PLANNER_READER
             and validation.status == "ok"

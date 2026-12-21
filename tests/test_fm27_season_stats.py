@@ -18,11 +18,13 @@ from fmsave._layouts.fm27_27_0_0 import BUILD as BASE_BUILD
 from fmsave._layouts.fm27_27_1_0 import BUILD as PATCH_BUILD
 from fmsave._layouts.fm27_27_1_1 import BUILD as LATEST_BUILD
 from fmsave._layouts.fm27_27_2_0 import BUILD as UPDATE_2_BUILD
+from fmsave._layouts.fm27_27_2_1 import BUILD as UPDATE_2_HOTFIX_BUILD
 from fmsave.export import flatten_dict, record_to_dict, write_csv
 from fmsave.readers.season_stats import (
     SeasonPlayer,
     build_season_stats,
     decode_season_line,
+    find_season_stats_layout,
     walk_season_stats,
 )
 from tests.fixtures.container import SectionFrame, section_body, zstd
@@ -103,6 +105,50 @@ def test_extended_lines_omit_only_explicitly_unsupported_metrics() -> None:
         assert row.pass_completion_percent == pytest.approx(70 / 87 * 100)
 
 
+@pytest.mark.parametrize("build", (BASE_BUILD, UPDATE_2_BUILD, UPDATE_2_HOTFIX_BUILD))
+def test_current_fm27_clearances_are_read_for_both_roles(build: str) -> None:
+    layout = find_season_stats_layout(build)
+    played = as_extended_line(stat_line(starts=2, minutes=180, word_95=24, word_35=7))
+    no_clearances = as_extended_line(stat_line(starts=1, minutes=90))
+    unplayed = as_extended_line(stat_line())
+    body = season_stats_body(
+        [
+            ExampleRecord(key=12, own_slots=(played, no_clearances, unplayed) + (None,) * 5),
+            ExampleRecord(key=13, own_slots=(played,) + (None,) * 7),
+        ]
+    )
+    walk = walk_season_stats(body, layout, "example.bin")
+    players = {
+        11: SeasonPlayer(900001, "Alex Example", 70001, True),
+        12: SeasonPlayer(900002, "Sam Example", 70001, False),
+    }
+    rows, _ = build_season_stats(walk, body, players, {}, {}, layout)
+    keeper, zero, inactive, outfield = rows
+    assert (keeper.clearances, keeper.clearances_per_90, keeper.saves_held) == (24, 12.0, 7)
+    exported = flatten_dict(record_to_dict(keeper, json_ready=True))
+    csv_output = io.StringIO(newline="")
+    write_csv((exported,), ("clearances", "clearances_per_90"), csv_output)
+    assert csv_output.getvalue() == "clearances,clearances_per_90\r\n24,12.0\r\n"
+    assert (zero.clearances, zero.clearances_per_90) == (0, 0.0)
+    assert (inactive.clearances, inactive.clearances_per_90) == (0, None)
+    assert (outfield.clearances, outfield.clearances_per_90, outfield.saves_held) == (
+        24,
+        12.0,
+        None,
+    )
+
+
+def test_fm26_goalkeeper_clearances_remain_unavailable() -> None:
+    line = stat_line(starts=1, minutes=90, word_95=24)
+    body = season_stats_body([ExampleRecord(key=12, own_slots=(line,) + (None,) * 7)])
+    walk = walk_season_stats(body, FM26_LAYOUT, "example.bin")
+    (row,), _ = build_season_stats(
+        walk, body, {11: SeasonPlayer(900001, "Alex Example", 70001, True)}, {}, {}, FM26_LAYOUT
+    )
+    assert row.clearances is None
+    assert row.clearances_per_90 is None
+
+
 def season_stats_span(body: bytes) -> SectionFrame:
     return SectionFrame(
         "non_pl_hist_ls",
@@ -173,6 +219,9 @@ def test_fm26_season_stats_report_fields_confirmed_in_fm26(career_save_path: Pat
         (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (LATEST_BUILD, 4000, SECTION_SCHEMA, "ok", 0, "verified"),
         (UPDATE_2_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (UPDATE_2_HOTFIX_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
+        (UPDATE_2_HOTFIX_BUILD, 4000, SECTION_SCHEMA, "ok", 0, "verified"),
+        (UPDATE_2_HOTFIX_BUILD, 4001, SECTION_SCHEMA, "ok", 2, "unconfirmed"),
         (BASE_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (PATCH_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
         (UNREGISTERED_BUILD, 4000, SECTION_SCHEMA, "ok", 2, "verified"),
@@ -215,7 +264,13 @@ def test_fm27_season_stat_statuses_require_matching_schemas(
     for field_name in MATCHED_SEASON_COUNTS:
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == match_status
         assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
-    for field_name in ("average_rating", "expected_assists"):
+    for field_name in ("average_rating", "clearances"):
+        expected = (
+            field_status_expected if build == UPDATE_2_HOTFIX_BUILD and row_count else "unconfirmed"
+        )
+        assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == expected
+        assert report.field_statuses[f"PlayerSeasonHistory.{field_name}"] == "unconfirmed"
+    for field_name in ("expected_assists", "clearances_per_90"):
         assert report.field_statuses[f"PlayerSeasonStats.{field_name}"] == "unconfirmed"
     for field_name in PRESSURE_FIELDS:
         assert field_status(PlayerSeasonStats, field_name) == "verified"

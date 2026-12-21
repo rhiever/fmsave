@@ -2359,7 +2359,7 @@ class Save:
         need not be chronological. Detailed counts may be sparse for imported history;
         zeros are returned as stored. Goalkeeper fields use current natural positions.
         FM27 archive rows leave pressures attempted, pressures completed, and their per-90
-        rates empty.
+        rates empty. Goalkeeper clearances are empty in archived seasons.
         A club or nation export scope selects players by their current membership.
 
         The first call also reads players and clubs. Later calls return the cached table.
@@ -2397,6 +2397,9 @@ class Save:
         if context.info.game == "FM27":
             stat_layout = replace(
                 stat_layout,
+                goalkeeper_fields=tuple(
+                    field for field in stat_layout.goalkeeper_fields if field[0] != "clearances"
+                ),
                 unsupported_fields=stat_layout.unsupported_fields
                 + ("pressures_attempted", "pressures_completed"),
             )

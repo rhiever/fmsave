@@ -81,6 +81,7 @@ game stores its data:
 <a href="https://github.com/SabrinaDoesStuff" title="@SabrinaDoesStuff"><img src="https://github.com/SabrinaDoesStuff.png?size=80" width="40" height="40" alt="@SabrinaDoesStuff"></a>
 <a href="https://github.com/sebheusig" title="@sebheusig"><img src="https://github.com/sebheusig.png?size=80" width="40" height="40" alt="@sebheusig"></a>
 <a href="https://github.com/spencergilbert" title="@spencergilbert"><img src="https://github.com/spencergilbert.png?size=80" width="40" height="40" alt="@spencergilbert"></a>
+<a href="https://github.com/stefg27" title="@stefg27"><img src="https://github.com/stefg27.png?size=80" width="40" height="40" alt="@stefg27"></a>
 <a href="https://github.com/thaffy" title="@thaffy"><img src="https://github.com/thaffy.png?size=80" width="40" height="40" alt="@thaffy"></a>
 <a href="https://github.com/thetowny" title="@thetowny"><img src="https://github.com/thetowny.png?size=80" width="40" height="40" alt="@thetowny"></a>
 </p>

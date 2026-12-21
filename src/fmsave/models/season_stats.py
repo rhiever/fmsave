@@ -48,8 +48,8 @@ class PlayerSeasonStats:
 
     A competition type with no games has no row. Goalkeepers get `saves_held`, `saves_parried`,
     `saves_tipped` and `shots_on_target_faced`; everyone else gets
-    `aerial_challenges_attempted`, `headers_won`, `open_play_crosses_completed`, `blocks` and
-    `clearances`. The other set is None. A player counts as a goalkeeper when GK is one of
+    `aerial_challenges_attempted`, `headers_won`, `open_play_crosses_completed`, and
+    `blocks`. The other set is None. A player counts as a goalkeeper when GK is one of
     their natural positions.
 
     Rates: most counts have a `_per_90` version (such as `goals_per_90`), plus
@@ -90,7 +90,7 @@ class PlayerSeasonStats:
         non_penalty_expected_goals: Expected goals from shots other than penalties (npxG)
             (unconfirmed).
         expected_assists: Expected assists (xA) as stored. The FM27 profile can show a
-            difference of 0.01.
+            slightly different total.
         shots: Shots.
         shots_on_target: Shots on target.
         shots_outside_box: Shots from outside the box.
@@ -129,7 +129,7 @@ class PlayerSeasonStats:
         pressures_completed: Pressures completed, or None when unsupported.
         blocks: Blocks; None for a goalkeeper (unconfirmed).
         shots_blocked: Shots blocked while defending (unconfirmed).
-        clearances: Clearances; None for a goalkeeper.
+        clearances: Clearances. For goalkeepers, available only in FM27 current-season rows.
         fouls_made: Fouls made.
         fouls_against: Fouls suffered.
         yellow_cards: Yellow cards.
@@ -142,8 +142,8 @@ class PlayerSeasonStats:
         saves_tipped: Saves tipped. None for an outfield player.
         shots_on_target_faced: Shots on target faced as goalkeeper; None for an outfield player
             (unconfirmed).
-        expected_goals_prevented: Expected goals prevented (xGP); negative when a goalkeeper
-            conceded more than expected (unconfirmed).
+        expected_goals_prevented: Expected goals prevented (xGP) as stored (unconfirmed).
+            The FM27 Performance screen can show a different per-90 value.
         minutes_since_last_goal: Minutes since the most recent goal in the overall club row.
             None for goalless players, whose screen displays zero, and for other rows.
     """

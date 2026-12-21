@@ -99,10 +99,14 @@ For player match histories, `position_code` keeps the full stored mask. See
 
 The `cup` row combines domestic cup competitions that the player screen may list separately.
 In FM27, fmsave returns the saved xG and xA and calculates average rating from the saved rating
-total and rated appearances. Comparisons with the squad and player screens have shown
-differences of 0.01 for these figures.
+total and rated appearances. The player screen can show slightly different overall xG and xA
+totals. The FM27 Performance screen can also show a different expected goals prevented per 90
+from the rate calculated from the saved value.
 
-FM27 current-season rows include pressures attempted (`Pres A`) and completed (`Pres C`).
+FM27 current-season rows include goalkeeper clearances and pressures attempted (`Pres A`) and
+completed (`Pres C`). Goalkeeper clearances and average ratings matched the Performance screen
+on 27.2.1. Validation marks the clearance count and average rating verified on that build
+when the player database schema matches and the season statistics reader returns rows.
 `goals_outside_box` is empty on FM26 and FM27. In an FM26 comparison, the stored count advanced
 with full match detail and stayed flat when match detail was off. Other saves contain values
 higher than the player's total goals, so a season count cannot be trusted as-is.

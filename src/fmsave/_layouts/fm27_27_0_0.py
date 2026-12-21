@@ -187,6 +187,7 @@ SEASON_STATS = replace(
     FM26_SEASON_STATS,
     line_marker=b"\x01\x07",
     line_bytes=155,
+    goalkeeper_fields=(*FM26_SEASON_STATS.goalkeeper_fields, ("clearances", 95, "H", 1)),
     unsupported_fields=("goals_outside_box",),
     require_unique_keys=True,
 )

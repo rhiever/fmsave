@@ -35,6 +35,7 @@ def fm27_player_path(
     extra_sections: tuple[SectionFrame, ...] = (),
     morale_byte: int = 0,
     history_selector: int = 0xFFFFFFFF,
+    goalkeeper: bool = False,
     player_prefix: bytes = b"",
 ) -> Path:
     clubs = struct.pack("<IB", 1, 0) + club_body(finance=0) + struct.pack("<III", 0, 6100, 6100)
@@ -58,6 +59,11 @@ def fm27_player_path(
     )
     morale_index = 26 + 97  # 26-byte fixture header, then the offset in the player record.
     player = player[:morale_index] + bytes([morale_byte]) + player[morale_index + 1 :]
+    if goalkeeper:
+        goalkeeper_rating_index = 26 + 24
+        player = (
+            player[:goalkeeper_rating_index] + bytes([20]) + player[goalkeeper_rating_index + 1 :]
+        )
     data = name_pools_bytes(("Alex",), ("Example",), ()) + clubs + bytes(256) + player
     return fm27_fragment(
         tmp_path,
