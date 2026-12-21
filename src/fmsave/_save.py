@@ -18,6 +18,7 @@ from fmsave._container import (
     read_index,
     read_region_frames_bounded,
     read_section,
+    read_section_heads,
 )
 from fmsave._context import SaveContext, closed_save_error
 from fmsave._errors import (
@@ -68,7 +69,7 @@ from fmsave.models.jobs import JobVacancy
 from fmsave.models.league_tables import LeagueTable
 from fmsave.models.managed import ManagedClub
 from fmsave.models.matches import PlayerMatchStats
-from fmsave.models.meta import SaveInfo
+from fmsave.models.meta import ReaderAvailability, SaveInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
 from fmsave.models.pending_contract_renewals import PendingContractRenewal
@@ -570,6 +571,73 @@ class Save:
 
     _reader_check = reader_check
 
+    def reader_availability(self) -> Mapping[str, ReaderAvailability]:
+        """Check build, schema, and manager-count requirements before running a reader.
+
+        Returns an immutable mapping keyed by reader method name. It covers
+        `board_requests`, `captaincy`, `competition_objectives`, `agent_contract_discussions`,
+        `pending_contract_renewals`, and `transfer_offers`. Other readers are omitted.
+
+        `supported` means the reader can be tried. It may return an empty table or raise an
+        error when run. `unsupported_layout` means the game, build, or section schema is
+        unsupported. `unsupported_manager_count` means the save has multiple managers
+        and the reader requires a single-manager save. `unknown_manager_count` means the manager header could not be read.
+
+        This lookup can read the manager section's prefix. It does not run table readers or
+        decode the game database or span. Gate checks and fallback warnings occur during reads.
+
+        Raises:
+            SaveClosedError: The save is closed.
+            SaveChangedError: The file changed before the manager header could be read.
+        """
+        index = self._require_open()
+        manager_layouts = {
+            "captaincy": self._captaincy_humans_layout(),
+            "competition_objectives": self._competition_objectives_humans_layout(),
+            "agent_contract_discussions": self._fm27_manager_humans_layout(),
+            "pending_contract_renewals": self._pending_renewals_humans_layout(),
+        }
+        length = max(
+            (
+                max(layout.human_count_offset + 2, layout.first_selector_offset + 4)
+                for layout in manager_layouts.values()
+                if layout is not None
+            ),
+            default=0,
+        )
+        manager_head = b""
+        if length:
+            try:
+                manager_head = read_section_heads(index, (HUMANS_SECTION,), length)[HUMANS_SECTION]
+            except CorruptSaveError:
+                # A damaged manager section does not determine the layout of other readers.
+                pass
+
+        statuses: dict[str, ReaderAvailability] = {
+            "board_requests": "supported"
+            if self._has_board_request_layout()
+            else "unsupported_layout",
+            "transfer_offers": (
+                "supported" if self._transfer_offer_schema() is not None else "unsupported_layout"
+            ),
+        }
+        for reader, layout in manager_layouts.items():
+            if layout is None:
+                statuses[reader] = "unsupported_layout"
+                continue
+            try:
+                owner = first_human(manager_head, layout, self._info.file_name)
+            except CorruptSaveError:
+                statuses[reader] = "unknown_manager_count"
+            else:
+                # Zero managers and a missing selector can give an ordinary empty table.
+                statuses[reader] = (
+                    "unsupported_manager_count"
+                    if owner is not None and owner[0] > 1
+                    else "supported"
+                )
+        return FrozenMapping(statuses)
+
     def clubs(self) -> Table[Club]:
         """Every club in the save's game database, in club index order.
 
@@ -732,11 +800,18 @@ class Save:
         """
         return self._context.cached("table:board_requests", self._read_board_requests)
 
+    def _has_board_request_layout(self) -> bool:
+        info = self._info
+        return (
+            info.game == "FM27"
+            and info.section_schemas.get(MANAGER_MANAGER_SECTION) == BOARD_REQUESTS_SCHEMA
+        )
+
     def _read_board_requests(self) -> Table[BoardRequest]:
         context = self._context
         info = self._info
         schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
-        if info.game != "FM27" or schema != BOARD_REQUESTS_SCHEMA:
+        if not self._has_board_request_layout():
             raise UnsupportedGameError(
                 f"board requests have no supported layout for {info.game} build {info.build} "
                 f"and manager schema {schema}"
@@ -809,12 +884,17 @@ class Save:
             "table:competition_objectives", self._read_competition_objectives
         )
 
+    def _competition_objectives_humans_layout(self) -> HumansLayout | None:
+        if not self._has_board_request_layout():
+            return None
+        return self._fm27_manager_humans_layout(additional_builds=(FM27_27_2_1_BUILD,))
+
     def _read_competition_objectives(self) -> Table[CompetitionObjective]:
         context = self._context
         info = self._info
         schema = info.section_schemas.get(MANAGER_MANAGER_SECTION)
-        humans_layout = self._fm27_manager_humans_layout(additional_builds=(FM27_27_2_1_BUILD,))
-        if humans_layout is None or schema != BOARD_REQUESTS_SCHEMA:
+        humans_layout = self._competition_objectives_humans_layout()
+        if humans_layout is None:
             raise UnsupportedGameError(
                 f"competition objectives have no supported layout for {info.game} "
                 f"build {info.build}, manager schema {schema}, "
@@ -989,15 +1069,20 @@ class Save:
             PENDING_CONTRACT_RENEWALS_TABLE_CACHE_KEY, self._read_pending_contract_renewals
         )
 
+    def _pending_renewals_humans_layout(self) -> HumansLayout | None:
+        schemas = self._info.section_schemas
+        if (
+            schemas.get(CONTRACT_RENEWALS_SECTION) != CONTRACT_RENEWALS_SCHEMA
+            or schemas.get(EDIT_SESSION_SECTION) != EDIT_SESSION_SCHEMA
+        ):
+            return None
+        return self._fm27_manager_humans_layout()
+
     def _read_pending_contract_renewals(self) -> Table[PendingContractRenewal]:
         context = self._context
         info = self._info
-        layout = self._fm27_manager_humans_layout()
-        if (
-            layout is None
-            or info.section_schemas.get(CONTRACT_RENEWALS_SECTION) != CONTRACT_RENEWALS_SCHEMA
-            or info.section_schemas.get(EDIT_SESSION_SECTION) != EDIT_SESSION_SCHEMA
-        ):
+        layout = self._pending_renewals_humans_layout()
+        if layout is None:
             raise UnsupportedGameError(
                 f"pending contract renewals have no supported layout for {info.game} build {info.build}"
             )
@@ -1533,10 +1618,15 @@ class Save:
     def _transfer_bids(self) -> ActiveTransferBids:
         return self._context.cached(TRANSFER_BIDS_CACHE_KEY, self._read_transfer_bids)
 
+    def _transfer_offer_schema(self) -> int | None:
+        info = self._info
+        schema = info.section_schemas.get(TRANSFER_SECTION)
+        return schema if info.game == "FM27" and schema in TRANSFER_SCHEMAS else None
+
     def _read_transfer_bids(self) -> ActiveTransferBids:
         info = self.info
-        schema = info.section_schemas.get(TRANSFER_SECTION)
-        if info.game != "FM27" or schema not in TRANSFER_SCHEMAS:
+        schema = self._transfer_offer_schema()
+        if schema is None:
             raise UnsupportedGameError("this save has no supported FM27 transfer offers section")
         with self._context.section(TRANSFER_SECTION) as data:
             return read_active_transfer_bids(

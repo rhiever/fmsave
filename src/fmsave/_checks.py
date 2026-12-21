@@ -88,6 +88,7 @@ from fmsave._reader_stats import (
     TransferWindowStats,
 )
 from fmsave._status import registered_statuses
+from fmsave.models.clubs import Club
 from fmsave.models.squad_planner import SquadPlannerSlot
 from fmsave.readers._common import (
     INTERACTION_MANAGER_SECTION,
@@ -3109,9 +3110,9 @@ class ValidationReport:
         os: The operating system name, for example "Linux".
         game: Game edition, for example "FM26".
         build: Version and build that last wrote the save.
-        known_build: Whether fmsave has a layout registered for every reader for this build.
-            It describes layout coverage. See `field_statuses` for field verification.
-            It is False for an FM27 build that borrows another build's layouts.
+        known_build: Whether the build is registered for full layout coverage. Individual
+            readers can still require specific schemas or manager scope. See `field_statuses`
+            for field verification.
         section_schemas: Schema numbers of sections fmsave recognizes. The full inventory is
             available through `Save.info.section_schemas`.
         readers: Each reader's outcome, in the order they ran.
@@ -3316,6 +3317,7 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
     validations: list[ReaderValidation] = []
     failed_passes: dict[str, FmsaveError] = {}
     planner_has_resolved_rank = False
+    fm27_verified: frozenset[str] = frozenset()
     # Validation already reports the checks, so suppress their warnings during the run.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ReaderCheckWarning)
@@ -3362,9 +3364,28 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                     for row in table
                 )
             reader_check = career_save.reader_check(reader_name)
-            validations.append(
-                _completed_validation(reader_name, len(table), table.coverage, reader_check)
+            validation = _completed_validation(
+                reader_name, len(table), table.coverage, reader_check
             )
+            validations.append(validation)
+            if (
+                save_info.game == "FM27"
+                and reader_name == CLUBS_READER
+                and validation.status == "ok"
+                and any(
+                    team.raw_max_age is not None
+                    for club in table
+                    if isinstance(club, Club)
+                    for team in club.teams
+                )
+            ):
+                # These fields are populated only when the FM27 team table was matched to its clubs.
+                fm27_verified |= {
+                    "Team.raw_max_age",
+                    "Team.max_age",
+                    "Team.name",
+                    "Team.short_name",
+                }
     for index, validation in enumerate(validations):
         layout = career_save._reader_layout(validation.reader)  # pyright: ignore[reportPrivateUsage]
         if layout is not None:
@@ -3396,7 +3417,6 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
                 ),
                 "rejected_rule_candidates": raw_span.rejected_rule_candidates,
             }
-    fm27_verified: frozenset[str] = frozenset()
     fm27_staff_schema_matches = False
     if save_info.game == "FM27":
         game_db_schema = save_info.section_schemas.get("game_db")

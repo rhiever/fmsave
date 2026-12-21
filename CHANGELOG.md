@@ -4,6 +4,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Check whether a save meets the initial requirements for 6 readers with `Save.reader_availability()`. Refs #191.
+
+### Changed
+
+- Report FM27 team age limits and custom names as verified when the complete team table decodes. Refs #198.
+
+Thanks to @sebheusig for the feature request and for help testing. Refs #191, #198.
+
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

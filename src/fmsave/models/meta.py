@@ -5,9 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from fmsave._status import register_field_statuses
+
+type ReaderAvailability = Literal[
+    "supported", "unsupported_layout", "unsupported_manager_count", "unknown_manager_count"
+]
+"""Result of checking a reader's initial requirements on a save."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,9 +51,10 @@ class SaveInfo:
         game: Game edition, for example "FM26".
         build: Version and build that last wrote the save, for example "26.3.2+2329565".
         build_number: The numeric build.
-        known_build: Whether fmsave has a layout registered for every reader for this build.
-            It describes layout coverage. Use `fmsave validate` to check field statuses.
-            It is False for an FM27 build that borrows another build's layouts.
+        known_build: Whether the build is registered for full layout coverage. This flag is
+            build-wide. A reader can still require a specific section schema or manager scope.
+            Partially supported builds can have layouts for individual readers. Use
+            `fmsave validate` to see reader results and field statuses.
         db_version: Game database version string stored in the save (unconfirmed).
         game_date: In-game date, falling back to the structured save summary before the first
             Continue when the normal clock is null; None when neither is readable (unconfirmed).

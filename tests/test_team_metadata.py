@@ -193,5 +193,22 @@ def test_team_metadata_through_clubs_and_export(tmp_path: Path) -> None:
                 "max_age": 19,
             }
         ]
-    for name in ("team_type", "raw_max_age", "max_age", "name", "short_name"):
+        report = fmsave.validate_save(save)
+    assert report.field_statuses["Team.team_type"] == "unconfirmed"
+    for name in ("raw_max_age", "max_age", "name", "short_name"):
         assert fmsave.field_status(fmsave.Team, name) == "unconfirmed"
+        assert report.field_statuses[f"Team.{name}"] == "verified"
+
+
+def test_team_metadata_status_stays_unconfirmed_when_table_is_incomplete(tmp_path: Path) -> None:
+    club = club_body(finance=0, team_id=1) + struct.pack("<III", 0, 6100, 6100)
+    teams = _team_table(_team_row(0, kind=11), _team_row(1))[:-1]
+    path = fm27_fragment(tmp_path, build=BUILD, game_db=struct.pack("<IB", 1, 0) + club + teams)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        assert save.clubs()[0].teams[0].raw_max_age is None
+        report = fmsave.validate_save(save)
+    assert next(reader for reader in report.readers if reader.reader == "clubs").status == "ok"
+    for name in ("team_type", "raw_max_age", "max_age", "name", "short_name"):
+        assert report.field_statuses[f"Team.{name}"] == "unconfirmed"

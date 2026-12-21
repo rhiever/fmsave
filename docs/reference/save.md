@@ -19,12 +19,30 @@ the standard readers and reports their results without raising or warning.
 
 ```{eval-rst}
 .. autoclass:: fmsave.Save
-   :members: info, closed, reader_check, reader_checks, clubs, players, contracts, suspensions, managed_clubs, board_requests, captaincy, competition_objectives, stages,
+   :members: info, closed, reader_check, reader_checks, reader_availability, clubs, players, contracts, suspensions, managed_clubs, board_requests, captaincy, competition_objectives, stages,
        competitions, nations, fixtures, officials, stadiums, transfer_windows, transfer_offers, loan_offers, injury_types, injuries, affiliates,
        job_vacancies, league_tables, competition_rules, player_match_stats, team_match_stats,
        player_season_stats, player_season_history, finances, sponsorships, facilities, staff, staff_lists, staff_candidates, tactics,
        set_pieces, selections, squad_planner, player_promises, agent_contract_discussions,
        pending_contract_renewals, training, mentoring, experimental_span, close
+```
+
+## Checking reader availability
+
+Use `Save.reader_availability()` before enabling features for the current save. The result
+lists the readers this lookup covers and the checks it can perform before reading their tables.
+
+```python
+availability = save.reader_availability()
+if availability.get("captaincy") == "supported":
+    captains = save.captaincy()
+```
+
+A missing key means the lookup has no result for that reader. A supported reader can still
+return an empty table or fail a check when it reads the save.
+
+```{eval-rst}
+.. autodata:: fmsave.ReaderAvailability
 ```
 
 ## Experimental raw span
