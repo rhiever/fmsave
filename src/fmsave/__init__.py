@@ -69,7 +69,7 @@ from fmsave.models.league_tables import (
 )
 from fmsave.models.managed import ManagedClub
 from fmsave.models.matches import MatchPosition, PlayerMatchStats
-from fmsave.models.meta import SaveInfo, SectionInfo
+from fmsave.models.meta import ReaderAvailability, SaveInfo, SectionInfo
 from fmsave.models.nations import Nation
 from fmsave.models.officials import Official
 from fmsave.models.pending_contract_renewals import PendingContractRenewal
@@ -209,6 +209,7 @@ __all__ = [
     "PlayerSuspension",
     "Positions",
     "PromiseKind",
+    "ReaderAvailability",
     "ReaderCheck",
     "ReaderCheckError",
     "ReaderCheckWarning",

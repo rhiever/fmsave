@@ -17,6 +17,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 TOTAL_DECOMPRESSED_CAP = 16 * 1024 * 1024
 FRAME_DECOMPRESSED_CAP = 4 * 1024 * 1024
 READER_NAMES = (
+    "reader_availability",
     "clubs",
     "players",
     "contracts",

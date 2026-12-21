@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Check whether a save meets the initial requirements for 6 readers with `Save.reader_availability()`. Refs #191.
+
+Thanks to @sebheusig for the feature request. Refs #191.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added

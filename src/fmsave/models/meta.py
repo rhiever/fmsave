@@ -5,9 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from fmsave._status import register_field_statuses
+
+type ReaderAvailability = Literal[
+    "supported", "unsupported_layout", "unsupported_manager_count", "unknown_manager_count"
+]
+"""Result of checking a reader's initial requirements on a save."""
 
 
 @dataclass(frozen=True, slots=True)
