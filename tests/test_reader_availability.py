@@ -127,7 +127,8 @@ def test_fm26_supports_captaincy_but_has_no_fm27_only_readers(tmp_path: Path) ->
 
 def test_changed_file_error_is_preserved_when_checking_manager_scope(tmp_path: Path) -> None:
     path = _path(tmp_path / "first")
-    replacement = _path(tmp_path / "second", human_count=2)
+    replacement = _path(tmp_path / "second", human_count=2, skip=frozenset({"transfer_man"}))
+    assert replacement.stat().st_size != path.stat().st_size
     with open_fm27(path) as save:
         os.replace(replacement, path)
         with pytest.raises(fmsave.SaveChangedError):
