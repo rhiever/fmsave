@@ -54,6 +54,7 @@ _TeamFields = tuple[
 _DATE_CACHE_MISS = object()
 
 _UINT32 = struct.Struct("<I")
+_INT16 = struct.Struct("<h")
 
 # The flag word sits before this block of unset dates. Variable-length data earlier
 # in the record moves the block, even between saves from the same build.
@@ -391,6 +392,13 @@ class PlayerDecoder:
         morale_offset = layout.morale_offset
         raw_morale = None if morale_offset is None else game_db[record_offset + morale_offset]
 
+        fatigue_offset = layout.fatigue_offset
+        raw_fatigue = (
+            None
+            if fatigue_offset is None
+            else _INT16.unpack_from(game_db, record_offset + fatigue_offset)[0]
+        )
+
         transfer_value, transfer_value_state = _transfer_value(
             transfer_value_raw, layout.transfer_value_placeholder
         )
@@ -518,6 +526,7 @@ class PlayerDecoder:
             contract,
             suspensions,
             raw_morale=raw_morale,
+            raw_fatigue=raw_fatigue,
             weaker_foot_training=weaker_foot_training,
             individual_training_intensity=individual_training_intensity,
         )

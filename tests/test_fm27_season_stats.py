@@ -138,6 +138,40 @@ def test_current_fm27_clearances_are_read_for_both_roles(build: str) -> None:
     )
 
 
+@pytest.mark.parametrize("build", (UPDATE_2_HOTFIX_BUILD, UPDATE_2_BUILD, UNREGISTERED_BUILD))
+def test_current_goalkeeper_penalties_are_distinct_from_outfield_tackles(build: str) -> None:
+    layout = find_season_stats_layout(build)
+    line = as_extended_line(
+        stat_line(starts=2, minutes=180, tackles_attempted=6, tackles_completed=4)
+    )
+    body = season_stats_body(
+        [
+            ExampleRecord(key=12, own_slots=(line,) + (None,) * 7),
+            ExampleRecord(key=13, own_slots=(line,) + (None,) * 7),
+            ExampleRecord(key=14, own_slots=(as_extended_line(stat_line()),) + (None,) * 7),
+        ]
+    )
+    walk = walk_season_stats(body, layout, "example.bin")
+    players = {
+        11: SeasonPlayer(900001, "Alex Example", 70001, True),
+        12: SeasonPlayer(900002, "Sam Example", 70001, False),
+        13: SeasonPlayer(900003, "Lee Example", 70001, True),
+    }
+    (keeper, outfield, unplayed), _ = build_season_stats(walk, body, players, {}, {}, layout)
+    assert (outfield.tackles_attempted, outfield.tackles_completed) == (6, 4)
+    assert (outfield.penalties_faced, outfield.penalties_saved) == (None, None)
+    if build == UPDATE_2_HOTFIX_BUILD:
+        assert (keeper.penalties_faced, keeper.penalties_saved) == (6, 4)
+        assert (unplayed.penalties_faced, unplayed.penalties_saved) == (0, 0)
+        assert (keeper.tackles_attempted, keeper.tackles_completed) == (None, None)
+        assert keeper.tackle_completion_percent is None
+        assert keeper.tackles_completed_per_90 is None
+        assert record_to_dict(keeper, json_ready=True)["penalties_saved"] == 4
+    else:
+        assert (keeper.penalties_faced, keeper.penalties_saved) == (None, None)
+        assert (keeper.tackles_attempted, keeper.tackles_completed) == (6, 4)
+
+
 def test_fm26_goalkeeper_clearances_remain_unavailable() -> None:
     line = stat_line(starts=1, minutes=90, word_95=24)
     body = season_stats_body([ExampleRecord(key=12, own_slots=(line,) + (None,) * 7)])

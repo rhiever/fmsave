@@ -34,6 +34,7 @@ def fm27_player_path(
     game_db_schema: int = 4000,
     extra_sections: tuple[SectionFrame, ...] = (),
     morale_byte: int = 0,
+    fatigue_word: int = 0,
     history_selector: int = 0xFFFFFFFF,
     goalkeeper: bool = False,
     player_prefix: bytes = b"",
@@ -59,6 +60,7 @@ def fm27_player_path(
     )
     morale_index = 26 + 97  # 26-byte fixture header, then the offset in the player record.
     player = player[:morale_index] + bytes([morale_byte]) + player[morale_index + 1 :]
+    player = player[:134] + struct.pack("<h", fatigue_word) + player[136:]
     if goalkeeper:
         goalkeeper_rating_index = 26 + 24
         player = (
@@ -99,6 +101,18 @@ def test_fm27_players_carry_the_suspensions_the_search_found(tmp_path: Path) -> 
         assert rows[0].suspensions == ()
         assert len(save.suspensions()) == 0
         assert len(save.contracts()) == 0
+
+
+@pytest.mark.parametrize("fatigue", (-413, 0, 725))
+def test_fm27_players_export_signed_fatigue(tmp_path: Path, fatigue: int) -> None:
+    path = fm27_player_path(tmp_path, fatigue_word=fatigue)
+    with pytest.warns(fmsave.UnknownBuildWarning):
+        save = fmsave.open(path)
+    with save:
+        players = save.players()
+        assert players[0].raw_fatigue == fatigue
+        assert players.to_columns()["raw_fatigue"] == [fatigue]
+        assert players.coverage["raw_fatigue"] == 1.0
 
 
 def training_block(flags: int, name: bytes = b"") -> bytes:

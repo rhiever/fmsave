@@ -79,6 +79,7 @@ GAME_INFO = GameInfoLayout(
 SAVE_SUMMARY = SaveSummaryLayout(
     version_pattern=r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,4})\+([0-9]{1,10})",
     max_version_bytes=32,
+    manager_count_offset=7,
 )
 
 # Strings start right after the 8-byte section header; control characters end a candidate.

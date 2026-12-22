@@ -71,6 +71,7 @@ def test_preflight_checks_only_the_manager_prefix(
     assert availability == {
         "board_requests": "supported",
         "transfer_offers": "supported",
+        "loan_offers": "supported",
         **dict.fromkeys(MANAGER_READERS, status),
     }
     assert availability.get("players") is None
@@ -84,6 +85,7 @@ def test_missing_sections_are_classified_independently(tmp_path: Path) -> None:
         availability = save.reader_availability()
     assert availability["pending_contract_renewals"] == "unsupported_layout"
     assert availability["transfer_offers"] == "unsupported_layout"
+    assert availability["loan_offers"] == "unsupported_layout"
     assert availability["agent_contract_discussions"] == "supported"
 
 

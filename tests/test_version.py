@@ -146,6 +146,22 @@ def test_null_clock_uses_the_structured_summary_date(
     assert save_info.time_slot == 0
 
 
+@pytest.mark.parametrize(("count", "written", "expected"), [(2, 2, date(2031, 3, 2)), (3, 2, None)])
+def test_fm26_summary_clock_uses_the_declared_manager_count(
+    tmp_path: Path, count: int, written: int, expected: date | None
+) -> None:
+    sections = sections_with(
+        game_info=game_info_body(game_day_of_year=1, game_year=1900, time_slot=0),
+        save_game_summary=summary_with_managers(
+            count, written=written, build="26.3.2+2329565", schema=29
+        ),
+    )
+    info = read_save_info(build_index(tmp_path, sections))
+    assert info.game_date == expected
+    if expected is not None:
+        assert info.time_slot == 12
+
+
 def test_structured_summary_clock_takes_precedence_over_an_internal_clock(tmp_path: Path) -> None:
     sections = sections_with(
         game_info=game_info_body(game_day_of_year=187, game_year=2025, time_slot=70),
@@ -606,7 +622,7 @@ def read_fm27_info(tmp_path: Path, build: str, game_info: bytes) -> SaveInfo:
 
 @pytest.mark.parametrize("count", (0, 1, 2, 3))
 def test_fm27_summary_clock_follows_all_manager_entries(tmp_path: Path, count: int) -> None:
-    summary = fm27_summary_with_managers(count, written=max(1, count))
+    summary = summary_with_managers(count, written=max(1, count))
     with pytest.warns(UnknownBuildWarning, match="FM27 coverage"):
         info = fm27_info_with_summary(tmp_path, summary)
     assert (info.game_date, info.time_slot) == (date(2031, 3, 2), 12)
@@ -614,18 +630,20 @@ def test_fm27_summary_clock_follows_all_manager_entries(tmp_path: Path, count: i
 
 def test_fm27_summary_clock_rejects_a_manager_list_cut_short(tmp_path: Path) -> None:
     with pytest.raises(ReaderCheckError, match="structured clock layout"):
-        fm27_info_with_summary(tmp_path, fm27_summary_with_managers(3, written=2))
+        fm27_info_with_summary(tmp_path, summary_with_managers(3, written=2))
 
 
-def fm27_summary_with_managers(count: int, *, written: int | None = None) -> bytes:
-    payload = length_prefixed("EXAMPLE,SETUP") + length_prefixed(FM27_BUILD)
+def summary_with_managers(
+    count: int, *, written: int | None = None, build: str = FM27_BUILD, schema: int = 31
+) -> bytes:
+    payload = length_prefixed("EXAMPLE,SETUP") + length_prefixed(build)
     payload += struct.pack("<I", 1) + length_prefixed("Example Division")
     payload += bytes(7) + bytes((count,))
     for i in range(count if written is None else written):
         payload += length_prefixed(f"Manager Example {i}") + length_prefixed(f"Club Example {i}")
         payload += struct.pack("<I", 5100 + i)
     payload += packed_date(61, 2031, 12)
-    return section_body(".dat", 31, payload)
+    return section_body(".dat", schema, payload)
 
 
 def fm27_info_with_summary(tmp_path: Path, summary: bytes) -> SaveInfo:
