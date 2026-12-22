@@ -166,7 +166,7 @@ CLUB_TABLE = replace(
 
 TEAM_LISTS = replace(FM26_TEAM_LISTS, training_stadium_offset_from_team_count=-7)
 
-PLAYER_RECORDS = replace(FM26_PLAYER_RECORDS, morale_offset=97)
+PLAYER_RECORDS = replace(FM26_PLAYER_RECORDS, morale_offset=97, fatigue_offset=108)
 
 PERSON_BLOCKS = replace(
     FM26_PERSON_BLOCKS,

@@ -4,6 +4,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+### Added
+
+- Check loan offer availability with `Save.reader_availability()`. Refs #191.
+- Export raw player fatigue from FM27 saves. Refs #205.
+- Export goalkeeper penalties faced and saved from FM27 27.2.1 current-season statistics. Goalkeeper tackle counts and their derived rates now return missing values on that layout. Refs #63.
+
+### Fixed
+
+- Read the in-game clock after multiple manager profiles in FM26 saves. Refs #204.
+
+Thanks to @chris11columbus for the report, @sebheusig for the feature request, and @stefg27 for help testing. Refs #63, #191, #204.
+
 ## [0.22.0] - 2026-12-21
 
 ### Added

@@ -119,8 +119,8 @@ class PlayerSeasonStats:
         aerial_challenges_attempted: Aerial challenges attempted; None for a goalkeeper.
         headers_won: Headers won; None for a goalkeeper.
         key_headers: Key headers (unconfirmed).
-        tackles_attempted: Tackles attempted.
-        tackles_completed: Tackles completed.
+        tackles_attempted: Tackles attempted. None on goalkeeper rows that store penalty counts.
+        tackles_completed: Tackles completed. None on goalkeeper rows that store penalty counts.
         key_tackles: Key tackles (unconfirmed).
         interceptions: Interceptions.
         possession_won: Times the player won possession.
@@ -144,6 +144,10 @@ class PlayerSeasonStats:
             (unconfirmed).
         expected_goals_prevented: Expected goals prevented (xGP) as stored (unconfirmed).
             The FM27 Performance screen can show a different per-90 value.
+        penalties_faced: Penalties faced by a goalkeeper on the FM27 27.2.1 current-season layout
+            (unconfirmed).
+        penalties_saved: Penalties saved by a goalkeeper on the FM27 27.2.1 current-season layout
+            (unconfirmed).
         minutes_since_last_goal: Minutes since the most recent goal in the overall club row.
             None for goalless players, whose screen displays zero, and for other rows.
     """
@@ -191,8 +195,8 @@ class PlayerSeasonStats:
     aerial_challenges_attempted: int | None
     headers_won: int | None
     key_headers: int
-    tackles_attempted: int
-    tackles_completed: int
+    tackles_attempted: int | None
+    tackles_completed: int | None
     key_tackles: int
     interceptions: int
     possession_won: int
@@ -215,6 +219,8 @@ class PlayerSeasonStats:
     shots_on_target_faced: int | None
     expected_goals_prevented: float
     minutes_since_last_goal: int | None = field(default=None, kw_only=True)
+    penalties_faced: int | None = field(default=None, kw_only=True)
+    penalties_saved: int | None = field(default=None, kw_only=True)
 
     COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = (
         "pass_completion_percent",
@@ -609,6 +615,8 @@ register_field_statuses(
         "shots_blocked",
         "shots_on_target_faced",
         "expected_goals_prevented",
+        "penalties_faced",
+        "penalties_saved",
         "non_penalty_expected_goals",
         "possession_lost",
         "open_play_cross_completion_percent",

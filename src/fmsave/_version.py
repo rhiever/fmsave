@@ -146,7 +146,7 @@ def read_structured_summary(
 ) -> StructuredSummary | None:
     """Read the manager profiles and the clock that follows them.
 
-    The clock follows the setup and division list, and the manager profiles. FM27 can
+    The clock follows the setup, division list, and manager profiles. Multiplayer saves can
     store multiple profiles before the clock. A fresh career can have this date before
     `game_info` has a clock, and a continued career can retain an older internal clock.
     """

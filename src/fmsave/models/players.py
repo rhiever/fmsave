@@ -397,6 +397,8 @@ class Player:
         suspensions: The player's unserved suspensions, in the order the save stores them,
             including bans the game no longer displays; () when the player has none.
             None when the FM27 reader cannot establish suspension coverage.
+        raw_fatigue: Signed fitness fatigue as stored on FM27 layouts, otherwise None
+            (unconfirmed).
         raw_morale: Stored squad morale number on supported FM27 layouts. None when the
             layout has no morale field (unconfirmed).
         weaker_foot_training: Whether the player is assigned weaker-foot development.
@@ -465,6 +467,7 @@ class Player:
     contract: Contract | None
     suspensions: tuple[PlayerSuspension, ...] | None
     raw_morale: int | None = field(default=None, kw_only=True)
+    raw_fatigue: int | None = field(default=None, kw_only=True)
     weaker_foot_training: bool | None = field(default=None, kw_only=True)
     individual_training_intensity: str | None = field(default=None, kw_only=True)
 
@@ -622,6 +625,7 @@ register_field_statuses(
         "loan_parent_club_uid",
         "loan_parent_club_name",
         "raw_morale",
+        "raw_fatigue",
         "morale",
         "weaker_foot_training",
         "individual_training_intensity",

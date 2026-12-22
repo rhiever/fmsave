@@ -21,10 +21,12 @@ import operator
 import struct
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from fmsave._container import ContainerIndex, read_chosen_region_frames, region_frame_heads
 from fmsave._errors import ReaderCheckError
 from fmsave._layouts import SeasonStatsLayout, find_layout
+from fmsave._layouts.fm27_27_2_1 import BUILD as FM27_27_2_1_BUILD
 from fmsave._reader_stats import SeasonStatsStats
 from fmsave.models.clubs import Club
 from fmsave.models.season_stats import PlayerSeasonStats, SeasonStatsKind
@@ -102,7 +104,10 @@ class _LineReader:
 
 def find_season_stats_layout(build: str) -> SeasonStatsLayout:
     """Look up the season-statistics layout for a build, falling back to the known build."""
-    return find_layout(SeasonStatsLayout, SPAN_REGION, None, build).layout
+    layout = find_layout(SeasonStatsLayout, SPAN_REGION, None, build).layout
+    if build == FM27_27_2_1_BUILD:
+        return dataclasses.replace(layout, goalkeeper_penalty_counts=True)
+    return layout
 
 
 def _mismatch(file_name: str, detail: str) -> ReaderCheckError:
@@ -240,11 +245,15 @@ def read_season_stats_section(
 
 
 # The statistic fields of a row, in model order: everything after the player and team fields.
-_ROW_FIELDS = tuple(field.name for field in dataclasses.fields(PlayerSeasonStats))[
-    len(("player_uid", "player_name", "kind", "team_id")) + len(_NO_CLUB) :
-]
+_ROW_FIELDS = tuple(
+    field.name
+    for field in dataclasses.fields(PlayerSeasonStats)
+    if not field.kw_only or field.name == "minutes_since_last_goal"
+)[len(("player_uid", "player_name", "kind", "team_id")) + len(_NO_CLUB) :]
 
 _GOALS_POSITION = _ROW_FIELDS.index("goals")
+_TACKLES_ATTEMPTED_POSITION = _ROW_FIELDS.index("tackles_attempted")
+_TACKLES_COMPLETED_POSITION = _ROW_FIELDS.index("tackles_completed")
 _MINUTES_SINCE_GOAL_POSITION = _ROW_FIELDS.index("minutes_since_last_goal")
 
 # Omitting a metric must preserve the public model's nullability contract. The
@@ -443,6 +452,12 @@ def build_season_stats(
                     teams_resolved += club_uid is not None
                     kind = slot_kinds[slot]
                     decoded = _decode(raw, line_reader, rating_scale)
+                    penalties_faced = penalties_saved = None
+                    if player.goalkeeper and layout.goalkeeper_penalty_counts:
+                        penalties_faced = cast(int, decoded[_TACKLES_ATTEMPTED_POSITION])
+                        penalties_saved = cast(int, decoded[_TACKLES_COMPLETED_POSITION])
+                        decoded[_TACKLES_ATTEMPTED_POSITION] = None
+                        decoded[_TACKLES_COMPLETED_POSITION] = None
                     minutes_since_goal = decoded.pop(_MINUTES_SINCE_GOAL_POSITION)
                     if kind is not SeasonStatsKind.OVERALL or not decoded[_GOALS_POSITION]:
                         minutes_since_goal = None
@@ -458,6 +473,8 @@ def build_season_stats(
                             team_slot,
                             *decoded,  # pyright: ignore[reportArgumentType]
                             minutes_since_last_goal=minutes_since_goal,  # pyright: ignore[reportArgumentType]
+                            penalties_faced=penalties_faced,
+                            penalties_saved=penalties_saved,
                         )
                     )
                 appearances = totals[starts_at] + totals[substitutes_at]

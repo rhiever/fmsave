@@ -576,7 +576,7 @@ class Save:
 
         Returns an immutable mapping keyed by reader method name. It covers
         `board_requests`, `captaincy`, `competition_objectives`, `agent_contract_discussions`,
-        `pending_contract_renewals`, and `transfer_offers`. Other readers are omitted.
+        `pending_contract_renewals`, `transfer_offers`, and `loan_offers`. Other readers are omitted.
 
         `supported` means the reader can be tried. It may return an empty table or raise an
         error when run. `unsupported_layout` means the game, build, or section schema is
@@ -613,13 +613,15 @@ class Save:
                 # A damaged manager section does not determine the layout of other readers.
                 pass
 
+        offer_status: ReaderAvailability = (
+            "supported" if self._transfer_offer_schema() is not None else "unsupported_layout"
+        )
         statuses: dict[str, ReaderAvailability] = {
             "board_requests": "supported"
             if self._has_board_request_layout()
             else "unsupported_layout",
-            "transfer_offers": (
-                "supported" if self._transfer_offer_schema() is not None else "unsupported_layout"
-            ),
+            "transfer_offers": offer_status,
+            "loan_offers": offer_status,
         }
         for reader, layout in manager_layouts.items():
             if layout is None:

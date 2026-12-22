@@ -557,6 +557,7 @@ class PlayerRecordLayout:
     edited_ability_maximum: int | None = None
     edited_attribute_maximum: int | None = None
     morale_offset: int | None = None
+    fatigue_offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1457,6 +1458,7 @@ class SeasonStatsLayout:
     slot_kinds: tuple[str, ...]
     unsupported_fields: tuple[str, ...] = ()
     require_unique_keys: bool = False
+    goalkeeper_penalty_counts: bool = False
 
 
 @dataclass(frozen=True, slots=True)
