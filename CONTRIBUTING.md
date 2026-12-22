@@ -25,7 +25,7 @@ uv sync --locked
 uv run --locked pytest -m "not corpus"
 ```
 
-For a docs build, use `uv sync --locked --group docs`.
+For a docs build, use Python 3.13 or newer and `uv sync --locked --group docs`.
 Before committing, install [prek](https://github.com/j178/prek) and
 [Gitleaks](https://github.com/gitleaks/gitleaks), enable the hooks, and run these checks.
 

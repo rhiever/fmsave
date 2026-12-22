@@ -53,9 +53,10 @@ dev = [
     "pyright>=1.1.414",
 ]
 docs = [
-    "sphinx>=9.1",
+    "sphinx>=9.2",
+    "docutils>=0.23.1",
     "furo>=2025.12.19",
-    "myst-parser>=5.1",
+    "myst-parser>=5.2",
     "sphinx-copybutton>=0.5.2",
 ]
 
@@ -66,6 +67,9 @@ build-backend = "uv_build"
 [tool.uv]
 default-groups = ["dev"]
 required-version = ">=0.13.7"
+
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.13" }
 
 [tool.ruff]
 include = ["*.py", "*.pyi", "*.pyw"]
