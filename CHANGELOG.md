@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-23
+
+### Added
+
+- Expose the FM27 career identifier as `SaveInfo.career_id` when both save metadata sections agree. Refs #209.
+
+### Fixed
+
+- Read training weeks and mentoring groups after optional calendar record extensions in FM27 27.2.0 and 27.2.1. Refs #172.
+- Scope tactics, set pieces, and selections to the first manager in FM26 multiplayer saves with separate manager blocks, and recognize other human managers' contracts during staff validation. Refs #204.
+
+### Changed
+
+- Clarify that a future start date in a player's contract chain does not establish that a move is agreed. Refs #207.
+
+Thanks to @chris11columbus and @gbavieira for the reports, @KeTam19 for researching contract chains, @sebheusig for the feature request, and @stefg27 for researching training calendars. Refs #172, #204, #207, #209.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

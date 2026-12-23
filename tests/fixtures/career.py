@@ -478,19 +478,17 @@ MANAGER_NATION_ID = 44
 MANAGER_PERSONALITY = (12,) * 8
 
 
-def manager_region_bytes() -> bytes:
+def manager_region_bytes(selector: int = MANAGER_SELECTOR, uid: int = MANAGER_PERSON_UID) -> bytes:
     """The human manager's object: his header, his contract chain record and his name block.
 
     The 10 bytes the object-kind byte and the entry list take up come out of the padding in
     front of the contract record, so the record itself sits exactly where it did before.
     """
-    person_header = struct.pack(
-        "<III", MANAGER_SELECTOR - 1, MANAGER_PERSON_UID, MANAGER_PERSON_UID
-    )
+    person_header = struct.pack("<III", selector - 1, uid, uid)
     entry_list = bytearray((MANAGER_OBJECT_KIND, 1, 0))
     entry_list.extend(staff_entry_bytes(*MANAGER_ENTRY))
     chain_record, _tag_offset = contract_bytes(
-        selector=MANAGER_SELECTOR,
+        selector=selector,
         team_id=NORTHBRIDGE_TEAM_A,
         wage=4000,
         start=packed_date(183, 2029),
@@ -2617,6 +2615,7 @@ def career_fragment(
     *,
     duplicate_club_name: bool = False,
     manager_between_jobs: bool = False,
+    human_count: int = 1,
     extra_fixtures: Sequence[ExampleFixture] = (),
     extra_strays: Sequence[ExampleFixture] = (),
     table_duplicate_head_bytes: Sequence[bytes] = (),
@@ -2648,6 +2647,7 @@ def career_fragment(
             and the same short name, "Northbridge".
         manager_between_jobs: Give the one human manager no contract and no summary link, so
             no route finds a managed club.
+        human_count: The number of managers recorded in the humans section.
         extra_fixtures: Extra records to add to the fixture calendar, after its own six.
         extra_strays: Extra records to add to the stray run, after its own two.
         table_duplicate_head_bytes: Head bytes for copies of the first league-table block,
@@ -2701,7 +2701,7 @@ def career_fragment(
             staff_affiliate=staff_affiliate,
             extra_staff=extra_staff,
         ),
-        "humans": humans_body(count=1, selector=selector),
+        "humans": humans_body(count=human_count, selector=selector),
         "save_game_summary": career_summary(linked=not manager_between_jobs),
     }
     span = span_frames(

@@ -83,6 +83,7 @@ class GameInfoFacts:
     db_version: str
     game_date: date | None
     time_slot: int
+    career_id: int | None = None
 
 
 def section_schema(head: bytes, extension: str, section_name: str, file_name: str) -> int:
@@ -133,12 +134,14 @@ class SummaryFacts:
     summary_strings: tuple[str, ...]
     game_date: date | None
     time_slot: int = 0
+    career_id: int | None = None
 
 
 class StructuredSummary(NamedTuple):
     game_date: date
     time_slot: int
     profiles: tuple[tuple[str, str, int], ...]
+    career_id: int | None
 
 
 def read_structured_summary(
@@ -170,6 +173,8 @@ def read_structured_summary(
             return None
         count_offset = layout.manager_count_offset
         manager_count = 1 if count_offset is None else max(1, summary[offset + count_offset])
+        id_offset = layout.career_id_offset_in_manager_header
+        career_id = None if id_offset is None else read_u32(summary, offset + id_offset)
         offset = profiles_at
         profiles: list[tuple[str, str, int]] = []
         for _ in range(manager_count):
@@ -184,7 +189,9 @@ def read_structured_summary(
         game_date = decode_date(summary, offset)
         if game_date is None:
             return None
-        return StructuredSummary(game_date, decode_time_slot(summary, offset), tuple(profiles))
+        return StructuredSummary(
+            game_date, decode_time_slot(summary, offset), tuple(profiles), career_id
+        )
     except CorruptSaveError:
         return None
 
@@ -239,6 +246,7 @@ def read_summary_facts(container_index: ContainerIndex) -> SummaryFacts:
         read_summary_strings(summary, strings_layout),
         None if structured is None else structured.game_date,
         0 if structured is None else structured.time_slot,
+        None if structured is None else structured.career_id,
     )
 
 
@@ -284,10 +292,13 @@ def decode_game_info_fields(
             f"Please report it at {ISSUES_URL}"
         )
     date_offset = version_end + variable_bytes + layout.game_date_offset_after_db_version
+    id_offset = layout.career_id_offset_after_db_version
+    career_id = None if id_offset is None else read_u32(game_info, version_end + id_offset)
     return GameInfoFacts(
         db_version=db_version,
         game_date=decode_date(game_info, date_offset),
         time_slot=decode_time_slot(game_info, date_offset),
+        career_id=career_id,
     )
 
 
@@ -515,6 +526,9 @@ def read_save_metadata(container_index: ContainerIndex) -> tuple[SaveInfo, date 
         )
         for entry in container_index.sections.values()
     )
+    career_id = facts.career_id
+    if career_id in (0, 0xFFFFFFFF) or career_id != summary_facts.career_id:
+        career_id = None
     info = SaveInfo(
         game=version.game,
         build=version.build,
@@ -534,5 +548,6 @@ def read_save_metadata(container_index: ContainerIndex) -> tuple[SaveInfo, date 
         summary_strings=summary_facts.summary_strings,
         section_schemas=FrozenMapping(section_schemas),
         file_name=file_name,
+        career_id=career_id,
     )
     return info, facts.game_date

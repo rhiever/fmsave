@@ -3266,7 +3266,7 @@ class Save:
                 club_team_ids,
                 layout,
                 save_info.file_name,
-                human_count=human_count if save_info.game == "FM27" else 1,
+                human_count=human_count,
                 is_human_selector=is_human_selector,
             )
         tactics, set_pieces, tactic_stats = build_tactic_tables(

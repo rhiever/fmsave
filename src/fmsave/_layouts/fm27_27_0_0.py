@@ -118,11 +118,13 @@ GAME_INFO = GameInfoLayout(
     game_date_offset_after_db_version=174,
     late_build_number_window_after_db_version=(382, 446),
     filename_count_offset_after_db_version=167,
+    career_id_offset_after_db_version=16,
 )
 SAVE_SUMMARY = SaveSummaryLayout(
     version_pattern=r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,4})\+([0-9]{1,10})",
     max_version_bytes=32,
     manager_count_offset=7,
+    career_id_offset_in_manager_header=1,
 )
 SUMMARY_STRINGS = SummaryStringsLayout(
     strings_start_offset=8, string_length_range=(2, 120), lowest_code_point=0x20

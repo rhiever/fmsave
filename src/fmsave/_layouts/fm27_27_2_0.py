@@ -28,6 +28,8 @@ TRAINING = replace(
     week_lead_byte=0x0C,
     week_record_fixed_bytes=81,
     block_tail_bytes=33,
+    week_extension_bytes=1,
+    block_tail_extension_bytes=9,
 )
 
 COMPETITION_ID_PAIRS = replace(fm27_27_0_0.COMPETITION_ID_PAIRS, compact_tail_stride=191)
