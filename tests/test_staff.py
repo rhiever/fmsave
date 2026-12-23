@@ -45,6 +45,7 @@ from tests.fixtures.career import (
     COLTS_UID,
     GAME_DB_SCHEMA,
     MANAGER_PERSON_UID,
+    MANAGER_SELECTOR,
     MISSING_NAME_ID,
     NORTHBRIDGE_TEAM_A,
     NORTHBRIDGE_UID,
@@ -56,6 +57,7 @@ from tests.fixtures.career import (
     STAFF_LISTED_ONLY_PERSON_ID,
     STAFF_LISTED_ONLY_UID,
     career_fragment,
+    manager_region_bytes,
 )
 from tests.fixtures.container import packed_date
 from tests.fixtures.game_db import (
@@ -1156,3 +1158,21 @@ def test_player_kind_contract_without_a_decodable_player_is_not_staff(tmp_path: 
     assert check is not None
     assert observed_gate(check, "staff_unowned_tailed_contracts") == 0
     assert check.anomalies["non_staff_tailed_hits"] == 1
+
+
+@pytest.mark.parametrize("human_count", (1, 2))
+def test_fm26_staff_checks_another_human_contract_in_multiplayer(
+    tmp_path: Path, human_count: int
+) -> None:
+    second_uid = 810_125
+    second_manager = manager_region_bytes(MANAGER_SELECTOR + 100, second_uid)
+    path = career_fragment(human_count=human_count, extra_staff=second_manager).write(
+        tmp_path / "career.bin"
+    )
+    with fmsave.open(path) as save:
+        assert not any(row.uid == second_uid for row in save.staff())
+        check = save._reader_check(STAFF_READER)
+
+    assert check is not None
+    assert observed_gate(check, "staff_unowned_tailed_contracts") == (1 if human_count == 1 else 0)
+    assert check.anomalies["non_staff_tailed_hits"] == (0 if human_count == 1 else 1)

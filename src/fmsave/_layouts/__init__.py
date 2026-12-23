@@ -32,6 +32,7 @@ class GameInfoLayout:
     filename_count_offset_after_db_version: int | None = None
     max_filenames: int = 256
     max_filename_bytes: int = 4096
+    career_id_offset_after_db_version: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,7 @@ class SaveSummaryLayout:
     manager_header_bytes: int = 8
     manager_count_offset: int | None = None
     club_uid_bytes: int = 4
+    career_id_offset_in_manager_header: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2036,6 +2038,8 @@ class TrainingLayout:
     session_labels_supported: bool = False
     session_code_names: tuple[tuple[int, str], ...] = ()
     coach_assignments_supported: bool = False
+    week_extension_bytes: int = 0
+    block_tail_extension_bytes: int = 0
 
     @property
     def week_trailer_bytes(self) -> int:

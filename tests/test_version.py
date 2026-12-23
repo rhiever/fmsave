@@ -628,17 +628,39 @@ def test_fm27_summary_clock_follows_all_manager_entries(tmp_path: Path, count: i
     assert (info.game_date, info.time_slot) == (date(2031, 3, 2), 12)
 
 
+@pytest.mark.parametrize(
+    ("info_id", "summary_id", "expected"),
+    ((76543, 76543, 76543), (76543, 87654, None), (0, 0, None), (0xFFFFFFFF, 0xFFFFFFFF, None)),
+)
+def test_fm27_career_id_requires_matching_metadata(
+    tmp_path: Path, info_id: int, summary_id: int, expected: int | None
+) -> None:
+    summary = summary_with_managers(2, career_id=summary_id)
+    game_info = bytearray(fm27_game_info_body(FM27_BUILD, ("example.fm",)))
+    struct.pack_into("<I", game_info, 8 + 4 + len("26.2.0+0") + 16, info_id)
+    sections = sections_with(game_info=bytes(game_info), save_game_summary=summary)
+    with pytest.warns(UnknownBuildWarning, match="FM27 coverage"):
+        info = read_save_info(build_index(tmp_path, sections))
+    assert info.career_id == expected
+    assert (info.game_date, info.time_slot) == (date(2031, 3, 2), 12)
+
+
 def test_fm27_summary_clock_rejects_a_manager_list_cut_short(tmp_path: Path) -> None:
     with pytest.raises(ReaderCheckError, match="structured clock layout"):
         fm27_info_with_summary(tmp_path, summary_with_managers(3, written=2))
 
 
 def summary_with_managers(
-    count: int, *, written: int | None = None, build: str = FM27_BUILD, schema: int = 31
+    count: int,
+    *,
+    written: int | None = None,
+    build: str = FM27_BUILD,
+    schema: int = 31,
+    career_id: int = 0,
 ) -> bytes:
     payload = length_prefixed("EXAMPLE,SETUP") + length_prefixed(build)
     payload += struct.pack("<I", 1) + length_prefixed("Example Division")
-    payload += bytes(7) + bytes((count,))
+    payload += struct.pack("<BIHB", 0, career_id, 0, count)
     for i in range(count if written is None else written):
         payload += length_prefixed(f"Manager Example {i}") + length_prefixed(f"Club Example {i}")
         payload += struct.pack("<I", 5100 + i)

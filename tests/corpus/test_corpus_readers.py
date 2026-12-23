@@ -398,7 +398,7 @@ def test_each_player_contract_matches_the_contract_table(
 def test_the_contract_in_effect_comes_from_one_chain_record(
     corpus_saves: dict[str, fmsave.Save],
 ) -> None:
-    """No contract mixes fields from several chain records, or takes an agreed future move.
+    """No contract mixes fields from several chain records, or uses a future-dated record.
 
     Only contracts a chain record filled are checked. A player with no chain record can still
     have dates from the fallback reader inside his own record, and those are not a choice

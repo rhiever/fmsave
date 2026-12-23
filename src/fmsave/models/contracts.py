@@ -1,10 +1,9 @@
-"""Contract records: the chain of registrations, the terms agreed in them and their clauses.
+"""Contract records in a player's registration chain and their stored terms.
 
-A player's contract is assembled from a chain of registration records (one per club a
-player has been registered to, oldest first), each carrying a wage and a start date, and
-some of them the terms agreed as well: an end date, a squad status, a contract type and the
-clauses. When no chain record gives its terms up, the player's own record can still supply a
-start or an end date. See `readers/contracts.py` for the assembly rules.
+Each chain record can carry a wage and start date. Some also carry an end date, squad status,
+contract type, and clauses. A chain can include future offers. When no chain record supplies
+its terms, the player's own record can still supply a start or end date. See
+`readers/contracts.py` for the assembly rules.
 """
 
 from __future__ import annotations
@@ -169,12 +168,12 @@ class ContractChainEntry:
         club_name: Denormalised name of club_uid (unconfirmed).
         team_id: Id of the contracting team, exactly as stored (unconfirmed).
         wage: Weekly wage, in the save's base currency (unconfirmed).
-        start: Start date of this spell (unconfirmed).
-        end: End date from this record's own terms, or None when it gives no terms up or
-            stores no end.
-        has_terms: Whether this record carries the terms agreed in it: an end date, a squad
-            status, a contract type and the clauses. A record that does not is still a spell
-            at a club, with its wage and its start date (unconfirmed).
+        start: Start date stored on this record (unconfirmed).
+        end: End date from this record's own terms, or None when terms or the end date are
+            unavailable.
+        has_terms: Whether the reader found this record's terms, which can include an end date,
+            squad status, contract type, and clauses. An offer can carry terms before it is
+            accepted (unconfirmed).
     """
 
     club_uid: int | None
@@ -196,9 +195,9 @@ class Contract:
     out. Among the records of the winning kind it is the latest to start of those at the
     player's own club that have started and have not ended; failing that, the latest running
     record at the club his earliest running record names; failing that, the record with the
-    latest start on or before the in-game date. Records that start later are agreed future
-    moves, such as pre-contracts and completed transfers that take effect later; they stay in
-    `chain` but never fill these fields. When no record has started, those fields are None or
+    latest start on or before the in-game date. Records that start later stay in `chain`
+    and never fill these fields. A future start date alone says nothing about whether the
+    move is agreed. When no record has started, those fields are None or
     empty and `chain` still lists every record.
 
     Attributes:
@@ -242,8 +241,8 @@ class Contract:
             order as chain; None where the team does not resolve (unconfirmed).
         chain_club_names: Denormalised names for chain_club_uids, in the same order
             (unconfirmed).
-        chain_club_uids_with_terms: Uids of the clubs of the chain records that carry their
-            agreed terms and whose team resolves, in chain order (unconfirmed).
+        chain_club_uids_with_terms: Club Uids in chain order for records with readable terms
+            and a resolved team (unconfirmed).
         chain_club_names_with_terms: Denormalised names for chain_club_uids_with_terms, in
             the same order (unconfirmed).
         unknown: Numeric fields with no known meaning, from the terms of the record in

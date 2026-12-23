@@ -149,6 +149,18 @@ def _read_days(
     return tuple(days)
 
 
+def _skip_flagged_extension(
+    section: bytes, end: int, extension_bytes: int, label: str, file_name: str
+) -> int:
+    if end <= len(section) and extension_bytes and section[end - 1] == 1:
+        end += extension_bytes
+    if end > len(section):
+        raise layout_mismatch(
+            file_name, f"{label} runs past the end of the section", section_name=TRAINING_SECTION
+        )
+    return end
+
+
 def _read_week(
     section: bytes, cursor: int, layout: TrainingLayout, file_name: str
 ) -> tuple[TrainingWeek, int]:
@@ -189,13 +201,13 @@ def _read_week(
     )
     # The name's own end is what the trailer is counted from, so the record's length has one
     # source of truth: the length the save stored, not that length worked out again.
-    record_end = name_end + layout.week_trailer_bytes
-    if record_end > len(section):
-        raise layout_mismatch(
-            file_name,
-            "a weekly record's trailer runs past the end of the section",
-            section_name=TRAINING_SECTION,
-        )
+    record_end = _skip_flagged_extension(
+        section,
+        name_end + layout.week_trailer_bytes,
+        layout.week_extension_bytes,
+        "a weekly record's trailer",
+        file_name,
+    )
     week_start = decode_date(section, cursor + layout.week_date_offset)
     days = _read_days(section, cursor, layout, week_start)
     return TrainingWeek(week_start, schedule_name, days), record_end
@@ -368,7 +380,13 @@ def walk_training_blocks(
         for _week_index in range(stored_week_count):
             week, position = _read_week(section, position, layout, file_name)
             weeks.append(week)
-        group_count_offset = position + layout.block_tail_bytes
+        group_count_offset = _skip_flagged_extension(
+            section,
+            position + layout.block_tail_bytes,
+            layout.block_tail_extension_bytes,
+            "a team block's tail",
+            file_name,
+        )
         stored_group_count = _read_word(
             section, group_count_offset, "a block's mentoring group count", file_name
         )

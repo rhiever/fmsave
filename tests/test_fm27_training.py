@@ -91,6 +91,8 @@ def fm27_section(
     claimed_weeks: int | None = None,
     team_id: int = NORTHBRIDGE_TEAM_A,
     updated_calendar: bool = False,
+    week_extensions: tuple[bytes, ...] = (),
+    tail_extension: bytes = b"",
 ) -> bytes:
     stored_header_count = header_count or len(header_entries)
     payload = struct.pack("<II", 581, 1) + bytes(10) + struct.pack("<I", stored_header_count)
@@ -101,9 +103,16 @@ def fm27_section(
     weeks = [fm27_week(day, name) for day, name in zip(days, names, strict=True)]
     if updated_calendar:
         weeks = [b"\x0c" + week[1:] + b"\x00" for week in weeks]
+    if week_extensions:
+        weeks = [
+            week[:-1] + bytes((bool(extension),)) + extension
+            for week, extension in zip(weeks, week_extensions, strict=True)
+        ]
     payload += b"".join(weeks)
     stored_group_count = len(groups) if group_count is None else group_count
     tail = b"\x0a" + bytes(32) if updated_calendar else bytes(32)
+    if tail_extension:
+        tail = tail[:-1] + b"\x01" + tail_extension
     payload += tail + struct.pack("<I", stored_group_count) + b"".join(groups) + trailer
     return section_body(".dat", 32, payload)
 
@@ -216,6 +225,31 @@ def test_a_layout_without_mentoring_support_rejects_it_before_its_shape(group_co
     layout = replace(LAYOUT, mentoring_groups_supported=False)
     with pytest.raises(UnsupportedGameError, match="mentoring"):
         walk_training_blocks(fm27_section(group_count=group_count), TEAMS, layout, "fictional.bin")
+
+
+@pytest.mark.parametrize("build", ("27.2.0+2531741", "27.2.1+2536568"))
+def test_fm27_updated_calendar_walks_flagged_extensions(build: str) -> None:
+    layout = find_training_layout(32, build)
+    first = fm27_section(
+        updated_calendar=True,
+        week_extensions=(b"\x07", b"\x04"),
+        tail_extension=b"\x03" + bytes(range(8)),
+        groups=(fm27_group(1, "Example Group", (4,)),),
+    )
+    second = fm27_section(updated_calendar=True, team_id=NORTHBRIDGE_TEAM_B)
+    body = first + b"\x00" + second[33:]
+
+    blocks, counts = walk_training_blocks(
+        body, frozenset({NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B}), layout, "fictional.bin"
+    )
+
+    assert [block.team_id for block in blocks] == [NORTHBRIDGE_TEAM_A, NORTHBRIDGE_TEAM_B]
+    assert [week.schedule_name for week in blocks[0].weeks] == [
+        "Example Light",
+        "Example Balanced",
+    ]
+    assert [block.groups for block in blocks] == [((1, "Example Group", (4,)),), ()]
+    assert (counts.weeks, counts.seven_day_steps, counts.blocks_end) == (4, 2, len(body))
 
 
 def test_fm27_mentoring_groups_read_with_labels_and_members_before_the_trailer() -> None:

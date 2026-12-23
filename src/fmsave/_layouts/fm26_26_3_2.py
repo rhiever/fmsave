@@ -1213,6 +1213,7 @@ STAFF = StaffLayout(
     staff_kind=1,
     human_kind=9,
     non_staff_contract_kinds=(2,),
+    multiplayer_contracts_supported=True,
     uid_offset=4,
     uid_copy_offset=8,
     allocated_uid_minimum=2_000_000_000,

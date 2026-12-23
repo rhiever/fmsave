@@ -1088,8 +1088,7 @@ class ContractDecoder:
         contract's own fields; that holds even when the record without a tail is the one at
         the player's own club, or started later. Among the records of the kind that wins,
         `_latest_started` takes the one the player is really on. A record starting after the
-        in-game date is an agreed future move, such as a pre-contract or a completed
-        transfer that takes effect later, and is never the contract in effect.
+        in-game date remains in the chain and is never the contract in effect.
         """
         in_effect = self._latest_started(chain_records, player_club_uid, with_tail=True)
         if in_effect is None:

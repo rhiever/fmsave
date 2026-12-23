@@ -59,6 +59,7 @@ from tests.fixtures.career import (
     career_tactic_records,
     career_tactic_slots,
     career_tactics_body,
+    manager_region_bytes,
 )
 from tests.fixtures.tactics import (
     HAS_TACTICS_VALUE,
@@ -796,6 +797,33 @@ def test_tactics_counts_each_manager_group_against_its_own_header(mode: str) -> 
     assert counts.header_blocks == 2
     assert counts.stored_blocks == (2 if mode in ("two_managers", "overlapping_team") else 3)
     assert counts.stored_club_blocks == 2
+
+
+def test_fm26_tactics_entry_point_reads_primary_manager_only(tmp_path: Path) -> None:
+    second_selector = MANAGER_SELECTOR + 100
+    second_manager = manager_region_bytes(second_selector, 810_125)
+    second_block = selection_part_bytes(
+        team_id=910_200,
+        label="",
+        slots=(),
+        list_a=(),
+        list_b=(),
+        single=NO_SELECTOR,
+        tactics_value=NO_TACTICS_VALUE,
+        tactic_count=0,
+    )
+    second_group = tactics_man_body(selector=second_selector, blocks=(second_block,))
+    body = career_tactics_body() + second_group[LAYOUT.header_marker_offset :]
+    path = career_fragment(tactics_section=body, human_count=2, extra_staff=second_manager).write(
+        tmp_path / "career.bin"
+    )
+
+    with fmsave.open(path) as save:
+        assert {row.team_id for row in save.tactics()} == {NORTHBRIDGE_TEAM_A}
+        check = save._reader_check(TACTICS_READER)
+        assert check is not None
+        block_gate = next(gate for gate in check.gates if gate.name == BLOCKS_GATE_NAME)
+        assert block_gate.observed == 1.0
 
 
 def test_a_header_selector_that_is_not_the_human_managers_fails_the_gate(tmp_path: Path) -> None:

@@ -66,6 +66,9 @@ class SaveInfo:
             competition names, so `fmsave info` does not show them (unconfirmed).
         section_schemas: Schema number of every named section, read-only.
         file_name: The save's file name, without its folder.
+        career_id: FM27's internal career identifier when both metadata sections agree.
+            It can identify saves from the same career across filename changes. It is not
+            guaranteed to be unique across careers. None when unavailable (unconfirmed).
     """
 
     game: str
@@ -80,6 +83,7 @@ class SaveInfo:
     summary_strings: tuple[str, ...] = field(repr=False)
     section_schemas: Mapping[str, int] = field(hash=False)
     file_name: str
+    career_id: int | None = field(default=None, repr=False)
 
 
 register_field_statuses(
@@ -99,5 +103,5 @@ register_field_statuses(
         "section_schemas",
         "file_name",
     ),
-    unconfirmed=("db_version", "game_date", "time_slot", "summary_strings"),
+    unconfirmed=("db_version", "game_date", "time_slot", "summary_strings", "career_id"),
 )
