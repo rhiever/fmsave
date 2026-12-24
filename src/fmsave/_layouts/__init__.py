@@ -697,6 +697,7 @@ class ContractLayout:
     clause_competition_value_offset: int = 10
     clause_award_code_offset: int = 2
     clause_award_value_offset: int = 10
+    offer_status_offset_from_clause_base: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

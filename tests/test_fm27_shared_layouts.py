@@ -20,7 +20,7 @@ BUILD = "27.0.0+2486695"
 UNREGISTERED_BUILD = "27.0.1+3000001"
 SHARED = (
     ("game_db", 4000, observed.NAME_POOLS),
-    ("game_db", 4000, observed.CONTRACTS),
+    ("game_db", 4000, replace(observed.CONTRACTS, offer_status_offset_from_clause_base=-52)),
     ("game_db", 4000, observed.STAGE_TABLE),
     ("game_db", 4000, observed.STADIUM_TABLE),
     ("game_db", 4000, observed.SUSPENSIONS),

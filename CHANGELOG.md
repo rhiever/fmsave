@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-24
+
+### Added
+
+- Expose open, accepted, and unaccepted offers through `ContractChainEntry.offer_status` for future FM27 entries with a readable offer header. Refs #207.
+
+Thanks to @KeTam19 for researching contract chains. Refs #207.
+
 ## [0.24.0] - 2026-12-23
 
 ### Added

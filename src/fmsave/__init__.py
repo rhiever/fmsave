@@ -40,6 +40,7 @@ from fmsave.models.contracts import (
     Contract,
     ContractBonus,
     ContractChainEntry,
+    ContractOfferStatus,
     ContractType,
     SquadStatus,
 )
@@ -169,6 +170,7 @@ __all__ = [
     "ContractBonus",
     "ContractChainEntry",
     "ContractEndSource",
+    "ContractOfferStatus",
     "ContractType",
     "CorporateFacilities",
     "CorruptSaveError",

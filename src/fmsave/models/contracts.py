@@ -9,7 +9,7 @@ its terms, the player's own record can still supply a start or end date. See
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import IntEnum
 from typing import ClassVar
@@ -66,6 +66,18 @@ class ContractType(IntEnum):
     UNKNOWN = -1
     FULL_TIME = 1
     YOUTH = 3
+
+
+class ContractOfferStatus(IntEnum):
+    """The recorded response to a future contract offer.
+
+    An accepted offer can still require the club's confirmation.
+    """
+
+    UNKNOWN = -1
+    OPEN = 1
+    ACCEPTED = 2
+    NOT_ACCEPTED = 3
 
 
 class ClauseKind(IntEnum):
@@ -174,6 +186,9 @@ class ContractChainEntry:
         has_terms: Whether the reader found this record's terms, which can include an end date,
             squad status, contract type, and clauses. An offer can carry terms before it is
             accepted (unconfirmed).
+        offer_status: Recorded offer response for an FM27 entry starting after the save date,
+            when its offer header is readable. Unrecognized codes keep their raw value with
+            the UNKNOWN label. None means the status is unavailable (unconfirmed).
     """
 
     club_uid: int | None
@@ -183,6 +198,7 @@ class ContractChainEntry:
     start: date | None
     end: date | None
     has_terms: bool
+    offer_status: CodedValue[ContractOfferStatus] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +322,7 @@ register_field_statuses(ContractBonus, unconfirmed=("target_code", "value"))
 register_field_statuses(
     ContractChainEntry,
     verified=("end",),
-    unconfirmed=("club_uid", "club_name", "team_id", "wage", "start", "has_terms"),
+    unconfirmed=("club_uid", "club_name", "team_id", "wage", "start", "has_terms", "offer_status"),
 )
 register_field_statuses(
     Contract,

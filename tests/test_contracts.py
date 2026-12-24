@@ -1871,6 +1871,90 @@ def _decode_bonus_record(
     return contract, decoder
 
 
+@pytest.mark.parametrize(
+    ("build", "start", "code", "flag", "with_table", "suffix", "expected"),
+    [
+        ("27.0.0+2486695", AFTER_THE_CLOCK, 1, 1, True, None, "OPEN"),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 2, 1, True, ONE_COMPETITION_BONUS, "ACCEPTED"),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 3, 1, True, None, "NOT_ACCEPTED"),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 4, 1, True, None, "UNKNOWN"),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 19, 1, True, None, "UNKNOWN"),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 2, 0, True, None, None),
+        ("27.2.1+2536568", packed_date(1, 2031), 2, 1, True, None, None),
+        ("27.2.1+2536568", BEFORE_THE_CLOCK, 2, 1, True, None, None),
+        ("27.2.1+2536568", AFTER_THE_CLOCK, 2, 1, False, None, None),
+        ("26.3.2+2329565", AFTER_THE_CLOCK, 2, 1, True, None, None),
+    ],
+)
+def test_future_contract_offer_status(
+    build: str,
+    start: bytes,
+    code: int,
+    flag: int,
+    with_table: bool,
+    suffix: bytes | None,
+    expected: str | None,
+) -> None:
+    record, tag = contract_bytes(
+        selector=BONUS_RECORD_PINDEX + 1,
+        team_id=NORTHBRIDGE_TEAM_A,
+        wage=2400,
+        start=start,
+        tail={"end": ENDS_AFTER_THE_CLOCK, "status": 4},
+        clause_table=with_table,
+        clause_suffix=suffix,
+    )
+    data = bytearray(record)
+    base = tag - 66
+    if suffix is not None:
+        base -= len(suffix) - len(clause_bonus_lists_bytes())
+    data[base - 52 : base - 50] = bytes((code, flag))
+    layout = find_layout(ContractLayout, "game_db", GAME_DB_SCHEMA, build).layout
+    contract, _decoder = _decode_bonus_record(bytes(data), layout)
+    entry = contract.chain[0]
+    if expected is None:
+        assert entry.offer_status is None
+    else:
+        label = fmsave.ContractOfferStatus[expected]
+        assert entry.offer_status == CodedValue(label=label, raw=code)
+        assert contract.wage is None
+        exported = record_to_dict(entry, json_ready=True)
+        assert exported["offer_status"] == expected.lower()
+        assert exported["offer_status_code"] == code
+
+
+@pytest.mark.parametrize("truncate_header", [False, True])
+def test_future_offer_header_cannot_overlap_previous_contract(truncate_header: bool) -> None:
+    current, _ = contract_bytes(
+        selector=BONUS_RECORD_PINDEX + 1,
+        team_id=NORTHBRIDGE_TEAM_A,
+        wage=258,
+        start=BEFORE_THE_CLOCK,
+        tail={"end": ENDS_AFTER_THE_CLOCK, "status": 4},
+    )
+    future, tag = contract_bytes(
+        selector=BONUS_RECORD_PINDEX + 1,
+        team_id=SOUTHPORT_TEAM_ID,
+        wage=2400,
+        start=AFTER_THE_CLOCK,
+        tail={"end": ENDS_AFTER_THE_CLOCK, "status": 4},
+    )
+    base = tag - 66
+    data = bytearray(future)
+    data[base - 52 : base - 50] = bytes((2, 1))
+    if truncate_header:
+        # The missing status and flag now line up with the first record's wage.
+        data = data[base - 29 :]
+    layout = find_layout(ContractLayout, "game_db", GAME_DB_SCHEMA, "27.2.1+2536568").layout
+    contract, _ = _decode_bonus_record(current + bytes(data), layout)
+    assert contract.wage == 258
+    assert len(contract.chain) == 2
+    assert contract.chain[0].offer_status is None
+    assert contract.chain[1].offer_status == (
+        None if truncate_header else CodedValue(fmsave.ContractOfferStatus.ACCEPTED, 2)
+    )
+
+
 def _clause_rows(contract: Contract) -> tuple[tuple[str, int, int | None, int | None], ...]:
     return tuple(
         (clause.kind.label.name, clause.kind.raw, clause.parameter, clause.value)
