@@ -22,7 +22,6 @@ from fmsave._layouts.fm26_26_3_2 import (
 from fmsave._layouts.fm26_26_3_2 import (
     CLUB_RECORDS,
     CLUB_STATUSES,
-    CONTRACTS,
     FACILITY_BYTE,
     FINANCE_CHAINS,
     GATE_BOUNDS,
@@ -40,6 +39,9 @@ from fmsave._layouts.fm26_26_3_2 import (
 )
 from fmsave._layouts.fm26_26_3_2 import (
     COMPETITION_ID_PAIRS as FM26_COMPETITION_ID_PAIRS,
+)
+from fmsave._layouts.fm26_26_3_2 import (
+    CONTRACTS as FM26_CONTRACTS,
 )
 from fmsave._layouts.fm26_26_3_2 import (
     FIXTURE_CALENDAR as FM26_FIXTURE_CALENDAR,
@@ -436,7 +438,7 @@ LAYOUTS = (
         LayoutEntry("game_db", 4000, BUILD, layout)
         for layout in (
             NAME_POOLS,
-            CONTRACTS,
+            replace(FM26_CONTRACTS, offer_status_offset_from_clause_base=-52),
             STAGE_TABLE,
             SUSPENSIONS,
             COMPETITION_ID_PAIRS,

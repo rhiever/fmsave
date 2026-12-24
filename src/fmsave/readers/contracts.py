@@ -34,6 +34,7 @@ from fmsave.models.contracts import (
     Contract,
     ContractBonus,
     ContractChainEntry,
+    ContractOfferStatus,
     ContractType,
     SquadStatus,
 )
@@ -50,7 +51,7 @@ _AWARD_LIST_PRESENT = 1
 _UNSIGNED_FORMAT_BY_WIDTH = {1: "B", 2: "H", 4: "I"}
 
 # One decoded chain record, before assembly, in this fixed field order: the first 7 fields
-# match ContractChainEntry's own field order exactly (club_uid, club_name, team_id, wage,
+# match ContractChainEntry's field order (club_uid, club_name, team_id, wage,
 # start, end, has_terms), so a ContractChainEntry can be built positionally straight from a
 # record's first 7 items. When has_terms is False, squad_status_raw, event_count,
 # contract_type_raw and unknown are None and clauses is (). When has_terms is True,
@@ -72,6 +73,7 @@ type _ChainRecordTuple = tuple[
     "dict[str, int] | None",
     "tuple[ContractBonus, ...]",
     "tuple[ContractBonus, ...]",
+    "CodedValue[ContractOfferStatus] | None",
 ]
 
 # The same tuple under a name readers outside this module can spell, since the staff reader
@@ -465,6 +467,7 @@ class ContractDecoder:
     head_struct: struct.Struct
     head_struct_offset: int
     head_gate_value: int
+    offer_status_offset_from_clause_base: int | None
 
     # Fallback reader.
     fallback_start_from_record: int
@@ -875,9 +878,13 @@ class ContractDecoder:
             return None
         return contract_type_raw, money_a, money_b, money_c
 
-    def decode_chain_record(self, game_db: bytes, chain_tag_offset: int) -> _ChainRecordTuple:
+    def decode_chain_record(
+        self, game_db: bytes, chain_tag_offset: int, *, offer_header_floor: int | None = None
+    ) -> _ChainRecordTuple:
         """Decode one chain record's resolved club, team, wage, dates, tail and clauses from
         its tag offset alone: callable without a player window.
+
+        Player chain reads supply the earliest byte an offer header can use.
 
         Raises:
             CorruptSaveError: The record's team id or wage runs past the end of game_db.
@@ -920,6 +927,7 @@ class ContractDecoder:
                 None,
                 (),
                 (),
+                None,
             )
 
         (
@@ -960,7 +968,8 @@ class ContractDecoder:
         if clause_base is not None:
             base, count = clause_base
             clauses, bytes_after_entries = self._read_clauses(game_db, base, count)
-            if bytes_after_entries == self.clause_empty_lists:
+            table_ends_at_tail = bytes_after_entries == self.clause_empty_lists
+            if table_ends_at_tail:
                 self.clause_tables_ending_at_tail_count += 1
         else:
             clause_base = self._locate_clause_base_fallback(game_db, tail_offset)
@@ -981,11 +990,13 @@ class ContractDecoder:
                     unknown,
                     (),
                     (),
+                    None,
                 )
             base, count = clause_base
             clauses, _bytes_after_entries = self._read_clauses(game_db, base, count)
             competition_bonuses, award_bonuses = self._read_bonus_lists(game_db, base, count)
             # The fallback accepts only a table that ends exactly at the tail start.
+            table_ends_at_tail = True
             self.clause_tables_ending_at_tail_count += 1
         self.clause_table_count += 1
         head = self._read_head(game_db, base)
@@ -996,6 +1007,22 @@ class ContractDecoder:
             unknown["money_a"] = money_a
             unknown["money_b"] = money_b
             unknown["money_c"] = money_c
+
+        offer_status: CodedValue[ContractOfferStatus] | None = None
+        offer_status_offset = self.offer_status_offset_from_clause_base
+        if (
+            offer_status_offset is not None
+            and offer_header_floor is not None
+            and start is not None
+            and start > self.clock
+        ):
+            status_at = base + offer_status_offset
+            if (
+                table_ends_at_tail
+                and offer_header_floor <= status_at < base - 1
+                and game_db[status_at + 1] == 1
+            ):
+                offer_status = CodedValue.from_raw(ContractOfferStatus, game_db[status_at])
         return (
             club_uid,
             club_name,
@@ -1011,6 +1038,7 @@ class ContractDecoder:
             unknown,
             competition_bonuses,
             award_bonuses,
+            offer_status,
         )
 
     def _is_date_marked_record(self, game_db: bytes, chain_tag_offset: int) -> bool:
@@ -1065,17 +1093,25 @@ class ContractDecoder:
         tag = self.tag
         offsets: list[int] = []
         records: list[_ChainRecordTuple] = []
+        offer_header_floor = max(0, record_offset)
+        fixed_fields_end_offset = self.team_wage_struct_offset + self.team_wage_struct.size
         hit = find(selector_bytes, search_start + selector_offset, search_end + selector_offset)
         while hit >= 0:
             chain_tag_offset = hit - selector_offset
             if search_start <= chain_tag_offset < search_end:
-                if startswith(tag, chain_tag_offset):
+                has_tag = startswith(tag, chain_tag_offset)
+                if has_tag or self._is_date_marked_record(game_db, chain_tag_offset):
+                    if not has_tag:
+                        self.date_marked_record_count += 1
                     offsets.append(chain_tag_offset)
-                    records.append(self.decode_chain_record(game_db, chain_tag_offset))
-                elif self._is_date_marked_record(game_db, chain_tag_offset):
-                    self.date_marked_record_count += 1
-                    offsets.append(chain_tag_offset)
-                    records.append(self.decode_chain_record(game_db, chain_tag_offset))
+                    records.append(
+                        self.decode_chain_record(
+                            game_db, chain_tag_offset, offer_header_floor=offer_header_floor
+                        )
+                    )
+                    offer_header_floor = max(
+                        offer_header_floor, chain_tag_offset + fixed_fields_end_offset
+                    )
             hit = find(selector_bytes, hit + 1, search_end + selector_offset)
         return (offsets, records) if records else None
 
@@ -1496,6 +1532,7 @@ class ContractDecoder:
                     in_effect_unknown,
                     competition_bonuses,
                     award_bonuses,
+                    _offer_status,
                 ) = in_effect_record
                 if in_effect_has_terms:
                     # A record that carries its terms never leaves one of them None; see
@@ -1546,7 +1583,7 @@ class ContractDecoder:
 
             if len(chain_records) == 1:
                 only_record = chain_records[0]
-                chain = (ContractChainEntry(*only_record[:7]),)
+                chain = (ContractChainEntry(*only_record[:7], offer_status=only_record[-1]),)
                 chain_club_uids = (only_record[0],)
                 chain_club_names = (only_record[1],)
                 if only_record[6] and only_record[0] is not None:
@@ -1567,7 +1604,7 @@ class ContractDecoder:
                     if record[6] and record[0] is not None:
                         uids_with_terms.append(record[0])
                         names_with_terms.append(record[1])
-                    entries.append(ContractChainEntry(*record[:7]))
+                    entries.append(ContractChainEntry(*record[:7], offer_status=record[-1]))
                 chain = tuple(entries)
                 chain_club_uids = tuple(club_uids)
                 chain_club_names = tuple(club_names)
@@ -1716,6 +1753,7 @@ def build_contract_decoder(
         head_struct=head_struct,
         head_struct_offset=head_struct_offset,
         head_gate_value=layout.head_gate_value,
+        offer_status_offset_from_clause_base=layout.offer_status_offset_from_clause_base,
         fallback_start_from_record=layout.fallback_start_from_record,
         fallback_end_margin=layout.fallback_end_margin,
         fallback_gate_length=layout.fallback_gate_length,

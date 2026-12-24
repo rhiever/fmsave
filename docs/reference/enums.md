@@ -43,6 +43,8 @@ label, and the status types that say whether a field's meaning is verified.
    :members:
 .. autoclass:: fmsave.ContractEndSource
    :members:
+.. autoclass:: fmsave.ContractOfferStatus
+   :members:
 .. autoclass:: fmsave.ContractType
    :members:
 .. autoclass:: fmsave.CorporateFacilities
