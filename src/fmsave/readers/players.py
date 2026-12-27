@@ -305,6 +305,7 @@ class PlayerDecoder:
         is_last_record: bool,
         suspension_entries: tuple[SuspensionEntry, ...] | None,
         next_record_ambiguous: bool = False,
+        retirement_dates: tuple[date | None, date | None] = (None, None),
     ) -> tuple[Player, Contract | None]:
         """Decode one player record's public fields, including its person block and contract.
 
@@ -529,6 +530,8 @@ class PlayerDecoder:
             raw_fatigue=raw_fatigue,
             weaker_foot_training=weaker_foot_training,
             individual_training_intensity=individual_training_intensity,
+            retirement_announcement_date=retirement_dates[0],
+            retirement_date=retirement_dates[1],
         )
         return player, contract
 

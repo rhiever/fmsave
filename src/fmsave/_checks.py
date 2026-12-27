@@ -88,7 +88,7 @@ from fmsave._reader_stats import (
     TrainingStats,
     TransferWindowStats,
 )
-from fmsave._status import registered_statuses
+from fmsave._status import registered_field_owner, registered_statuses
 from fmsave.models.clubs import Club
 from fmsave.models.squad_planner import SquadPlannerSlot
 from fmsave.readers._common import (
@@ -97,6 +97,7 @@ from fmsave.readers._common import (
 )
 from fmsave.readers.board_requests import BOARD_REQUESTS_SCHEMA
 from fmsave.readers.promises import PROMISES_SCHEMA
+from fmsave.readers.retirements import RETIREMENT_SECTION
 from fmsave.readers.season_history import ARCHIVE_SECTION
 from fmsave.readers.transfer_offers import (
     TRANSFER_SCHEMAS,
@@ -1207,7 +1208,12 @@ def player_uid_collision_gate(omitted: int) -> GateResult:
 
 
 def check_players(
-    stats: PlayerStats, bounds: GateBounds, game_db_bytes: int, *, omitted: int = 0
+    stats: PlayerStats,
+    bounds: GateBounds,
+    game_db_bytes: int,
+    *,
+    omitted: int = 0,
+    retirement_anomalies: Mapping[str, int] | None = None,
 ) -> ReaderCheck:
     """The player reader's checks, record count and anomaly counts.
 
@@ -1229,6 +1235,7 @@ def check_players(
         FrozenMapping(
             {
                 **({PLAYER_UID_COLLISION_COUNT: omitted} if omitted else {}),
+                **(retirement_anomalies or {}),
                 "markerless_players": stats.markerless,
                 "unresolved_teams": stats.with_team - stats.team_resolved,
                 "edited_attribute_players": stats.edited_attributes,
@@ -3139,6 +3146,15 @@ class ValidationReport:
         default_factory=lambda: FrozenMapping({}), hash=False
     )
 
+    def field_status(self, model_class: type, field_name: str) -> str:
+        """Return a field's verification status for the save this report describes.
+
+        Dots reach into groups, for example `field_status(Player, "contract.wage")`.
+        An unregistered field or an invalid group path raises KeyError.
+        """
+        owner_class, leaf_name = registered_field_owner(model_class, field_name)
+        return self.field_statuses[f"{owner_class.__name__}.{leaf_name}"]
+
     def to_json_dict(self) -> dict[str, object]:
         """The report as a JSON-ready dict."""
         record: dict[str, object] = {
@@ -3211,6 +3227,7 @@ def _reported_section_schemas(section_schemas: Mapping[str, int]) -> FrozenMappi
         ARCHIVE_SECTION,
         INTERACTION_MANAGER_SECTION,
         MANAGER_MANAGER_SECTION,
+        RETIREMENT_SECTION,
         TRANSFER_SECTION,
         "memory_pools",
         "non_pl_hist_ls",

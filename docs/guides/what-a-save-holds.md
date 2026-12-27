@@ -195,6 +195,10 @@ career and a pre-season save held none, so `injury_types()` was empty and `type_
 
 `training()`, `mentoring()`, `tactics()`, `set_pieces()`, `selections()`
 
+The manager's other tables cover [board requests, captaincy, competition objectives, player
+promises, and contract discussions and renewals](../reference/records.md),
+plus [submitted transfer and loan offers](exporting.md).
+
 These readers return data for the club you manage. Other clubs return no rows. `tactics()`
 includes stored preset and alternate tactics; a row is a copy for one team, so the same tactic
 can appear more than once. `selections()` holds each team's stored starters and substitutes.

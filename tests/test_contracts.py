@@ -2377,6 +2377,23 @@ def test_a_derived_field_carries_the_status_of_what_it_is_taken_from() -> None:
     assert field_status(Clause, "value") == "verified"
 
 
+def test_restore_contract_chain_entry_before_offer_status() -> None:
+    entry = ContractChainEntry(42, "Northbridge FC", 61, 380, None, None, True)
+    state = [
+        entry.club_uid,
+        entry.club_name,
+        entry.team_id,
+        entry.wage,
+        entry.start,
+        entry.end,
+        entry.has_terms,
+    ]
+    restored = object.__new__(ContractChainEntry)
+    restored.__setstate__(state)
+    assert restored == entry
+    assert record_to_dict(restored, json_ready=True)["offer_status"] is None
+
+
 def test_pickle_and_deepcopy_round_trip_contract_records() -> None:
     decoded = decode_all(example_game_db())
     _player, contract = by_uid(decoded, PLAYER_A_UID)

@@ -14,6 +14,10 @@ their own pages: see {doc}`table` and {doc}`enums`.
 
 `players()`, `contracts()`, `suspensions()`, `staff()`, `staff_lists()`, and `staff_candidates()`.
 
+On supported FM27 saves, `Player.retirement_announcement_date` and `Player.retirement_date`
+give the dates of an announced, upcoming retirement. Both fields are empty when the save
+provides no readable announcement for that player.
+
 ```{eval-rst}
 .. autoclass:: fmsave.Player
 .. autoclass:: fmsave.ScoutedPlayer

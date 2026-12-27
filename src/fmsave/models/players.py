@@ -9,7 +9,7 @@ A record edited past those scales keeps its edited values, up to 125 raw, which 
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date
 from enum import IntEnum
 from typing import ClassVar
@@ -409,6 +409,10 @@ class Player:
             Manual settings read ``"half"``, ``"normal"``, or ``"double"``.
             ``"automatic"`` means the game chooses the effective intensity. None means the
             setting is unsupported, unreadable, or has an unrecognized code.
+        retirement_announcement_date: When the upcoming retirement was announced on
+            supported FM27 saves (unconfirmed). None when there is no readable announcement.
+        retirement_date: Scheduled retirement date for that announcement (unconfirmed).
+            None when there is no readable announcement.
     """
 
     COMPUTED_FIELDS: ClassVar[tuple[str, ...]] = ("morale",)
@@ -470,6 +474,16 @@ class Player:
     raw_fatigue: int | None = field(default=None, kw_only=True)
     weaker_foot_training: bool | None = field(default=None, kw_only=True)
     individual_training_intensity: str | None = field(default=None, kw_only=True)
+    retirement_announcement_date: date | None = field(default=None, kw_only=True)
+    retirement_date: date | None = field(default=None, kw_only=True)
+
+    def __setstate__(self, state: list[object]) -> None:
+        """Restore player records pickled before retirement dates were added."""
+        record_fields = fields(self)
+        if len(state) == len(record_fields) - 2:
+            state = [*state, None, None]
+        for record_field, value in zip(record_fields, state, strict=True):
+            object.__setattr__(self, record_field.name, value)
 
     @property
     def morale(self) -> str | None:
@@ -629,5 +643,7 @@ register_field_statuses(
         "morale",
         "weaker_foot_training",
         "individual_training_intensity",
+        "retirement_announcement_date",
+        "retirement_date",
     ),
 )

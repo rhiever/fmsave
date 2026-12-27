@@ -9,7 +9,7 @@ its terms, the player's own record can still supply a start or end date. See
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date
 from enum import IntEnum
 from typing import ClassVar
@@ -199,6 +199,14 @@ class ContractChainEntry:
     end: date | None
     has_terms: bool
     offer_status: CodedValue[ContractOfferStatus] | None = field(default=None, repr=False)
+
+    def __setstate__(self, state: list[object]) -> None:
+        """Restore entries pickled before the offer status was added."""
+        record_fields = fields(self)
+        if len(state) == len(record_fields) - 1:
+            state = [*state, None]
+        for record_field, value in zip(record_fields, state, strict=True):
+            object.__setattr__(self, record_field.name, value)
 
 
 @dataclass(frozen=True, slots=True)

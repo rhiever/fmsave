@@ -357,6 +357,15 @@ def test_fm27_validation_reports_only_fm27_field_verification(tmp_path: Path, bu
     assert fmsave.field_status(fmsave.Player, "age") == "unconfirmed"
     assert fmsave.field_status(fmsave.Contract, "start") == "unconfirmed"
     assert fmsave.field_status(fmsave.Contract, "wage") == "unconfirmed"
+    assert fmsave.field_status(fmsave.Player, "attributes.finishing") == "verified"
+    assert report.field_status(fmsave.Player, "attributes.finishing") == "unconfirmed"
+    assert report.field_status(fmsave.Player, "contract.wage") == "verified"
+    assert report.field_status(fmsave.ScoutedPlayer, "contract.wage") == "verified"
+    assert report.field_status(fmsave.ScoutedPlayer, "age") == field_statuses["Player.age"]
+    with pytest.raises(KeyError, match="not a group field"):
+        report.field_status(fmsave.Player, "contract.wage.amount")
+    with pytest.raises(KeyError, match="no registered status"):
+        report.field_status(fmsave.Player, "date_of_debut")
     assert fmsave.field_status(fmsave.ContractBonus, "value") == "unconfirmed"
     statuses = {reader.reader: reader.status for reader in report.readers}
     assert statuses["nations"] == "ok"

@@ -174,6 +174,11 @@ from fmsave.readers.results import (
     locate_stage_results,
     result_in_scope,
 )
+from fmsave.readers.retirements import (
+    RETIREMENT_SCHEMA,
+    RETIREMENT_SECTION,
+    read_announced_retirements,
+)
 from fmsave.readers.rules import (
     build_competition_rules,
     find_transfer_window_layouts,
@@ -666,9 +671,10 @@ class Save:
         Person fields (name, birth date, nationality, personality, traits and the rest) are filled
         in from each player's person block, or stay None or empty when no block validates.
         The table is read on the first call to `players()`, `contracts()` or `suspensions()`,
-        from one decode pass; later calls to any of them return the same tables. When a blocking
-        check of that pass raises, all three readers raise, except
-        that a failed FM27 suspension check stops only `suspensions()`.
+        from one decode pass; later calls to any of them return the same tables. On FM27
+        retirement manager schema 2, players also carry dates for announced, upcoming
+        retirements. A blocking check of the shared pass raises in all three readers.
+        A failed FM27 suspension check stops only `suspensions()`.
 
         Raises:
             SaveClosedError: The save is closed.
@@ -683,8 +689,9 @@ class Save:
                 raises, since the pass names each ban's competition from that table.
 
         Warns:
-            ReaderCheckWarning: Player records sharing a uid are omitted. On a full-size save,
-                the players, contracts or suspensions decoded may fall outside the checks'
+            ReaderCheckWarning: Unreadable or conflicting retirement dates are omitted.
+                Player records sharing a uid are omitted. On a full-size save, the
+                players, contracts or suspensions decoded may fall outside the checks'
                 bounds, as may the competition table with a name map. Blocking checks raise
                 ReaderCheckError in strict mode.
         """
@@ -3742,6 +3749,24 @@ class Save:
             # Remembered under the suspension key, so `suspensions()` raises it again.
             pass
 
+    def _read_player_retirement_dates(
+        self, clock: datetime.date
+    ) -> tuple[dict[int, tuple[datetime.date, datetime.date]], dict[str, int]]:
+        info = self._info
+        if info.game != "FM27" or info.section_schemas.get(RETIREMENT_SECTION) != RETIREMENT_SCHEMA:
+            return {}, {}
+        try:
+            with self._context.section(RETIREMENT_SECTION) as section:
+                return read_announced_retirements(section, clock, info.file_name)
+        except CorruptSaveError as error:
+            warnings.warn(
+                f"{info.file_name}: could not read player retirement dates ({error})",
+                ReaderCheckWarning,
+                stacklevel=2,
+                skip_file_prefixes=(os.path.dirname(__file__),),
+            )
+            return {}, {"unreadable_retirement_section": 1}
+
     def _decode_player_tables(self) -> _PlayerTables:
         context = self._context
         save_info = context.info
@@ -3753,6 +3778,8 @@ class Save:
             )
         game_db_schema = save_info.section_schemas.get(GAME_DB_SECTION)
         gate_bounds = self._gate_bounds()
+        retirement_dates, retirement_anomalies = self._read_player_retirement_dates(clock)
+        retirement_dates_for = retirement_dates.get
         with context.section(GAME_DB_SECTION) as game_db:
             club_index = context.club_index()
             player_records = context.player_records()
@@ -3868,6 +3895,9 @@ class Save:
                     is_last_record=position == last_position,
                     next_record_ambiguous=next_record_ambiguous,
                     suspension_entries=None if omit_suspensions else suspension_entries,
+                    retirement_dates=retirement_dates_for(
+                        player_records.pindexes[position], (None, None)
+                    ),
                 )
                 history_selectors[player.uid] = history_selector(
                     game_db,
@@ -3892,6 +3922,7 @@ class Save:
                 gate_bounds,
                 game_db_length,
                 omitted=len(player_records.ambiguous_positions),
+                retirement_anomalies=retirement_anomalies,
             ),
             _checks.check_contracts(
                 decoder.contract_decoder.stats(player_count, len(decoded_contracts)),
