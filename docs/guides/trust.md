@@ -21,8 +21,10 @@ fmsave.field_status(fmsave.Player, "attributes.finishing")  # "verified"
 fmsave.field_status(fmsave.Player, "contract.wage")  # "unconfirmed"
 ```
 
-Dots reach into groups. A field with no registered status raises `KeyError`.
-An unconfirmed field needs independent evidence before you treat its meaning as established.
+These are FM26 baseline statuses. For a particular save, use the validation report, which
+accounts for FM27 layout and coverage. Both methods accept dotted field paths and raise
+`KeyError` for a field with no registered status. An unconfirmed field needs independent
+evidence before you treat its meaning as established.
 
 ## Coverage measures presence
 
@@ -80,7 +82,12 @@ with fmsave.open("career.fm") as career_save:
 for reader in report.readers:
     print(reader.reader, reader.status, reader.record_count)
     # "players" "ok" 124310
+
+status = report.field_status(fmsave.Player, "contract.wage")
 ```
+
+Weekly contract wages are verified for matching FM27 player layouts. The same field's
+baseline status is unconfirmed.
 
 Club uid 0 is valid. A club reference is missing when it is `None`, so use `is not None`
 to keep valid references in filters.

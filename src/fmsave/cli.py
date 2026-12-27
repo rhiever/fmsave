@@ -17,6 +17,7 @@ import io
 import json
 import os
 import sys
+import textwrap
 import unicodedata
 import warnings
 from collections.abc import Callable, Generator, Iterable, Sequence
@@ -247,21 +248,43 @@ def _add_save_argument(command_parser: argparse.ArgumentParser) -> None:
     command_parser.add_argument("save_path", metavar="SAVE", help="path to a .fm save file")
 
 
-def _table_argument_help() -> str:
-    """The tables to choose from, and the note each of them carries about its own scopes.
+def _scope_flags(scopes: frozenset[str]) -> list[str]:
+    return [flag for name, flag in _SCOPE_OPTIONS.items() if name in scopes]
 
-    A note belongs to the tables it is true of and is printed beside each of their names. On
-    the shared --club or --competition help it would tell every table what is true of a few of
-    them.
-    """
-    table_notes = [
-        f"{table_name} ({export_table.note})"
-        for table_name, export_table in _EXPORT_TABLES.items()
-        if export_table.note
-    ]
-    listed_tables = ", ".join(_EXPORT_TABLES)
-    noted_tables = f"; {'; '.join(table_notes)}" if table_notes else ""
-    return f"the table to write: {listed_tables}{noted_tables}"
+
+def _export_table_help() -> str:
+    """List accepted scopes and explain table-specific behavior once per shared note."""
+    by_scope: dict[frozenset[str], list[str]] = {}
+    by_note: dict[str, list[str]] = {}
+    for name, table in _EXPORT_TABLES.items():
+        by_scope.setdefault(table.scopes, []).append(name)
+        if table.note:
+            by_note.setdefault(table.note, []).append(name)
+
+    lines = ["Supported table scopes:"]
+    for scopes, tables in by_scope.items():
+        lines.append(f"  {', '.join(_scope_flags(scopes))}:")
+        lines.append(
+            textwrap.fill(
+                ", ".join(tables),
+                width=76,
+                initial_indent="    ",
+                subsequent_indent="    ",
+                break_on_hyphens=False,
+            )
+        )
+    lines.extend(("", "Table notes:"))
+    for note, tables in by_note.items():
+        lines.append(
+            textwrap.fill(
+                f"{', '.join(tables)}: {note}.",
+                width=76,
+                initial_indent="  ",
+                subsequent_indent="    ",
+                break_on_hyphens=False,
+            )
+        )
+    return "\n".join(lines)
 
 
 def _table_name(argument: str) -> str:
@@ -300,8 +323,9 @@ def _build_parser() -> _CommandLineParser:
     export_parser = subcommands.add_parser(
         "export",
         help="write one table of a save as CSV, JSON or JSON Lines",
-        description="Write one table of a save. Choose exactly one scope: --club, "
-        "--managed-club, --competition, --nation or --all.",
+        description="Write one table of a save. Choose one of the table's supported scopes.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_export_table_help(),
     )
     _add_save_argument(export_parser)
     export_parser.add_argument(
@@ -309,7 +333,7 @@ def _build_parser() -> _CommandLineParser:
         metavar="TABLE",
         type=_table_name,
         choices=tuple(_EXPORT_TABLES),
-        help=_table_argument_help(),
+        help="table to write, listed by scope below",
     )
     scope_group = export_parser.add_mutually_exclusive_group(required=True)
     scope_group.add_argument(
@@ -573,7 +597,7 @@ def _chosen_scope(arguments: argparse.Namespace) -> str:
 
 def _scope_offer(scopes: frozenset[str]) -> str:
     """ "use --competition or --all": the scopes a table does take, in the options' own order."""
-    options = [_SCOPE_OPTIONS[scope_name] for scope_name in _SCOPE_OPTIONS if scope_name in scopes]
+    options = _scope_flags(scopes)
     if len(options) == 1:
         return f"use {options[0]}"
     return f"use {', '.join(options[:-1])} or {options[-1]}"

@@ -143,7 +143,7 @@ formats, the flattening rules, and doing the same job from the command line.
 
 ## The rest of the club
 
-The squad is 1 of 31 tables. The same club uid opens the others:
+Use the club UID for staff and finances. Use the current squad's player UIDs for its injuries.
 
 ```python
 with fmsave.open("career.fm") as career_save:
@@ -151,10 +151,15 @@ with fmsave.open("career.fm") as career_save:
 
     staff = career_save.staff().where(club_uid=club_uid)
     finances = career_save.finances().where(club_uid=club_uid)
-    injuries = career_save.injuries().where(club_uid=club_uid)
+    squad_uids = {player.uid for player in career_save.players().where(club_uid=club_uid)}
+    injuries = career_save.injuries().filter(lambda injury: injury.player_uid in squad_uids)
 ```
 
-Club uid 0 is valid; use `is not None` to check whether a club reference resolved.
+This injury query matches the player scope of `fmsave export career.fm injuries --managed-club`.
+Filtering injury rows by `club_uid` selects the club recorded on the injury. Typed injuries
+carry no club reference.
+
+Club UID 0 is valid. Use `is not None` to check whether a club reference resolved.
 
 Use `uid` to join records within a save. To match players, staff, or clubs across careers started
 from the same database, use `unique_id` when available. The game can reuse a deleted person's

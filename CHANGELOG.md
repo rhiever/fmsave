@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-27
+
+### Added
+
+- Include `Player.retirement_announcement_date` and `Player.retirement_date` in player records and exports for announced, upcoming FM27 retirements. Validation reports unreadable retirement data. Refs #213.
+- Look up verification for a saved career with `ValidationReport.field_status()`, using the same dotted paths as `fmsave.field_status()`.
+
+### Changed
+
+- List the supported scopes for each table in the export command's help.
+
+### Fixed
+
+- Restore contract chain entries pickled before the offer status field was added.
+
+Thanks to @KeTam19 for the feature request. Refs #213.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

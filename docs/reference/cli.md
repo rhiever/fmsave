@@ -59,42 +59,11 @@ usage: fmsave export [-h] (--club VALUE | --managed-club |
                      [--competition-names PATH] [-o PATH] [--strict]
                      SAVE TABLE
 
-Write one table of a save. Choose exactly one scope: --club, --managed-club,
---competition, --nation or --all.
+Write one table of a save. Choose one of the table's supported scopes.
 
 positional arguments:
   SAVE                  path to a .fm save file
-  TABLE                 the table to write: players, contracts, suspensions,
-                        clubs, managed-clubs, board-requests, captaincy,
-                        competition-objectives, player-promises, agent-
-                        contract-discussions, pending-contract-renewals,
-                        stages, competitions, nations, fixtures, officials,
-                        league-tables, transfer-windows, transfer-offers,
-                        loan-offers, competition-rules, player-match-stats,
-                        team-match-stats, player-season-stats, player-season-
-                        history, stadiums, finances, sponsorships, facilities,
-                        affiliates, job-vacancies, staff, staff-lists, injury-
-                        types, injuries, training, mentoring, squad-planner,
-                        tactics, set-pieces, selections; board-requests (only
-                        the manager's own club has these, so any other club
-                        returns no rows); player-promises (only the manager's
-                        own club has these, so any other club returns no
-                        rows); competition-rules (a rules block's competition
-                        is read from the table stored after it, so
-                        --competition returns only the blocks that link to
-                        one); player-season-stats (a club or nation scope
-                        keeps its current players, including their rows for
-                        other teams this season); player-season-history (club
-                        and nation scopes select players by current
-                        membership); training (only the manager's own club has
-                        these, so any other club returns no rows); mentoring
-                        (only the manager's own club has these, so any other
-                        club returns no rows); tactics (only the manager's own
-                        club has these, so any other club returns no rows);
-                        set-pieces (only the manager's own club has these, so
-                        any other club returns no rows); selections (only the
-                        manager's own club has these, so any other club
-                        returns no rows)
+  TABLE                 table to write, listed by scope below
 
 options:
   -h, --help            show this help message and exit
@@ -117,6 +86,39 @@ options:
                         which no save stores
   -o, --output PATH     write to this file instead of standard output
   --strict              stop if a reader fails a blocking check
+
+Supported table scopes:
+  --club, --managed-club, --nation, --all:
+    players, contracts, suspensions, clubs, player-season-stats,
+    player-season-history, stadiums, finances, sponsorships, facilities,
+    affiliates, staff, staff-lists, injuries
+  --club, --managed-club, --all:
+    managed-clubs, board-requests, player-promises, training, mentoring,
+    tactics, set-pieces, selections
+  --managed-club:
+    captaincy, competition-objectives, agent-contract-discussions,
+    pending-contract-renewals, transfer-offers, loan-offers
+  --competition, --all:
+    stages, competitions, competition-rules
+  --nation, --all:
+    nations
+  --club, --managed-club, --competition, --nation, --all:
+    fixtures, league-tables, player-match-stats, team-match-stats,
+    job-vacancies
+  --all:
+    officials, transfer-windows, injury-types, squad-planner
+
+Table notes:
+  board-requests, player-promises, training, mentoring, tactics, set-pieces,
+    selections: only the manager's own club has these, so any other club
+    returns no rows.
+  competition-rules: a rules block's competition is read from the table
+    stored after it, so --competition returns only the blocks that link to
+    one.
+  player-season-stats: a club or nation scope keeps its current players,
+    including their rows for other teams this season.
+  player-season-history: club and nation scopes select players by current
+    membership.
 ```
 
 ## fmsave validate

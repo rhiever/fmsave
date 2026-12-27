@@ -34,14 +34,15 @@ pip install "fmsave[pandas]"        # adds Table.to_pandas()
 import fmsave
 
 with fmsave.open("career.fm") as career_save:
-    my_club = career_save.managed_clubs()[0]  # empty when you are between jobs
-    squad = career_save.players().where(club_uid=my_club.club_uid)
-
-    for player in squad.sorted_by(lambda player: player.ability.current, reverse=True)[:5]:
-        print(player.name, player.age, player.ability.current, player.attributes.finishing)
-        # "Alex Example" 24 148 16
-
-    squad.write_csv("squad.csv")
+    managed = career_save.managed_clubs()
+    if managed:
+        squad = career_save.players().where(club_uid=managed[0].club_uid)
+        for player in squad.sorted_by(lambda player: player.ability.current, reverse=True)[:5]:
+            print(player.name, player.age, player.ability.current, player.attributes.finishing)
+            # "Alex Example" 24 148 16
+        squad.write_csv("squad.csv")
+    else:
+        print("This career has no managed club.")
 ```
 
 Or the same thing without writing any Python:

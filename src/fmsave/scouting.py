@@ -104,6 +104,12 @@ class ScoutedPlayer(Player):
 
     scouting_position: str
 
+    def __setstate__(self, state: list[object]) -> None:
+        """Restore older records with a scouting position after the base player fields."""
+        if len(state) == len(_PLAYER_FIELDS) - 1:
+            state = [*state[:-1], None, None, state[-1]]
+        Player.__setstate__(self, state)
+
     @property
     def scouting_score_full(self) -> float | None:
         """The full scouting score, when its inputs are available."""

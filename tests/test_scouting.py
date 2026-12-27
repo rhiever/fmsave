@@ -1,4 +1,4 @@
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -63,3 +63,15 @@ def test_table_adds_exportable_scores_and_keeps_unscored_players(career_save_pat
         fmsave.Player, "name"
     )
     assert fmsave.field_status(fmsave.ScoutedPlayer, "scouting_score_full") == "unconfirmed"
+
+
+def test_old_scouted_player_state_keeps_its_position(career_save_path: Path) -> None:
+    with fmsave.open(career_save_path) as save:
+        scouted = fmsave.scout_players(save.players(), "CB")[0]
+
+    state = [getattr(scouted, entry.name) for entry in fields(scouted)[:-3]]
+    state.append(scouted.scouting_position)
+    restored = object.__new__(fmsave.ScoutedPlayer)
+    restored.__setstate__(state)
+    assert restored == scouted
+    assert export.record_to_dict(restored, json_ready=True)["scouting_position"] == "CB"

@@ -90,6 +90,8 @@ def seed_inputs() -> list[bytes]:
     from tests.test_pending_contract_renewals import marker as pending_renewal_marker
     from tests.test_pending_contract_renewals import terms as pending_renewal_terms
     from tests.test_player_promises import interaction_body, promise_row, promises_path
+    from tests.test_player_retirements import career as retirement_path
+    from tests.test_player_retirements import counted, row
 
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -104,6 +106,7 @@ def seed_inputs() -> list[bytes]:
                 root, (pending_renewal_marker(),), (pending_renewal_terms(),) * 3
             ).read_bytes()
         )
+        seeds.append(retirement_path(root, bytes(12) + counted(row()) + counted()).read_bytes())
     return seeds
 
 

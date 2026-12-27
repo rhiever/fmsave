@@ -80,6 +80,7 @@ a source into the map `fmsave.open` takes.
 ```{eval-rst}
 .. autofunction:: fmsave.validate_save
 .. autoclass:: fmsave.ValidationReport
+   :members: field_status
 .. autoclass:: fmsave.ReaderValidation
 .. autoclass:: fmsave.ReaderCheck
 .. autoclass:: fmsave.GateResult

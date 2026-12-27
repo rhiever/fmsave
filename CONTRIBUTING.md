@@ -74,8 +74,10 @@ Knowledge of the save format may come only from observing your own saves and the
 ## Reporting a wrong value
 
 Use the bug report form, and name the field, such as `Player.contract.end` or the `contract_end`
-column. `fmsave.field_status(fmsave.Player, "contract.end")` tells you whether its meaning is
-verified or unconfirmed. What helps most, in order:
+column. Use `report.field_status(fmsave.Player, "contract.end")` on the result of
+`fmsave.validate_save(save)` to check the field's verification status for that save.
+
+What helps most, in order:
 
 1. **A save sent privately**, the fastest route to a fix. Email a link to the address on
    [the maintainer's GitHub profile](https://github.com/rhiever), or a link shared only with him,

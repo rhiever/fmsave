@@ -529,6 +529,8 @@
         'raw_fatigue',
         'weaker_foot_training',
         'individual_training_intensity',
+        'retirement_announcement_date',
+        'retirement_date',
         'morale',
       ]),
       'PlayerMatchStats': list([

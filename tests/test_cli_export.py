@@ -1585,10 +1585,23 @@ def test_job_vacancies_scoped_to_a_competition_keeps_that_competitions_rows(
     assert [record["club_uid"] for record in records] == [str(NORTHBRIDGE_UID)]
 
 
-def test_the_competition_rules_help_carries_the_note_about_linked_blocks() -> None:
-    help_text = cli._table_argument_help()
-    assert f"competition-rules ({cli._COMPETITION_RULES_NOTE})" in help_text
-    assert "returns only the blocks that link to one" in help_text
+def test_export_help_groups_tables_under_their_supported_scopes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["export", "--help"])
+    output = capsys.readouterr().out
+    groups, notes = output.split("Supported table scopes:\n", 1)[1].split("Table notes:\n", 1)
+    lines = groups.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("  --managed-club:"):
+            assert "pending-contract-renewals" in " ".join(lines[index + 1 : index + 4])
+        if line.startswith("  --all:"):
+            assert "squad-planner" in lines[index + 1]
+    assert "\n  --managed-club:" in groups
+    assert "\n  --all:" in groups
+    assert "returns only the blocks that link to one" in " ".join(notes.split())
+    assert notes.count("only the manager's own club has these") == 1
 
 
 def test_injuries_follow_the_players_current_club(

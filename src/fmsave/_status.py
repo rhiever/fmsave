@@ -158,7 +158,10 @@ def register_field_statuses(
 
 
 def field_status(model_class: type, field_name: str) -> FieldStatus:
-    """Return whether the meaning of a public record field is verified or unconfirmed.
+    """Return the FM26 baseline verification status of a public record field.
+
+    For a particular save, use the field status on its validation report. FM27
+    verification can depend on the build, section schema, and decoded data.
 
     Args:
         model_class: A record class, for example fmsave.SaveInfo.
@@ -168,6 +171,12 @@ def field_status(model_class: type, field_name: str) -> FieldStatus:
         KeyError: The field has no registered status, or a dotted path passes through a field
             that is not a group.
     """
+    owner_class, leaf_name = registered_field_owner(model_class, field_name)
+    return _statuses_by_class[owner_class][leaf_name]
+
+
+def registered_field_owner(model_class: type, field_name: str) -> tuple[type, str]:
+    """Resolve a dotted field path to the class and field that own its status."""
     *group_names, leaf_name = field_name.split(".")
     owner_class = model_class
     for group_name in group_names:
@@ -179,9 +188,8 @@ def field_status(model_class: type, field_name: str) -> FieldStatus:
             )
         owner_class = group_class
     for record_class in owner_class.__mro__:
-        status = _statuses_by_class.get(record_class, {}).get(leaf_name)
-        if status is not None:
-            return status
+        if leaf_name in _statuses_by_class.get(record_class, {}):
+            return record_class, leaf_name
     raise KeyError(f"{model_class.__name__} has no registered status for {field_name!r}")
 
 
