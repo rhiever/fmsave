@@ -3460,14 +3460,20 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
             FM27_27_1_1_BUILD,
             FM27_27_2_0_BUILD,
         )
-        if verified_game_db_fields:
+        verified_training_and_facilities = verified_game_db_fields or (
+            game_db_schema == 4000 and save_info.build == FM27_27_2_1_BUILD
+        )
+        if verified_training_and_facilities:
             for validation in validations:
                 if validation.status != "ok":
                     continue
                 if validation.reader == PLAYERS_READER:
+                    fields = ["individual_training_intensity"]
+                    if verified_game_db_fields:
+                        fields.append("weaker_foot_training")
                     fm27_verified |= {
                         f"Player.{field}"
-                        for field in ("weaker_foot_training", "individual_training_intensity")
+                        for field in fields
                         if validation.coverage.get(field, 0) > 0
                     }
                 elif validation.reader == FACILITIES_READER:
@@ -3524,11 +3530,11 @@ def validate_save(career_save: Save, *, include_staff_candidates: bool = False) 
         ):
             fm27_verified |= {
                 "LoanOffer.status",
-                "LoanOffer.playing_monthly_fee",
-                "LoanOffer.unused_monthly_fee",
                 "LoanOffer.playing_wage_percent",
                 "LoanOffer.unused_wage_percent",
             }
+            if save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD):
+                fm27_verified |= {"LoanOffer.playing_monthly_fee", "LoanOffer.unused_monthly_fee"}
         if verified_game_db_fields and any(
             validation.reader == FACILITIES_READER
             and validation.status == "ok"

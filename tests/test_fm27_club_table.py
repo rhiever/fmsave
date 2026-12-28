@@ -346,14 +346,18 @@ def _secondary_facilities(
     list_length: int = 0,
     extended: bool = False,
     corrupt_calendar: bool = False,
+    modern_variant: bool = False,
     extension_selector: int | None = None,
 ) -> bytes:
     null_date = packed_date(1, 1900)
     calendar = b"".join(packed_date(day, 2032) for day in (21, 59, 79, 116, 172)) + null_date
-    prefix = struct.pack("<IBBBH", club_index, training, 13, 0, list_length)
+    prefix = struct.pack(
+        "<IBBBH", club_index, training, 13, 0xFD if modern_variant else 0, list_length
+    )
     prefix += b"".join(struct.pack("<I", 40 + i) for i in range(list_length))
     prefix += b"\x01" + bytes(5) + struct.pack("<I", 40_000)
-    prefix += calendar + b"\x01" + (bytes(24) if corrupt_calendar else calendar)
+    second_calendar = packed_date(25, 2032) + calendar[4:] if modern_variant else calendar
+    prefix += calendar + b"\x01" + (bytes(24) if corrupt_calendar else second_calendar)
     prefix += struct.pack("<H", 5000) + null_date + b"\x00" + null_date * 2
     prefix += bytes((extended,))
     if extended:
@@ -361,8 +365,13 @@ def _secondary_facilities(
         prefix += struct.pack("<I", repeated) + packed_date(45, 2032) + bytes(11)
     prefix += bytes(47)
     footer = b"\x02" + b"\x01" * 7 + b"\x03" + b"\x01" * 10 + b"\x00" + b"\x01" * 4
-    footer += packed_date(186, 2032) + struct.pack("<II", 40_000, 750)
-    footer += bytes((youth, 12, 9, 0 if extended else 254)) + b"\xff" * 5
+    if modern_variant:
+        footer = b"\x02" + bytes(7) + b"\x03" + bytes(15)
+    footer += (null_date if modern_variant else packed_date(186, 2032)) + struct.pack(
+        "<II", 40_000, 750
+    )
+    grade_suffix = (255, 255, 255) if modern_variant else (12, 9, 0 if extended else 254)
+    footer += bytes((youth, *grade_suffix)) + b"\xff" * 5
     return prefix + footer
 
 
@@ -385,6 +394,12 @@ def _secondary_facilities(
         ("27.2.0+2531741", "compact", (3, 14)),
         ("27.2.0+2531741", "other_schema", (None, None)),
         (PATCH_BUILD, "compact", (None, None)),
+        ("27.2.1+2536568", "compact", (3, 14)),
+        ("27.2.1+2536568", "modern", (3, 14)),
+        ("27.2.1+2536568", "bad_calendar", (None, None)),
+        ("27.2.1+2536568", "out_of_range_youth", (3, None)),
+        ("27.2.1+2536568", "other_schema", (None, None)),
+        ("27.2.0+2531741", "modern", (None, None)),
         (UNKNOWN_BUILD, "compact", (None, None)),
     ],
 )
@@ -397,6 +412,7 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
     unmapped_neighbor[13:18] = b"\xff" * 5
     secondary = {
         "compact": row,
+        "modern": _secondary_facilities(1, 3, 14, modern_variant=True),
         "extended": row,
         "missing": b"",
         "other_club": _secondary_facilities(2, 5, 7),

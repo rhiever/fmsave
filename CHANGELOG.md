@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-28
+
+### Fixed
+
+- Read training and youth facility grades from supported FM27 27.2.1 club records. Refs #138.
+- Restore playing and unused wage percentages for submitted loan offers on the supported FM27 27.2.1 layout. Refs #142.
+- Restore individual training intensity where the player training record is readable on FM27 27.2.1. Refs #151.
+
+Thanks to @stefg27 for help testing. Refs #138, #142, #151.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added

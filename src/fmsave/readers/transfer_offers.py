@@ -11,6 +11,7 @@ from typing import NamedTuple
 from fmsave._errors import ReaderCheckError
 from fmsave._layouts.fm27_27_1_1 import BUILD as FM27_27_1_1_BUILD
 from fmsave._layouts.fm27_27_2_0 import BUILD as FM27_27_2_0_BUILD
+from fmsave._layouts.fm27_27_2_1 import BUILD as FM27_27_2_1_BUILD
 from fmsave._scan import decode_date, read_u16
 from fmsave.models.clubs import Club
 from fmsave.models.common import CodedValue
@@ -109,8 +110,12 @@ class _ManagedOffers[OfferT](NamedTuple):
 
 
 def has_verified_loan_offer_layout(build: str, schema: int | None) -> bool:
-    """Whether the loan status, fees, and wage shares were verified for this layout."""
-    return schema == _LOAN_MONTHLY_FEES_SCHEMA and build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+    """Whether the loan status and wage shares were verified for this layout."""
+    return schema == _LOAN_MONTHLY_FEES_SCHEMA and build in (
+        FM27_27_1_1_BUILD,
+        FM27_27_2_0_BUILD,
+        FM27_27_2_1_BUILD,
+    )
 
 
 def _layout_error(file_name: str, detail: str) -> ReaderCheckError:
