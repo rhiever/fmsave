@@ -14,8 +14,8 @@ a raw number is plainly incomplete.
 The counted FM27 club table also supplies both academy ratings when the club stores them.
 Each academy code keeps its raw value, with labels for the codes matched to screen text.
 A stored FM27 training ground can be joined to its UID in the stadium table.
-Recognized secondary club records in FM27 27.1.1 and 27.2.0 carry Training and Youth Facilities
-scores from 0 to 20 on the game's editor scale.
+Recognized secondary club records in FM27 27.1.1, 27.2.0, and 27.2.1 carry Training and Youth
+Facilities scores from 0 to 20 on the game's editor scale.
 """
 
 from __future__ import annotations

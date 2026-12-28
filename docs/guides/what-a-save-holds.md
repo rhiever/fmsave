@@ -23,7 +23,7 @@ rather than at the players at a particular club. Staff records include names, ab
 and how each person prefers a side to be run.
 
 FM27 player records can include a weaker-foot training assignment. On builds
-`27.1.1+2511875` and `27.2.0+2531741`, `individual_training_intensity` can also report
+`27.1.1+2511875`, `27.2.0+2531741`, and `27.2.1+2536568`, `individual_training_intensity` can report
 `automatic`, `half`, `normal`, or `double`. The setting is `None` when it cannot be determined.
 
 In FM26 and FM27, `Staff.attributes`, `StaffCandidate.attributes`, and staff exports use

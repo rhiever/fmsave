@@ -2687,8 +2687,9 @@ class Save:
                 stadium_uid_by_ordinal,
                 read_fm27_grades=(
                     game_db_schema == 4000
-                    and save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+                    and save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD, FM27_27_2_1_BUILD)
                 ),
+                allow_calendar_variants=save_info.build == FM27_27_2_1_BUILD,
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)
@@ -3800,7 +3801,7 @@ class Save:
                 save_info.file_name,
                 has_individual_training=save_info.game == "FM27" and game_db_schema == 4000,
                 has_verified_training_intensity=(
-                    save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD)
+                    save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD, FM27_27_2_1_BUILD)
                 ),
             )
             suspension_layout = find_layout(

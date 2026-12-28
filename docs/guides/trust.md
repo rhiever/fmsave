@@ -186,10 +186,10 @@ planner in the recognized two-manager layout. It checks both planner owners agai
 their current contracts. Look up the save's team IDs in `Club.teams`. Validation and the
 CLI export use the default planner reader for single-manager careers.
 
-The validation report marks submitted loan status, both monthly fees, and both wage percentages
-verified when the loan reader returns rows on FM27 builds `27.1.1+2511875` and
-`27.2.0+2531741` with a transfer section that includes wage percentages. Other layouts can
-return loan rows with these fields marked unconfirmed.
+When the loan reader returns rows from a schema-36 transfer section, the validation report
+marks submitted loan status and both wage percentages verified on FM27 builds
+`27.1.1+2511875`, `27.2.0+2531741`, and `27.2.1+2536568`. It marks both monthly fees verified
+on 27.1.1 and 27.2.0. Other layouts may return loan rows with unconfirmed fields.
 
 For FM27 builds `27.1.1+2511875` and `27.2.0+2531741` with a supported club database,
 the report marks Corporate Facilities verified when the reader succeeds and returns corporate ratings.

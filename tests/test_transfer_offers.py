@@ -569,6 +569,8 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     [
         ("27.1.1+2511875", 36, "verified", 24_630, 71_900),
         ("27.2.0+2531741", 36, "verified", 24_630, 71_900),
+        ("27.2.1+2536568", 36, "verified", 24_630, 71_900),
+        ("27.2.1+2536568", 35, "unconfirmed", None, None),
         ("27.1.1+2511875", 35, "unconfirmed", None, None),
         ("27.2.0+2531741", 35, "unconfirmed", None, None),
         ("27.0.0+2486695", 36, "unconfirmed", 24_630, 71_900),
@@ -576,6 +578,8 @@ def test_save_joins_and_exports_managed_submitted_loan_offers(
     ids=[
         "verified-27.1.1",
         "verified-27.2.0",
+        "verified-wages-27.2.1",
+        "schema-35-on-27.2.1",
         "schema-35-on-27.1.1",
         "schema-35-on-27.2.0",
         "build-mismatch",
@@ -609,8 +613,9 @@ def test_loan_field_verification_requires_the_observed_build_and_schema(
         report = next(row for row in validation.readers if row.reader == "loan_offers")
         assert (report.status, report.record_count) == ("ok", 1)
         assert validation.field_statuses["LoanOffer.status"] == status
-        assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == status
-        assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == status
+        fee_status = "unconfirmed" if build == "27.2.1+2536568" else status
+        assert validation.field_statuses["LoanOffer.playing_monthly_fee"] == fee_status
+        assert validation.field_statuses["LoanOffer.unused_monthly_fee"] == fee_status
         assert validation.field_statuses["LoanOffer.playing_wage_percent"] == status
         assert validation.field_statuses["LoanOffer.unused_wage_percent"] == status
 

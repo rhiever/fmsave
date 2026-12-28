@@ -31,7 +31,7 @@ from fmsave.readers._common import GAME_DB_SECTION
 from fmsave.readers.clubs import ClubIndex, ClubRecordSpan
 from fmsave.readers.finances import FinanceLayouts, locate_finance_chain, searched_record
 
-# The secondary club record repeats a six-date calendar with a one-byte separator.
+# The secondary club record has two six-date calendars with a one-byte separator.
 _NULL_DATE = b"\x01\x00\x6c\x07"
 _CALENDAR_SEPARATOR = re.compile(_NULL_DATE + b"\x01")
 _DATE_BYTES = 4
@@ -48,7 +48,10 @@ _MAX_GRADE = 20
 _YOUTH_EXTENSION_FLAG = 15
 _YOUTH_EXTENSION_BYTES = 19
 _YOUTH_FLAGS_OFFSET = 63
-_YOUTH_FLAGS = re.compile(rb"[\x01\x02][\x01-\x04]{7}[\x01-\x03][\x01-\x04]{10}\x00\x01{4}")
+_REPEATED_CALENDAR_YOUTH_FLAGS = re.compile(
+    rb"[\x01\x02][\x01-\x04]{7}[\x01-\x03][\x01-\x04]{10}\x00\x01{4}"
+)
+_YOUTH_FLAGS = re.compile(rb"[\x01\x02][\x00-\x04]{7}[\x01-\x03][\x00-\x04]{15}")
 _YOUTH_FLAGS_BYTES = 24
 _YOUTH_PREFIX_BYTES = 12
 _YOUTH_GROUP_BYTES = 9
@@ -60,7 +63,12 @@ def find_facility_layout(game_db_schema: int | None, build: str) -> FacilityByte
 
 
 def _grade_headers(
-    game_db: bytes, floor: int, list_end: int, selector_ceiling: int
+    game_db: bytes,
+    floor: int,
+    list_end: int,
+    selector_ceiling: int,
+    *,
+    allow_calendar_variants: bool,
 ) -> list[tuple[int, int]]:
     """Possible secondary row starts whose counted list ends just before the calendar."""
     last_header = list_end - _GRADE_HEADER_BYTES
@@ -73,7 +81,12 @@ def _grade_headers(
         # The high count byte is zero under this reader's count bound.
         if game_db[start + 7] != count or game_db[start + 8] != 0:
             continue
-        if game_db[start + 6] != 0 or max(game_db[start + 4], game_db[start + 5]) > _MAX_GRADE:
+        # The signed byte can be nonzero. Keep a conservative signature for the
+        # backward search, which can otherwise find a list count inside a record.
+        adjustment = game_db[start + 6]
+        if 20 < adjustment < 236 if allow_calendar_variants else adjustment != 0:
+            continue
+        if max(game_db[start + 4], game_db[start + 5]) > _MAX_GRADE:
             continue
         selector = read_u32(game_db, start)
         if selector < selector_ceiling:
@@ -81,23 +94,50 @@ def _grade_headers(
     return found
 
 
-def _youth_grade(game_db: bytes, calendar_end: int, flag: int, limit: int) -> int | None:
+def _valid_calendar(game_db: bytes, start: int) -> bool:
+    if decode_date(game_db, start) is None:
+        return False
+    return all(
+        game_db.startswith(_NULL_DATE, at) or decode_date(game_db, at) is not None
+        for at in range(start + _DATE_BYTES, start + _CALENDAR_BYTES, _DATE_BYTES)
+    )
+
+
+def _youth_grade(
+    game_db: bytes, calendar_end: int, flag: int, limit: int, *, allow_calendar_variants: bool
+) -> int | None:
     flags = calendar_end + _YOUTH_FLAGS_OFFSET + flag * _YOUTH_EXTENSION_BYTES
     date_at = flags + _YOUTH_FLAGS_BYTES
     grade_at = date_at + _YOUTH_PREFIX_BYTES
     if grade_at + _YOUTH_GROUP_BYTES > limit:
         return None
-    if not _YOUTH_FLAGS.fullmatch(game_db, flags, date_at) or decode_date(game_db, date_at) is None:
+    flag_pattern = _YOUTH_FLAGS if allow_calendar_variants else _REPEATED_CALENDAR_YOUTH_FLAGS
+    if not flag_pattern.fullmatch(game_db, flags, date_at):
         return None
-    if max(game_db[grade_at : grade_at + 3]) > _MAX_GRADE:
+    if decode_date(game_db, date_at) is None and not (
+        allow_calendar_variants and game_db.startswith(_NULL_DATE, date_at)
+    ):
         return None
-    if game_db[grade_at + 3] not in (0, 254) or not game_db.startswith(b"\xff" * 5, grade_at + 4):
+    grade, coaching, recruitment, marker = game_db[grade_at : grade_at + 4]
+    if allow_calendar_variants:
+        if any(value > _MAX_GRADE and value != 255 for value in (coaching, recruitment)):
+            return None
+        if marker > 9 and marker not in (254, 255):
+            return None
+    elif max(coaching, recruitment) > _MAX_GRADE or marker not in (0, 254):
         return None
-    return game_db[grade_at]
+    if grade > _MAX_GRADE or not game_db.startswith(b"\xff" * 5, grade_at + 4):
+        return None
+    return grade
 
 
 def _secondary_club_grades(
-    game_db: bytes, club_index: ClubIndex, floor: int, selector_ceiling: int
+    game_db: bytes,
+    club_index: ClubIndex,
+    floor: int,
+    selector_ceiling: int,
+    *,
+    allow_calendar_variants: bool,
 ) -> dict[int, tuple[int, int | None]]:
     """Resolve unique secondary records to UIDs through their primary club ordinals."""
     club_uids = club_index.uid_by_club_index
@@ -109,17 +149,23 @@ def _secondary_club_grades(
         if calendar_end > len(game_db):
             break
         first_calendar = second_calendar - 1 - _CALENDAR_BYTES
-        if game_db[first_calendar : second_calendar - 1] != game_db[second_calendar:calendar_end]:
-            continue
         headers = _grade_headers(
-            game_db, floor, first_calendar - _POST_LIST_HEADER_BYTES, selector_ceiling
+            game_db,
+            floor,
+            first_calendar - _POST_LIST_HEADER_BYTES,
+            selector_ceiling,
+            allow_calendar_variants=allow_calendar_variants,
         )
-        if not headers or decode_date(game_db, first_calendar) is None:
+        if not headers or not _valid_calendar(game_db, first_calendar):
             continue
-        if any(
-            not game_db.startswith(_NULL_DATE, at) and decode_date(game_db, at) is None
-            for at in range(first_calendar + _DATE_BYTES, marker.start(), _DATE_BYTES)
-        ):
+        if allow_calendar_variants:
+            calendars_match = _valid_calendar(game_db, second_calendar)
+        else:
+            calendars_match = (
+                game_db[first_calendar : second_calendar - 1]
+                == game_db[second_calendar:calendar_end]
+            )
+        if not calendars_match:
             continue
         for start, selector in headers:
             # An unresolved neighbor still bounds the preceding row.
@@ -148,7 +194,11 @@ def _secondary_club_grades(
             continue
         ratings[club_uids[selector]] = (
             game_db[start + _SELECTOR_BYTES],
-            _youth_grade(game_db, calendar_end, flag, limit) if flag in (0, 1) else None,
+            _youth_grade(
+                game_db, calendar_end, flag, limit, allow_calendar_variants=allow_calendar_variants
+            )
+            if flag in (0, 1)
+            else None,
         )
     return ratings
 
@@ -163,6 +213,7 @@ def read_club_facilities(
     stadium_uid_by_ordinal: Mapping[int, int] | None = None,
     *,
     read_fm27_grades: bool = False,
+    allow_calendar_variants: bool = False,
 ) -> tuple[tuple[ClubFacilities, ...], FacilityStats]:
     """Facilities ratings in club index order, with what the pass counted.
 
@@ -192,6 +243,7 @@ def read_club_facilities(
             club_index,
             record_spans[-1].record_end,
             club_index.table_layout.count_range[1],
+            allow_calendar_variants=allow_calendar_variants,
         )
     rows: list[ClubFacilities] = []
     clubs_with_series = 0
