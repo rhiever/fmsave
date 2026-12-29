@@ -4,6 +4,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-29
+
+### Fixed
+
+- Recover more training and youth facility grades on FM27 27.2.0 and 27.2.1. Label Fairly Basic and Excellent Youth Recruitment ratings. Refs #138.
+- List FM27 27.2.1 support for loan wage percentages in the API and export documentation. Refs #142.
+- Match the FM27 27.2.1 Performance screen for current-season goalkeeper expected goals prevented (xGP) and xGP per 90. Refs #63.
+
+### Changed
+
+- Return `None` for both current-season goalkeeper xGP fields on FM27 27.2.1 when all 3 xG indicators are 0. Refs #63.
+
+Thanks to @JR-4B3 for the reports and @stefg27 for help testing. Refs #63, #138, #142.
+
 ## [0.26.1] - 2026-12-28
 
 ### Fixed

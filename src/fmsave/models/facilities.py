@@ -108,6 +108,7 @@ class YouthRecruitment(IntEnum):
     """The club's Youth Recruitment rating as shown in Facilities."""
 
     UNKNOWN = -1
+    FAIRLY_BASIC = 8
     ABOVE_AVERAGE = 12
     GOOD = 15
     EXCELLENT = 18
@@ -119,7 +120,7 @@ class YouthRecruitment(IntEnum):
             return cls.ABOVE_AVERAGE
         if value == 16:
             return cls.GOOD
-        if value == 19:
+        if value in (17, 19):
             return cls.EXCELLENT
         return None
 

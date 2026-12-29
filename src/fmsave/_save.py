@@ -1591,9 +1591,9 @@ class Save:
 
         The table gives the player, the borrowing and lending teams, and the status for bids
         awaiting a response. With `transfer_man` schema 36, it includes the playing and unused
-        monthly fees in the save's base currency. FM27 builds 27.1.1+2511875 and 27.2.0+2531741
-        with schema 36 also return the playing and unused wage percentages. The table shares a
-        decode with `transfer_offers()`.
+        monthly fees in the save's base currency. FM27 builds 27.1.1+2511875, 27.2.0+2531741,
+        and 27.2.1+2536568 with schema 36 also return the playing and unused wage percentages.
+        The table shares a decode with `transfer_offers()`.
         A career with no matching bids returns an empty table.
 
         Raises:
@@ -2632,7 +2632,7 @@ class Save:
         value as UNKNOWN. Missing ratings are None. `training_stadium_uid` joins the FM27
         Training Stadium to `stadiums()` and is None when the ground is unavailable.
         `training_facilities` and `youth_facilities` are editor scores from 0 to 20 on FM27
-        27.1.1 and 27.2.0 when the club's rating can be identified. Missing grades are None.
+        27.1.1, 27.2.0, and 27.2.1 when the club's rating can be identified. Missing grades are None.
 
         The table is read on the first call; later calls return the same table.
 
@@ -2689,7 +2689,7 @@ class Save:
                     game_db_schema == 4000
                     and save_info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD, FM27_27_2_1_BUILD)
                 ),
-                allow_calendar_variants=save_info.build == FM27_27_2_1_BUILD,
+                allow_calendar_variants=save_info.build in (FM27_27_2_0_BUILD, FM27_27_2_1_BUILD),
             )
             game_db_length = len(game_db)
         facility_check = _checks.check_facilities(facility_stats, gate_bounds, game_db_length)

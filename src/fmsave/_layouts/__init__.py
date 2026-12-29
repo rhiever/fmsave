@@ -1462,6 +1462,7 @@ class SeasonStatsLayout:
     unsupported_fields: tuple[str, ...] = ()
     require_unique_keys: bool = False
     goalkeeper_penalty_counts: bool = False
+    goalkeeper_xg_offsets: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
