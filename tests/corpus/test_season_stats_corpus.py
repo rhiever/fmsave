@@ -58,6 +58,12 @@ def count(field_name: str) -> Callable[[PlayerSeasonStats], float]:
     return lambda row: number(row, field_name)
 
 
+def expected_goals_prevented(row: PlayerSeasonStats) -> float:
+    value = row.expected_goals_prevented
+    assert value is not None
+    return round(value, 2)
+
+
 def save_ratio(row: PlayerSeasonStats) -> float:
     return round(number(row, "save_percent"))
 
@@ -89,7 +95,7 @@ SQUAD_COLUMNS: dict[
     "Cr C": (count("crosses_completed"), as_number),
     "Cr A": (count("crosses_attempted"), as_number),
     "Sv %": (save_ratio, as_number),
-    "xGP": (lambda row: round(row.expected_goals_prevented, 2), as_number),
+    "xGP": (expected_goals_prevented, as_number),
     "PsP": (count("progressive_passes"), as_number),
     "Ps C": (count("passes_completed"), as_number),
     "Pas A": (count("passes_attempted"), as_number),

@@ -106,7 +106,9 @@ def find_season_stats_layout(build: str) -> SeasonStatsLayout:
     """Look up the season-statistics layout for a build, falling back to the known build."""
     layout = find_layout(SeasonStatsLayout, SPAN_REGION, None, build).layout
     if build == FM27_27_2_1_BUILD:
-        return dataclasses.replace(layout, goalkeeper_penalty_counts=True)
+        return dataclasses.replace(
+            layout, goalkeeper_penalty_counts=True, goalkeeper_xg_offsets=(57, 71)
+        )
     return layout
 
 
@@ -251,6 +253,8 @@ _ROW_FIELDS = tuple(
     if not field.kw_only or field.name == "minutes_since_last_goal"
 )[len(("player_uid", "player_name", "kind", "team_id")) + len(_NO_CLUB) :]
 
+_GOALS_ALLOWED_POSITION = _ROW_FIELDS.index("goals_allowed")
+_XGP_POSITION = _ROW_FIELDS.index("expected_goals_prevented")
 _GOALS_POSITION = _ROW_FIELDS.index("goals")
 _TACKLES_ATTEMPTED_POSITION = _ROW_FIELDS.index("tackles_attempted")
 _TACKLES_COMPLETED_POSITION = _ROW_FIELDS.index("tackles_completed")
@@ -353,6 +357,21 @@ def _decode(values: tuple[int, ...], line_reader: _LineReader, rating_scale: int
     return decoded
 
 
+def _keeper_xgp(
+    body: bytes, line: int, offsets: tuple[int, int], decoded: list[object]
+) -> float | None:
+    """Match the FM27 Performance screen even when the input is zero on a detailed row."""
+    conceded_offset, performance_offset = offsets
+    performance_xg = _U16.unpack_from(body, line + performance_offset)[0]
+    if (
+        not performance_xg
+        and not decoded[_XGP_POSITION]
+        and not _U16.unpack_from(body, line + conceded_offset)[0]
+    ):
+        return None
+    return (performance_xg - 100 * cast(int, decoded[_GOALS_ALLOWED_POSITION])) / 100
+
+
 def _club_fields(
     team_id: int | None,
     team_to_club: Mapping[int, tuple[int, int]],
@@ -452,6 +471,10 @@ def build_season_stats(
                     teams_resolved += club_uid is not None
                     kind = slot_kinds[slot]
                     decoded = _decode(raw, line_reader, rating_scale)
+                    if player.goalkeeper and layout.goalkeeper_xg_offsets is not None:
+                        decoded[_XGP_POSITION] = _keeper_xgp(
+                            body, line, layout.goalkeeper_xg_offsets, decoded
+                        )
                     penalties_faced = penalties_saved = None
                     if player.goalkeeper and layout.goalkeeper_penalty_counts:
                         penalties_faced = cast(int, decoded[_TACKLES_ATTEMPTED_POSITION])

@@ -167,13 +167,14 @@ def _secondary_club_grades(
             )
         if not calendars_match:
             continue
-        for start, selector in headers:
-            # An unresolved neighbor still bounds the preceding row.
-            starts.append(start)
-            if selector in club_uids:
-                rows[selector] = (
-                    (start, calendar_end) if len(headers) == 1 and selector not in rows else None
-                )
+        # Ambiguous headers still bound the preceding row. They cannot claim a club
+        # or rule out that club's independently matched row.
+        starts.extend(start for start, _ in headers)
+        if len(headers) != 1:
+            continue
+        ((start, selector),) = headers
+        if selector in club_uids:
+            rows[selector] = None if selector in rows else (start, calendar_end)
 
     starts.sort()
     ratings: dict[int, tuple[int, int | None]] = {}

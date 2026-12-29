@@ -142,8 +142,9 @@ class PlayerSeasonStats:
         saves_tipped: Saves tipped. None for an outfield player.
         shots_on_target_faced: Shots on target faced as goalkeeper; None for an outfield player
             (unconfirmed).
-        expected_goals_prevented: Expected goals prevented (xGP) as stored (unconfirmed).
-            The FM27 Performance screen can show a different per-90 value.
+        expected_goals_prevented: Expected goals prevented (xGP). Current FM27 27.2.1 goalkeeper rows
+            use the Performance screen calculation and return `None` when xG detail appears
+            missing. Other rows use the saved value (unconfirmed).
         penalties_faced: Penalties faced by a goalkeeper on the FM27 27.2.1 current-season layout
             (unconfirmed).
         penalties_saved: Penalties saved by a goalkeeper on the FM27 27.2.1 current-season layout
@@ -217,7 +218,7 @@ class PlayerSeasonStats:
     saves_parried: int | None
     saves_tipped: int | None
     shots_on_target_faced: int | None
-    expected_goals_prevented: float
+    expected_goals_prevented: float | None
     minutes_since_last_goal: int | None = field(default=None, kw_only=True)
     penalties_faced: int | None = field(default=None, kw_only=True)
     penalties_saved: int | None = field(default=None, kw_only=True)

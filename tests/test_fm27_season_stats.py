@@ -139,6 +139,58 @@ def test_current_fm27_clearances_are_read_for_both_roles(build: str) -> None:
 
 
 @pytest.mark.parametrize("build", (UPDATE_2_HOTFIX_BUILD, UPDATE_2_BUILD, UNREGISTERED_BUILD))
+def test_goalkeeper_expected_goals_prevented_on_performance_screen(build: str) -> None:
+    layout = find_season_stats_layout(build)
+    line = bytearray(
+        as_extended_line(
+            stat_line(
+                starts=2, minutes=180, goals_allowed=3, word_71=425, expected_goals_prevented=-0.5
+            )
+        )
+    )
+    struct.pack_into("<H", line, 57, 250)
+    zero = as_extended_line(
+        stat_line(starts=1, minutes=90, goals_allowed=2, expected_goals_prevented=-0.25)
+    )
+    missing = as_extended_line(stat_line(starts=1, minutes=90, goals_allowed=2))
+    other_detail = bytearray(missing)
+    struct.pack_into("<H", other_detail, 57, 200)
+    body = season_stats_body(
+        [
+            ExampleRecord(
+                key=12,
+                own_slots=(None, bytes(line), zero, missing, bytes(other_detail)) + (None,) * 3,
+            ),
+            ExampleRecord(key=13, own_slots=(None, bytes(line)) + (None,) * 6),
+        ]
+    )
+    walk = walk_season_stats(body, layout, "example.bin")
+    players = {
+        11: SeasonPlayer(900001, "Alex Example", 70001, True),
+        12: SeasonPlayer(900002, "Sam Example", 70001, False),
+    }
+    (keeper, detailed, unavailable, other, outfield), _ = build_season_stats(
+        walk, body, players, {}, {}, layout
+    )
+    assert outfield.open_play_crosses_completed == 425
+    assert outfield.expected_goals_prevented == -0.5
+    if build == UPDATE_2_HOTFIX_BUILD:
+        assert keeper.expected_goals_prevented == 1.25
+        assert keeper.expected_goals_prevented_per_90 == 0.625
+        assert detailed.expected_goals_prevented == -2.0
+        assert detailed.expected_goals_prevented_per_90 == -2.0
+        assert other.expected_goals_prevented == -2.0
+        assert unavailable.expected_goals_prevented is None
+        assert (
+            record_to_dict(unavailable, json_ready=True)["expected_goals_prevented_per_90"] is None
+        )
+    else:
+        assert keeper.expected_goals_prevented == -0.5
+        assert detailed.expected_goals_prevented == -0.25
+        assert unavailable.expected_goals_prevented == 0.0
+
+
+@pytest.mark.parametrize("build", (UPDATE_2_HOTFIX_BUILD, UPDATE_2_BUILD, UNREGISTERED_BUILD))
 def test_current_goalkeeper_penalties_are_distinct_from_outfield_tackles(build: str) -> None:
     layout = find_season_stats_layout(build)
     line = as_extended_line(

@@ -104,8 +104,14 @@ For player match histories, `position_code` keeps the full stored mask. See
 The `cup` row combines domestic cup competitions that the player screen may list separately.
 In FM27, fmsave returns the saved xG and xA and calculates average rating from the saved rating
 total and rated appearances. The player screen can show slightly different overall xG and xA
-totals. The FM27 Performance screen can also show a different expected goals prevented per 90
-from the rate calculated from the saved value.
+totals.
+
+For current-season goalkeepers on FM27 27.2.1, fmsave subtracts goals allowed from the xG
+used by the Performance screen. An xG of 0 still counts when the row shows other xG detail.
+If all xG indicators for the goalkeeper are 0, fmsave leaves
+`expected_goals_prevented` and `expected_goals_prevented_per_90` blank. This can happen
+when the goalkeeper faces no shots or the competition lacks detailed stats. Other builds
+and archived rows use the saved value, which can give a different rate.
 
 FM27 current-season rows include goalkeeper clearances and pressures attempted (`Pres A`) and
 completed (`Pres C`). Goalkeeper clearances and average ratings matched the Performance screen
