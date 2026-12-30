@@ -407,6 +407,11 @@ def _secondary_facilities(
         ("27.2.0+2531741", "multi_header", (None, None)),
         ("27.2.0+2531741", "multi_header_before", (3, 14)),
         ("27.2.0+2531741", "multi_header_after", (3, 14)),
+        ("27.2.0+2531741", "header_outside_club_table", (6, 11)),
+        ("27.2.0+2531741", "header_without_matching_youth", (None, None)),
+        ("27.2.1+2536568", "header_with_unset_youth", (None, None)),
+        ("27.2.1+2536568", "header_inside_selector_list", (6, 11)),
+        ("27.2.1+2536568", "header_duplicate_existing_club", (3, 14)),
         (LATEST_BUILD, "modern", (None, None)),
         (UNKNOWN_BUILD, "compact", (None, None)),
     ],
@@ -420,6 +425,10 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
     unmapped_neighbor[13:18] = b"\xff" * 5
     # An alternate list count makes a second club header end at the same calendar.
     multi_header = struct.pack("<IBBBH3x", 1, 0, 0, 7, 3) + _secondary_facilities(2, 5, 7)
+    outside_header = struct.pack("<IBBBH3x", 70_000, 5, 5, 0, 3)
+    compact_collision = outside_header + _secondary_facilities(1, 6, 11)
+    extended_collision = bytearray(_secondary_facilities(1, 6, 11, list_length=4, extended=True))
+    struct.pack_into("<IBBBH", extended_collision, 12, 70_000, 5, 5, 0, 1)
     secondary = {
         "compact": row,
         "modern": _secondary_facilities(1, 3, 14, modern_variant=True),
@@ -430,6 +439,12 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
         "multi_header": multi_header,
         "multi_header_before": multi_header + row,
         "multi_header_after": row + multi_header,
+        "header_outside_club_table": compact_collision,
+        "header_without_matching_youth": compact_collision,
+        "header_with_unset_youth": outside_header
+        + _secondary_facilities(1, 6, 11, modern_variant=True),
+        "header_inside_selector_list": bytes(extended_collision),
+        "header_duplicate_existing_club": row + compact_collision,
         "bad_calendar": _secondary_facilities(1, 3, 14, corrupt_calendar=True),
         "different_extension_owner": _secondary_facilities(
             1, 3, 14, extended=True, extension_selector=2
@@ -442,7 +457,9 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
         "out_of_range_youth": _secondary_facilities(1, 3, 255),
         "other_schema": row,
     }[variant]
-    game_db = _club_table(FINANCE_EXTENSION) + bytes(250) + secondary
+    primary_youth = {"header_without_matching_youth": (9, 8), "header_with_unset_youth": (255, 255)}
+    primary_youth = primary_youth.get(variant, (12, 9))
+    game_db = _club_table(FINANCE_EXTENSION, youth_ratings=primary_youth) + bytes(250) + secondary
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
     path = fm27_fragment(
         tmp_path,
