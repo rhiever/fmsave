@@ -104,7 +104,13 @@ def _valid_calendar(game_db: bytes, start: int) -> bool:
 
 
 def _youth_grade(
-    game_db: bytes, calendar_end: int, flag: int, limit: int, *, allow_calendar_variants: bool
+    game_db: bytes,
+    calendar_end: int,
+    flag: int,
+    limit: int,
+    *,
+    allow_calendar_variants: bool,
+    expected_youth_ratings: tuple[int, int] | None = None,
 ) -> int | None:
     flags = calendar_end + _YOUTH_FLAGS_OFFSET + flag * _YOUTH_EXTENSION_BYTES
     date_at = flags + _YOUTH_FLAGS_BYTES
@@ -119,6 +125,8 @@ def _youth_grade(
     ):
         return None
     grade, coaching, recruitment, marker = game_db[grade_at : grade_at + 4]
+    if expected_youth_ratings is not None and (coaching, recruitment) != expected_youth_ratings:
+        return None
     if allow_calendar_variants:
         if any(value > _MAX_GRADE and value != 255 for value in (coaching, recruitment)):
             return None
@@ -142,7 +150,9 @@ def _secondary_club_grades(
     """Resolve unique secondary records to UIDs through their primary club ordinals."""
     club_uids = club_index.uid_by_club_index
     rows: dict[int, tuple[int, int] | None] = {}
-    starts: list[int] = []
+    rows_with_extra_headers: dict[int, tuple[int, int] | None] = {}
+    starts: list[tuple[int, int]] = []
+    club_count = club_index.table_row_count if allow_calendar_variants else None
     for marker in _CALENDAR_SEPARATOR.finditer(game_db, floor + _CALENDAR_BYTES - _DATE_BYTES):
         second_calendar = marker.end()
         calendar_end = second_calendar + _CALENDAR_BYTES
@@ -167,23 +177,37 @@ def _secondary_club_grades(
             )
         if not calendars_match:
             continue
-        # Ambiguous headers still bound the preceding row. They cannot claim a club
-        # or rule out that club's independently matched row.
-        starts.extend(start for start, _ in headers)
+        # Keep every possible start as a boundary for other calendars, including
+        # rows whose owner we cannot identify.
+        starts.extend((start, calendar_end) for start, _ in headers)
+        target_rows = rows
         if len(headers) != 1:
-            continue
+            if club_count is None:
+                continue
+            headers = [header for header in headers if header[1] < club_count]
+            if len(headers) != 1:
+                continue
+            target_rows = rows_with_extra_headers
         ((start, selector),) = headers
         if selector in club_uids:
-            rows[selector] = None if selector in rows else (start, calendar_end)
+            target_rows[selector] = None if selector in target_rows else (start, calendar_end)
 
     starts.sort()
+    primary_youth_ratings = (
+        {span.club_uid: span.youth_ratings for span in club_index.record_spans}
+        if rows_with_extra_headers
+        else {}
+    )
     ratings: dict[int, tuple[int, int | None]] = {}
-    for selector, row in rows.items():
+    # A candidate recovered from a collision cannot replace an independently matched row.
+    for selector, row in (rows_with_extra_headers | rows).items():
         if row is None:
             continue
         start, calendar_end = row
-        next_row = bisect_right(starts, start)
-        limit = starts[next_row] if next_row < len(starts) else len(game_db)
+        next_row = bisect_right(starts, (start, len(game_db)))
+        while next_row < len(starts) and starts[next_row][1] == calendar_end:
+            next_row += 1
+        limit = starts[next_row][0] if next_row < len(starts) else len(game_db)
         if calendar_end > limit:
             continue
         # A present extension must carry a complete matching club ordinal.
@@ -193,14 +217,28 @@ def _secondary_club_grades(
             extension + 1 + _SELECTOR_BYTES > limit or read_u32(game_db, extension + 1) != selector
         ):
             continue
-        ratings[club_uids[selector]] = (
-            game_db[start + _SELECTOR_BYTES],
+        uid = club_uids[selector]
+        needs_corroboration = selector not in rows
+        expected_youth_ratings = primary_youth_ratings.get(uid) if needs_corroboration else None
+        if needs_corroboration and (
+            expected_youth_ratings is None or max(expected_youth_ratings) > _MAX_GRADE
+        ):
+            continue
+        youth_grade = (
             _youth_grade(
-                game_db, calendar_end, flag, limit, allow_calendar_variants=allow_calendar_variants
+                game_db,
+                calendar_end,
+                flag,
+                limit,
+                allow_calendar_variants=allow_calendar_variants,
+                expected_youth_ratings=expected_youth_ratings,
             )
             if flag in (0, 1)
-            else None,
+            else None
         )
+        if needs_corroboration and youth_grade is None:
+            continue
+        ratings[uid] = (game_db[start + _SELECTOR_BYTES], youth_grade)
     return ratings
 
 
