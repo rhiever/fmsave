@@ -139,6 +139,17 @@ def _youth_grade(
     return grade
 
 
+def _extension_flag(game_db: bytes, calendar_end: int, limit: int, selector: int) -> int | None:
+    # A present extension must carry a complete matching club ordinal.
+    extension = calendar_end + _YOUTH_EXTENSION_FLAG
+    flag = game_db[extension] if extension < limit else -1
+    if flag == 1 and (
+        extension + 1 + _SELECTOR_BYTES > limit or read_u32(game_db, extension + 1) != selector
+    ):
+        return None
+    return flag
+
+
 def _secondary_club_grades(
     game_db: bytes,
     club_index: ClubIndex,
@@ -153,6 +164,9 @@ def _secondary_club_grades(
     rows_with_extra_headers: dict[int, tuple[int, int] | None] = {}
     starts: list[tuple[int, int]] = []
     club_count = club_index.table_row_count if allow_calendar_variants else None
+    consecutive_rows: dict[int, tuple[int, int] | None] = {}
+    previous: tuple[int, int] | None = None
+    overlapping: set[int] = set()
     for marker in _CALENDAR_SEPARATOR.finditer(game_db, floor + _CALENDAR_BYTES - _DATE_BYTES):
         second_calendar = marker.end()
         calendar_end = second_calendar + _CALENDAR_BYTES
@@ -177,6 +191,8 @@ def _secondary_club_grades(
             )
         if not calendars_match:
             continue
+        prior = previous
+        previous = (headers[0][1], calendar_end) if len(headers) == 1 else None
         # Keep every possible start as a boundary for other calendars, including
         # rows whose owner we cannot identify.
         starts.extend((start, calendar_end) for start, _ in headers)
@@ -184,10 +200,22 @@ def _secondary_club_grades(
         if len(headers) != 1:
             if club_count is None:
                 continue
+            target_rows = rows_with_extra_headers
             headers = [header for header in headers if header[1] < club_count]
             if len(headers) != 1:
-                continue
-            target_rows = rows_with_extra_headers
+                # Long lists can reach back into the preceding club. Only use
+                # the next ordinal after a single header, with no competing
+                # forward ordinal. An independent row still takes precedence.
+                if prior is None:
+                    continue
+                ordinal, end = prior
+                forward = [(p, k) for p, k in headers if p >= end and k > ordinal]
+                if len(forward) != 1 or forward[0][1] != ordinal + 1:
+                    continue
+                if all(p < end or k == ordinal + 1 for p, k in headers):
+                    overlapping.add(calendar_end)
+                headers = forward
+                target_rows = consecutive_rows
         ((start, selector),) = headers
         if selector in club_uids:
             target_rows[selector] = None if selector in target_rows else (start, calendar_end)
@@ -195,12 +223,13 @@ def _secondary_club_grades(
     starts.sort()
     primary_youth_ratings = (
         {span.club_uid: span.youth_ratings for span in club_index.record_spans}
-        if rows_with_extra_headers
+        if rows_with_extra_headers or consecutive_rows
         else {}
     )
     ratings: dict[int, tuple[int, int | None]] = {}
     # A candidate recovered from a collision cannot replace an independently matched row.
-    for selector, row in (rows_with_extra_headers | rows).items():
+    candidates: dict[int, tuple[int, int, int, int]] = {}
+    for selector, row in (consecutive_rows | rows_with_extra_headers | rows).items():
         if row is None:
             continue
         start, calendar_end = row
@@ -210,15 +239,41 @@ def _secondary_club_grades(
         limit = starts[next_row][0] if next_row < len(starts) else len(game_db)
         if calendar_end > limit:
             continue
-        # A present extension must carry a complete matching club ordinal.
-        extension = calendar_end + _YOUTH_EXTENSION_FLAG
-        flag = game_db[extension] if extension < limit else -1
-        if flag == 1 and (
-            extension + 1 + _SELECTOR_BYTES > limit or read_u32(game_db, extension + 1) != selector
-        ):
+        flag = _extension_flag(game_db, calendar_end, limit, selector)
+        if flag is None:
             continue
+        candidates[selector] = (start, calendar_end, flag, limit)
+
+    # Only independent neighbors that passed boundary and ownership checks can
+    # disambiguate an overlapping header.
+    for selector, (start, calendar_end, flag, limit) in candidates.items():
         uid = club_uids[selector]
         needs_corroboration = selector not in rows
+        if (
+            selector in consecutive_rows
+            and selector not in rows_with_extra_headers
+            and selector not in rows
+        ):
+            # An alternative start can cut the preceding row short. Check its
+            # extension up to this start and reject duplicate ordinals.
+            preceding = rows.get(selector - 1)
+            if (
+                preceding is None
+                or _extension_flag(game_db, preceding[1], start, selector - 1) is None
+            ):
+                continue
+        # When every alternative overlaps the preceding calendar, consecutive
+        # independent neighbors can establish ownership even if the ratings
+        # differ between tables. Still require a complete youth group.
+        following = candidates.get(selector + 1)
+        bracketed = (
+            calendar_end in overlapping
+            and selector - 1 in rows
+            and selector - 1 in candidates
+            and selector + 1 in rows
+            and following is not None
+            and following[0] == limit
+        )
         expected_youth_ratings = primary_youth_ratings.get(uid) if needs_corroboration else None
         if needs_corroboration and (
             expected_youth_ratings is None or max(expected_youth_ratings) > _MAX_GRADE
@@ -231,7 +286,7 @@ def _secondary_club_grades(
                 flag,
                 limit,
                 allow_calendar_variants=allow_calendar_variants,
-                expected_youth_ratings=expected_youth_ratings,
+                expected_youth_ratings=None if bracketed else expected_youth_ratings,
             )
             if flag in (0, 1)
             else None

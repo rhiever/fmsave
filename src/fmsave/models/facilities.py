@@ -87,6 +87,7 @@ class AcademyCoaching(IntEnum):
     """The club's Academy Coaching rating as shown in Facilities."""
 
     UNKNOWN = -1
+    BASIC = 1
     AVERAGE = 9
     ADEQUATE = 11
     GOOD = 14
@@ -95,11 +96,13 @@ class AcademyCoaching(IntEnum):
 
     @classmethod
     def _missing_(cls, value: object) -> AcademyCoaching | None:
+        if value == 8:
+            return cls.AVERAGE
         if value in (12, 13):
             return cls.ADEQUATE
         if value in (15, 16):
             return cls.GOOD
-        if value == 18:
+        if value in (18, 19):
             return cls.EXCELLENT
         return None
 
@@ -108,6 +111,7 @@ class YouthRecruitment(IntEnum):
     """The club's Youth Recruitment rating as shown in Facilities."""
 
     UNKNOWN = -1
+    LIMITED = 1
     FAIRLY_BASIC = 8
     ABOVE_AVERAGE = 12
     GOOD = 15
