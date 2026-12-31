@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [0.26.4] - 2026-12-31
+
+### Fixed
+
+- Restore missing training and youth facility grades for more clubs on FM27 27.2.0 and 27.2.1. Label three more Academy Coaching ratings and one more Youth Recruitment rating.
+
+Thanks to @JR-4B3 for the report and @stefg27 for help testing. Refs #138.
+
 ## [0.26.3] - 2026-12-30
 
 ### Fixed

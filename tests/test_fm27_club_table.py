@@ -312,7 +312,10 @@ def test_fm27_club_table_and_finance_readers_share_the_validated_layout(
         (LATEST_BUILD, FINANCE_EXTENSION, (16, 16), "good", "good"),
         ("27.2.1+2536568", FINANCE_EXTENSION, (9, 8), "average", "fairly_basic"),
         ("27.2.1+2536568", FINANCE_EXTENSION, (12, 17), "adequate", "excellent"),
-        (UNKNOWN_BUILD, FINANCE_EXTENSION, (8, 30), "unknown", "unknown"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (1, 1), "basic", "limited"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (8, 30), "average", "unknown"),
+        (LATEST_BUILD, FINANCE_EXTENSION, (19, 19), "excellent", "excellent"),
+        (UNKNOWN_BUILD, FINANCE_EXTENSION, (7, 30), "unknown", "unknown"),
     ],
 )
 def test_fm27_facilities_exports_youth_ratings_from_the_walked_club(
@@ -412,6 +415,16 @@ def _secondary_facilities(
         ("27.2.1+2536568", "header_with_unset_youth", (None, None)),
         ("27.2.1+2536568", "header_inside_selector_list", (6, 11)),
         ("27.2.1+2536568", "header_duplicate_existing_club", (3, 14)),
+        ("27.2.1+2536568", "previous_header", (6, 11)),
+        ("27.2.1+2536568", "previous_header_mismatch", (None, None)),
+        ("27.2.1+2536568", "unanchored_header", (None, None)),
+        ("27.2.1+2536568", "overlap_with_neighbors", (6, 11)),
+        ("27.2.1+2536568", "overlap_without_successor", (None, None)),
+        ("27.2.1+2536568", "overlap_bad_extension", (None, None)),
+        ("27.2.1+2536568", "overlap_wrong_successor", (None, None)),
+        ("27.2.1+2536568", "preserve_existing_match", (6, 11)),
+        ("27.2.1+2536568", "wrong_predecessor", (None, None)),
+        ("27.2.1+2536568", "duplicate_predecessor", (None, None)),
         (LATEST_BUILD, "modern", (None, None)),
         (UNKNOWN_BUILD, "compact", (None, None)),
     ],
@@ -429,7 +442,32 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
     compact_collision = outside_header + _secondary_facilities(1, 6, 11)
     extended_collision = bytearray(_secondary_facilities(1, 6, 11, list_length=4, extended=True))
     struct.pack_into("<IBBBH", extended_collision, 12, 70_000, 5, 5, 0, 1)
+    collision = struct.pack("<IBBBH3x", 0, 5, 5, 0, 3) + _secondary_facilities(1, 6, 11)
+    # A second apparent list stretches back across the preceding calendar.
+    previous = _secondary_facilities(0, 5, 7)
+    padded = previous + bytes(-len(previous) % 4)
+    overlap = struct.pack("<IBBBH3x", 0, 5, 5, 0, 3 + len(padded) // 4) + padded
+    successor = _secondary_facilities(2, 7, 8)
+    middle = _secondary_facilities(1, 6, 11)
     secondary = {
+        "preserve_existing_match": previous
+        + struct.pack("<IBBBH3x", 0, 5, 5, 0, 3)
+        + _secondary_facilities(1, 11, 16, extended=True, extension_selector=2)
+        + compact_collision,
+        "overlap_with_neighbors": overlap + middle + successor,
+        "overlap_without_successor": overlap + middle,
+        "overlap_wrong_successor": overlap
+        + middle
+        + _secondary_facilities(2, 7, 8, extended=True, extension_selector=0),
+        "overlap_bad_extension": overlap
+        + _secondary_facilities(1, 6, 11, extended=True, extension_selector=2)
+        + successor,
+        "wrong_predecessor": _secondary_facilities(0, 5, 7, extended=True, extension_selector=2)
+        + collision,
+        "duplicate_predecessor": previous + previous + collision,
+        "previous_header": previous + collision,
+        "previous_header_mismatch": _secondary_facilities(0, 5, 7) + collision,
+        "unanchored_header": collision,
         "compact": row,
         "modern": _secondary_facilities(1, 3, 14, modern_variant=True),
         "extended": row,
@@ -457,7 +495,15 @@ def test_fm27_facilities_reads_only_structurally_matched_grades(
         "out_of_range_youth": _secondary_facilities(1, 3, 255),
         "other_schema": row,
     }[variant]
-    primary_youth = {"header_without_matching_youth": (9, 8), "header_with_unset_youth": (255, 255)}
+    primary_youth = {
+        "overlap_with_neighbors": (9, 8),
+        "overlap_without_successor": (9, 8),
+        "overlap_wrong_successor": (9, 8),
+        "overlap_bad_extension": (9, 8),
+        "previous_header_mismatch": (9, 8),
+        "header_without_matching_youth": (9, 8),
+        "header_with_unset_youth": (255, 255),
+    }
     primary_youth = primary_youth.get(variant, (12, 9))
     game_db = _club_table(FINANCE_EXTENSION, youth_ratings=primary_youth) + bytes(250) + secondary
     humans = SectionFrame("humans", section_body(".dat", 24, struct.pack("<HI", 1, 0) + bytes(32)))
